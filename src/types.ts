@@ -58,4 +58,4 @@ export interface ParsedVoiceResult {
   rawTranscript: string;
 }
 
-export type AdminViewTab = 'registro' | 'cuentas' | 'historial' | 'sheets';
+export type AdminViewTab = 'registro' | 'cuentas' | 'historial';

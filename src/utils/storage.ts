@@ -1,4 +1,5 @@
 import { User, Transaction, SheetConfig } from '../types';
+import { APP_CONFIG } from '../config';
 
 const USERS_KEY = 'compufast_users_v1';
 const TRANSACTIONS_KEY = 'compufast_transactions_v1';
@@ -301,18 +302,24 @@ export function deleteTransaction(id: string): void {
 
 export function getSheetConfig(): SheetConfig {
   const defaultConfig: SheetConfig = {
-    webhookUrl: '',
+    webhookUrl: APP_CONFIG.GOOGLE_SHEETS_WEBHOOK_URL,
     autoSync: true,
     lastSyncTime: null,
     sheetName: 'Movimientos_Compufast',
-    connected: false,
+    connected: true,
   };
 
   if (typeof window === 'undefined') return defaultConfig;
   try {
     const saved = localStorage.getItem(SHEET_CONFIG_KEY);
     if (!saved) return defaultConfig;
-    return { ...defaultConfig, ...JSON.parse(saved) };
+    const parsed = JSON.parse(saved);
+    return {
+      ...defaultConfig,
+      ...parsed,
+      webhookUrl: parsed.webhookUrl || APP_CONFIG.GOOGLE_SHEETS_WEBHOOK_URL,
+      autoSync: true,
+    };
   } catch {
     return defaultConfig;
   }

@@ -14,6 +14,7 @@ import {
   ArrowUpRight,
   X,
   Check,
+  FileSpreadsheet,
 } from 'lucide-react';
 
 interface AdminHistoryProps {
@@ -22,6 +23,7 @@ interface AdminHistoryProps {
   currency: string;
   onUpdateTransaction: (tx: Transaction) => void;
   onDeleteTransaction: (id: string) => void;
+  onOpenSheetsModal?: () => void;
 }
 
 export const AdminHistory: React.FC<AdminHistoryProps> = ({
@@ -30,6 +32,7 @@ export const AdminHistory: React.FC<AdminHistoryProps> = ({
   currency,
   onUpdateTransaction,
   onDeleteTransaction,
+  onOpenSheetsModal,
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [filterType, setFilterType] = useState<'all' | 'ingreso' | 'egreso'>('all');
@@ -97,14 +100,26 @@ export const AdminHistory: React.FC<AdminHistoryProps> = ({
               {filteredList.length} de {transactions.length} movimientos
             </p>
           </div>
-          <button
-            onClick={handleExportCSV}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold rounded-lg border border-slate-700 transition-colors"
-            title="Descargar reporte en Excel / CSV"
-          >
-            <Download className="w-3.5 h-3.5 text-sky-400" />
-            <span>Exportar CSV</span>
-          </button>
+          <div className="flex items-center gap-1.5">
+            {onOpenSheetsModal && (
+              <button
+                onClick={onOpenSheetsModal}
+                className="flex items-center gap-1.5 px-2.5 py-1.5 bg-emerald-950/80 hover:bg-emerald-900 text-emerald-300 text-xs font-semibold rounded-lg border border-emerald-800/80 transition-colors"
+                title="Ver pasos para Google Sheets y Apps Script"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-400" />
+                <span>Guía Sheets</span>
+              </button>
+            )}
+            <button
+              onClick={handleExportCSV}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold rounded-lg border border-slate-700 transition-colors"
+              title="Descargar reporte en Excel / CSV"
+            >
+              <Download className="w-3.5 h-3.5 text-sky-400" />
+              <span>CSV</span>
+            </button>
+          </div>
         </div>
 
         {/* Live Search Input */}

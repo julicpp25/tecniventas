@@ -7,17 +7,14 @@ import {
 } from './types';
 import {
   getStoredUsers,
-  saveStoredUsers,
   getStoredTransactions,
   addTransaction,
   updateTransaction,
   deleteTransaction,
   getSheetConfig,
-  saveSheetConfig,
   getCurrentUser,
   setCurrentUser,
   getCurrency,
-  setCurrency as saveCurrency,
 } from './utils/storage';
 import { syncTransactionsToSheet } from './utils/sheetSync';
 import { Header } from './components/Header';
@@ -26,14 +23,13 @@ import { QuickManualModal } from './components/QuickManualModal';
 import { LoginScreen } from './components/LoginScreen';
 import { AdminDashboard } from './components/AdminDashboard';
 import { AdminHistory } from './components/AdminHistory';
-import { AdminSheetSettings } from './components/AdminSheetSettings';
 import { SuccessReceiptModal } from './components/SuccessReceiptModal';
 import { ApkExportModal } from './components/ApkExportModal';
+import { SheetsInstructionsModal } from './components/SheetsInstructionsModal';
 import {
   Mic,
   BarChart3,
   ListFilter,
-  FileSpreadsheet,
 } from 'lucide-react';
 
 export default function App() {
@@ -47,6 +43,7 @@ export default function App() {
   const [adminTab, setAdminTab] = useState<AdminViewTab>('registro');
   const [isManualModalOpen, setIsManualModalOpen] = useState(false);
   const [isApkModalOpen, setIsApkModalOpen] = useState(false);
+  const [isSheetsModalOpen, setIsSheetsModalOpen] = useState(false);
   const [lastSavedTx, setLastSavedTx] = useState<Transaction | null>(null);
 
   // Phone simulation frame toggle for desktop view
@@ -129,21 +126,6 @@ export default function App() {
     setTransactions(getStoredTransactions());
   };
 
-  const handleUpdateSheetConfig = (newConfig: SheetConfig) => {
-    saveSheetConfig(newConfig);
-    setSheetConfig(newConfig);
-  };
-
-  const handleUpdateUsers = (newUsers: User[]) => {
-    saveStoredUsers(newUsers);
-    setUsers(newUsers);
-  };
-
-  const handleChangeCurrency = (symbol: string) => {
-    saveCurrency(symbol);
-    setCurrencyState(symbol);
-  };
-
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center font-sans antialiased selection:bg-sky-500 selection:text-white">
       {/* Outer Shell: Phone frame on desktop, full-width on mobile */}
@@ -204,7 +186,6 @@ export default function App() {
                       users={users}
                       currency={currency}
                       onNavigateToHistory={() => setAdminTab('historial')}
-                      onNavigateToSheets={() => setAdminTab('sheets')}
                     />
                   )}
 
@@ -215,19 +196,7 @@ export default function App() {
                       currency={currency}
                       onUpdateTransaction={handleUpdateTransaction}
                       onDeleteTransaction={handleDeleteTransaction}
-                    />
-                  )}
-
-                  {adminTab === 'sheets' && (
-                    <AdminSheetSettings
-                      sheetConfig={sheetConfig}
-                      onUpdateSheetConfig={handleUpdateSheetConfig}
-                      transactions={transactions}
-                      users={users}
-                      onUpdateUsers={handleUpdateUsers}
-                      currency={currency}
-                      onChangeCurrency={handleChangeCurrency}
-                      onOpenApkModal={() => setIsApkModalOpen(true)}
+                      onOpenSheetsModal={() => setIsSheetsModalOpen(true)}
                     />
                   )}
                 </>
@@ -236,8 +205,8 @@ export default function App() {
 
             {/* Admin Bottom Navigation Bar (ONLY shown for Admin) */}
             {currentUser.role === 'admin' && (
-              <nav className="bg-slate-900 border-t border-slate-800 px-2 py-1.5 shrink-0">
-                <div className="grid grid-cols-4 gap-1">
+              <nav className="bg-slate-900 border-t border-slate-800 px-3 py-1.5 shrink-0">
+                <div className="grid grid-cols-3 gap-2">
                   <button
                     onClick={() => setAdminTab('registro')}
                     className={`flex flex-col items-center justify-center py-1.5 rounded-xl transition-all cursor-pointer ${
@@ -273,18 +242,6 @@ export default function App() {
                     <ListFilter className="w-5 h-5 mb-0.5" />
                     <span className="text-[10px] leading-tight">Historial</span>
                   </button>
-
-                  <button
-                    onClick={() => setAdminTab('sheets')}
-                    className={`flex flex-col items-center justify-center py-1.5 rounded-xl transition-all cursor-pointer ${
-                      adminTab === 'sheets'
-                        ? 'text-emerald-400 bg-emerald-950/60 font-bold'
-                        : 'text-slate-400 hover:text-slate-200'
-                    }`}
-                  >
-                    <FileSpreadsheet className="w-5 h-5 mb-0.5" />
-                    <span className="text-[10px] leading-tight">Sheets</span>
-                  </button>
                 </div>
               </nav>
             )}
@@ -314,6 +271,12 @@ export default function App() {
         <ApkExportModal
           isOpen={isApkModalOpen}
           onClose={() => setIsApkModalOpen(false)}
+        />
+
+        {/* Sheets & Apps Script Setup Modal */}
+        <SheetsInstructionsModal
+          isOpen={isSheetsModalOpen}
+          onClose={() => setIsSheetsModalOpen(false)}
         />
       </div>
     </div>

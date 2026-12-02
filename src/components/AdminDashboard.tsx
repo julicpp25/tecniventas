@@ -18,7 +18,6 @@ interface AdminDashboardProps {
   users: User[];
   currency: string;
   onNavigateToHistory: () => void;
-  onNavigateToSheets: () => void;
 }
 
 type PeriodFilter = 'semana' | 'mes' | 'hoy' | 'todos';
@@ -28,7 +27,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   users,
   currency,
   onNavigateToHistory,
-  onNavigateToSheets,
 }) => {
   const [period, setPeriod] = useState<PeriodFilter>('semana');
 
@@ -180,13 +178,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <h2 className="text-base font-bold text-white tracking-tight">Cuentas y Balance</h2>
             <p className="text-[11px] text-slate-400">Resumen financiero de la tienda de cómputo</p>
           </div>
-          <button
-            onClick={onNavigateToSheets}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 bg-emerald-950/70 hover:bg-emerald-900 text-emerald-300 text-xs font-semibold rounded-lg border border-emerald-800/60 transition-colors"
-          >
-            <FileSpreadsheet className="w-3.5 h-3.5" />
-            <span>Google Sheets</span>
-          </button>
+          <div className="flex items-center gap-1.5 px-2 py-1 bg-emerald-950/60 text-emerald-400 text-[11px] font-semibold rounded-lg border border-emerald-800/40">
+            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+            <span>Nube Sheets</span>
+          </div>
         </div>
 
         {/* Period Selector Tabs */}
