@@ -249,7 +249,12 @@ function doPost(e) {
 }
 
 function doGet(e) {
-  return handleRequest(e, "GET");
+  var action = (e && e.parameter && e.parameter.action) || "read";
+  if (action === "read" || action === "read_rows") {
+    return handleRequest(e, "GET");
+  }
+  return ContentService.createTextOutput("Compufast Webhook activo y listo.")
+    .setMimeType(ContentService.MimeType.TEXT);
 }
 
 function handleRequest(e, method) {
