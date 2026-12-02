@@ -46,6 +46,7 @@ export interface SheetConfig {
   lastSyncTime: string | null;
   sheetName: string;
   connected: boolean;
+  spreadsheetUrl?: string;
 }
 
 export interface ParsedVoiceResult {

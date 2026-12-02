@@ -24,6 +24,8 @@ interface SheetsInstructionsModalProps {
   onSyncAll: () => Promise<string>;
   unsyncedCount: number;
   ownerEmail?: string;
+  spreadsheetUrl?: string;
+  onClearSheet?: () => Promise<boolean>;
 }
 
 export const SheetsInstructionsModal: React.FC<SheetsInstructionsModalProps> = ({
@@ -34,6 +36,8 @@ export const SheetsInstructionsModal: React.FC<SheetsInstructionsModalProps> = (
   onSyncAll,
   unsyncedCount,
   ownerEmail = 'juliocporrasp1985@gmail.com',
+  spreadsheetUrl,
+  onClearSheet,
 }) => {
   const [copiedScript, setCopiedScript] = useState(false);
   const [inputUrl, setInputUrl] = useState(
@@ -45,8 +49,24 @@ export const SheetsInstructionsModal: React.FC<SheetsInstructionsModalProps> = (
   const [testStatus, setTestStatus] = useState<{ success: boolean; msg: string } | null>(null);
   const [isSyncing, setIsSyncing] = useState(false);
   const [syncMsg, setSyncMsg] = useState<string | null>(null);
+  const [isClearing, setIsClearing] = useState(false);
+  const [clearMsg, setClearMsg] = useState<string | null>(null);
 
   if (!isOpen) return null;
+
+  const handleClear = async () => {
+    if (!onClearSheet) return;
+    setIsClearing(true);
+    setClearMsg(null);
+    triggerHaptic(40);
+    const ok = await onClearSheet();
+    setIsClearing(false);
+    if (ok) {
+      setClearMsg('¡Hoja limpiada exitosamente! Se eliminaron las filas de prueba.');
+    } else {
+      setClearMsg('No se pudo limpiar automáticamente. Puedes borrar las filas 2 a 20 directamente en Google Sheets.');
+    }
+  };
 
   const handleCopyScript = () => {
     triggerHaptic(40);
@@ -193,24 +213,53 @@ export const SheetsInstructionsModal: React.FC<SheetsInstructionsModalProps> = (
             <span>{isTesting ? 'Probando conexión con tu hoja...' : 'Vincular y Probar Conexión Ahora'}</span>
           </button>
 
-          {/* Sync all pending transactions button */}
+          {/* Live Open & Actions for connected sheet */}
           {isConnected && (
-            <div className="pt-2 border-t border-slate-800/80 flex flex-col gap-1.5">
+            <div className="pt-2 border-t border-slate-800/80 flex flex-col gap-2">
+              {spreadsheetUrl && (
+                <a
+                  href={spreadsheetUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-md"
+                >
+                  <FileSpreadsheet className="w-4 h-4" />
+                  <span>Abrir mi Hoja de Google Sheets en Tiempo Real</span>
+                  <ExternalLink className="w-3.5 h-3.5 opacity-80" />
+                </a>
+              )}
+
               <button
                 type="button"
                 onClick={handleManualSync}
                 disabled={isSyncing}
-                className="w-full py-2 bg-emerald-700 hover:bg-emerald-600 disabled:opacity-50 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                className="w-full py-2 bg-sky-700 hover:bg-sky-600 disabled:opacity-50 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer"
               >
                 <Send className="w-3.5 h-3.5" />
                 <span>
                   {isSyncing
-                    ? 'Enviando registros a Google Sheets...'
-                    : `Sincronizar todos los registros existentes (${unsyncedCount} pendientes)`}
+                    ? 'Sincronizando con Google Sheets...'
+                    : `Sincronizar y Descargar Movimientos`}
                 </span>
               </button>
               {syncMsg && (
                 <p className="text-[11px] text-emerald-300 font-semibold text-center">{syncMsg}</p>
+              )}
+
+              {onClearSheet && (
+                <div className="pt-1.5 flex flex-col gap-1">
+                  <button
+                    type="button"
+                    onClick={handleClear}
+                    disabled={isClearing}
+                    className="w-full py-1.5 bg-rose-950/80 hover:bg-rose-900 border border-rose-800 text-rose-300 rounded-xl text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <span>{isClearing ? 'Limpiando...' : 'Vaciar/Limpiar registros de prueba en Google Sheets'}</span>
+                  </button>
+                  {clearMsg && (
+                    <p className="text-[10px] text-amber-300 font-medium text-center">{clearMsg}</p>
+                  )}
+                </div>
               )}
             </div>
           )}

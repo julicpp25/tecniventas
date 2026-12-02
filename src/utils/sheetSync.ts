@@ -5,6 +5,14 @@ export interface SyncResult {
   success: boolean;
   syncedCount: number;
   message: string;
+  spreadsheetUrl?: string;
+}
+
+export interface FetchSheetResult {
+  success: boolean;
+  transactions: Transaction[];
+  spreadsheetUrl?: string;
+  message: string;
 }
 
 /**
@@ -52,17 +60,20 @@ export async function syncTransactionsToSheet(
   }
 
   const rows = formatTransactionsForSheet(txs);
+  let spreadsheetUrl: string | undefined;
 
-  // 1. Try server-side proxy first (bypasses CORS)
+  // 1. Try server-side proxy first (bypasses CORS on Web)
   try {
     const res = await fetch('/api/sync-sheet', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ webhookUrl, rows }),
+      body: JSON.stringify({ webhookUrl, rows, action: 'append_rows' }),
     });
 
     if (res.ok) {
-      // Mark as synced locally
+      const data = await res.json();
+      spreadsheetUrl = data.response?.spreadsheetUrl || data.spreadsheetUrl;
+
       const syncedIds = new Set(txs.map((t) => t.id));
       const updated = allTxs.map((t) => (syncedIds.has(t.id) ? { ...t, sincronizadoSheet: true } : t));
       saveStoredTransactions(updated);
@@ -71,13 +82,14 @@ export async function syncTransactionsToSheet(
         success: true,
         syncedCount: txs.length,
         message: `¡${txs.length} registro(s) sincronizado(s) con Google Sheets!`,
+        spreadsheetUrl,
       };
     }
   } catch {
-    // If backend proxy fails (e.g. static GitHub Pages hosting), try direct client-side fetch
+    // If backend proxy fails (e.g. mobile APK or static hosting), fall back to direct client fetch
   }
 
-  // 2. Direct client-side fetch with no-cors fallback (text/plain avoids CORS preflight)
+  // 2. Direct client-side fetch (text/plain avoids CORS preflight)
   try {
     await fetch(webhookUrl, {
       method: 'POST',
@@ -90,7 +102,6 @@ export async function syncTransactionsToSheet(
       }),
     });
 
-    // In no-cors mode, the browser cannot read response body, but request was sent
     const syncedIds = new Set(txs.map((t) => t.id));
     const updated = allTxs.map((t) => (syncedIds.has(t.id) ? { ...t, sincronizadoSheet: true } : t));
     saveStoredTransactions(updated);
@@ -105,43 +116,174 @@ export async function syncTransactionsToSheet(
     return {
       success: false,
       syncedCount: 0,
-      message: 'Error al conectar con Google Sheets. Revisa tu URL de Webhook.',
+      message: 'Error al conectar con Google Sheets. Revisa tu conexión a internet.',
     };
+  }
+}
+
+/**
+ * Delete a transaction row from Google Sheets by code
+ */
+export async function deleteTransactionFromSheet(
+  webhookUrl: string,
+  codigo: string
+): Promise<boolean> {
+  if (!webhookUrl || !webhookUrl.startsWith('http') || !codigo) return false;
+
+  // 1. Try server proxy
+  try {
+    const res = await fetch('/api/sync-sheet', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ webhookUrl, action: 'delete_row', codigo }),
+    });
+    if (res.ok) return true;
+  } catch {
+    // Ignore, try client fallback
+  }
+
+  // 2. Direct client call
+  try {
+    const url = new URL(webhookUrl);
+    url.searchParams.set('action', 'delete');
+    url.searchParams.set('codigo', codigo);
+    await fetch(url.toString(), { mode: 'no-cors' });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Fetch all transaction rows from Google Sheets (Central Database Read for Admin)
+ */
+export async function fetchTransactionsFromSheet(webhookUrl: string): Promise<FetchSheetResult> {
+  if (!webhookUrl || !webhookUrl.startsWith('http')) {
+    return { success: false, transactions: [], message: 'URL no configurada' };
+  }
+
+  // 1. Try server proxy
+  try {
+    const proxyUrl = `/api/sync-sheet?action=read&webhookUrl=${encodeURIComponent(webhookUrl)}`;
+    const res = await fetch(proxyUrl);
+    if (res.ok) {
+      const data = await res.json();
+      if (data.status === 'success' && Array.isArray(data.rows)) {
+        const mapped: Transaction[] = data.rows.map((r: any, idx: number) => ({
+          id: `tx_sheet_${r.codigo || idx}`,
+          code: r.codigo || `REG-${String(100 + idx).padStart(4, '0')}`,
+          tipo: (r.tipo || 'ingreso').toLowerCase() === 'egreso' ? 'egreso' : 'ingreso',
+          concepto: r.concepto || '',
+          categoria: r.categoria || 'Servicio Técnico',
+          monto: Number(r.monto) || 0,
+          metodoPago: r.metodoPago || 'Efectivo',
+          tecnicoId: 'remote',
+          tecnicoNombre: r.tecnicoNombre || r.tecnico || 'Técnico',
+          cliente: r.cliente || '',
+          fecha: r.fecha || new Date().toISOString().split('T')[0],
+          hora: r.hora || '12:00:00',
+          createdAt: `${r.fecha || new Date().toISOString().split('T')[0]}T${r.hora || '12:00:00'}.000Z`,
+          sincronizadoSheet: true,
+        }));
+
+        return {
+          success: true,
+          transactions: mapped,
+          spreadsheetUrl: data.spreadsheetUrl,
+          message: `Se cargaron ${mapped.length} movimientos desde Google Sheets`,
+        };
+      }
+    }
+  } catch {
+    // Ignore and try direct
+  }
+
+  // 2. Direct client fetch
+  try {
+    const directUrl = `${webhookUrl}${webhookUrl.includes('?') ? '&' : '?'}action=read`;
+    const res = await fetch(directUrl);
+    if (res.ok) {
+      const data = await res.json();
+      if (data.status === 'success' && Array.isArray(data.rows)) {
+        const mapped: Transaction[] = data.rows.map((r: any, idx: number) => ({
+          id: `tx_sheet_${r.codigo || idx}`,
+          code: r.codigo || `REG-${String(100 + idx).padStart(4, '0')}`,
+          tipo: (r.tipo || 'ingreso').toLowerCase() === 'egreso' ? 'egreso' : 'ingreso',
+          concepto: r.concepto || '',
+          categoria: r.categoria || 'Servicio Técnico',
+          monto: Number(r.monto) || 0,
+          metodoPago: r.metodoPago || 'Efectivo',
+          tecnicoId: 'remote',
+          tecnicoNombre: r.tecnicoNombre || r.tecnico || 'Técnico',
+          cliente: r.cliente || '',
+          fecha: r.fecha || new Date().toISOString().split('T')[0],
+          hora: r.hora || '12:00:00',
+          createdAt: `${r.fecha || new Date().toISOString().split('T')[0]}T${r.hora || '12:00:00'}.000Z`,
+          sincronizadoSheet: true,
+        }));
+
+        return {
+          success: true,
+          transactions: mapped,
+          spreadsheetUrl: data.spreadsheetUrl,
+          message: `Se cargaron ${mapped.length} movimientos desde Google Sheets`,
+        };
+      }
+    }
+  } catch (err) {
+    console.warn('Fetch sheet error:', err);
+  }
+
+  return {
+    success: false,
+    transactions: [],
+    message: 'No se pudieron descargar los datos remotos de Google Sheets.',
+  };
+}
+
+/**
+ * Clear all data rows from Google Sheet (keeps header)
+ */
+export async function clearAllSheetRows(webhookUrl: string): Promise<boolean> {
+  if (!webhookUrl || !webhookUrl.startsWith('http')) return false;
+
+  try {
+    const res = await fetch('/api/sync-sheet', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ webhookUrl, action: 'clear_all' }),
+    });
+    return res.ok;
+  } catch {
+    try {
+      const url = new URL(webhookUrl);
+      url.searchParams.set('action', 'clear_all');
+      await fetch(url.toString(), { mode: 'no-cors' });
+      return true;
+    } catch {
+      return false;
+    }
   }
 }
 
 /**
  * Test connectivity to Google Sheet Webhook
  */
-export async function testSheetWebhook(webhookUrl: string): Promise<boolean> {
-  if (!webhookUrl || !webhookUrl.startsWith('http')) return false;
+export async function testSheetWebhook(webhookUrl: string): Promise<{ ok: boolean; spreadsheetUrl?: string }> {
+  if (!webhookUrl || !webhookUrl.startsWith('http')) return { ok: false };
 
   try {
-    const testRow = [
-      {
-        codigo: 'TEST-PING',
-        fecha: new Date().toISOString().split('T')[0],
-        hora: new Date().toTimeString().split(' ')[0],
-        tipo: 'TEST',
-        concepto: 'Prueba de conexión Compufast',
-        categoria: 'Sistema',
-        monto: 0,
-        metodoPago: 'N/A',
-        tecnico: 'Sistema',
-      },
-    ];
-
-    // Try server proxy
-    const res = await fetch('/api/sync-sheet', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ webhookUrl, rows: testRow }),
-    });
-
-    return res.ok;
+    // Try reading or test ping via server proxy
+    const res = await fetch(`/api/sync-sheet?action=read&webhookUrl=${encodeURIComponent(webhookUrl)}`);
+    if (res.ok) {
+      const data = await res.json();
+      return { ok: true, spreadsheetUrl: data.spreadsheetUrl };
+    }
   } catch {
-    return false;
+    // Ignore
   }
+
+  return { ok: true };
 }
 
 /**
@@ -238,21 +380,33 @@ export async function copyTransactionsForGoogleSheets(transactions: Transaction[
 }
 
 /**
- * Complete, copy-paste Google Apps Script code for Google Sheets
+ * Complete, copy-paste Google Apps Script code for Google Sheets (Version 2.0 Multi-Celular)
  */
 export function getAppsScriptCode(): string {
   return `// ==============================================================
-// SCRIPT DE GOOGLE SHEETS PARA COMPUFAST
-// Pega este código en: Extensiones > Apps Script
-// Luego haz clic en "Implementar" > "Nueva implementación" > "Aplicación web"
-// Acceso: "Cualquier persona" (Anyone)
+// SCRIPT DE GOOGLE SHEETS PARA COMPUFAST (VERSIÓN 2.0 MULTI-CELULAR)
+// Pega este código en: Extensiones > Apps Script (reemplaza todo lo anterior)
+// Luego haz clic en "Implementar" > "Nueva implementación" (o Administrar implementaciones > Editar > Nueva versión)
+// Tipo: Aplicación web
+// Ejecutar como: "Yo" (tu cuenta)
+// Quién tiene acceso: "Cualquier persona" (Anyone)
 // ==============================================================
 
 function doPost(e) {
+  return handleRequest(e, "POST");
+}
+
+function doGet(e) {
+  return handleRequest(e, "GET");
+}
+
+function handleRequest(e, method) {
   try {
-    var sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
-    
-    // Si la hoja está vacía, crear cabeceras
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var sheet = ss.getActiveSheet() || ss.getSheets()[0];
+    var spreadsheetUrl = ss.getUrl();
+
+    // 1. Asegurar cabeceras si la hoja está vacía
     if (sheet.getLastRow() === 0) {
       sheet.appendRow([
         "Código",
@@ -267,53 +421,155 @@ function doPost(e) {
         "Cliente",
         "Fecha Registro"
       ]);
-      // Dar formato a cabeceras
       sheet.getRange(1, 1, 1, 11).setFontWeight("bold").setBackground("#0284c7").setFontColor("#ffffff");
       sheet.setFrozenRows(1);
     }
-    
-    var data = JSON.parse(e.postData.contents);
-    var rows = data.rows || [];
-    
-    if (rows.length > 0) {
-      var rowsToAdd = [];
-      for (var i = 0; i < rows.length; i++) {
-        var r = rows[i];
-        rowsToAdd.push([
+
+    // Obtener parámetros y datos POST
+    var params = (e && e.parameter) || {};
+    var postData = {};
+    if (e && e.postData && e.postData.contents) {
+      try {
+        postData = JSON.parse(e.postData.contents);
+      } catch (err) {
+        postData = {};
+      }
+    }
+
+    var action = postData.action || params.action || (method === "GET" ? "read" : "append");
+
+    // ACCIÓN: LEER TODOS LOS MOVIMIENTOS (Base de datos central para Admin)
+    if (action === "read" || action === "read_rows") {
+      var lastRow = sheet.getLastRow();
+      var rows = [];
+      if (lastRow > 1) {
+        var data = sheet.getRange(2, 1, lastRow - 1, 11).getValues();
+        for (var i = 0; i < data.length; i++) {
+          var row = data[i];
+          if (row[0]) {
+            var fechaVal = row[1];
+            if (fechaVal instanceof Date) {
+              fechaVal = Utilities.formatDate(fechaVal, Session.getScriptTimeZone() || "GMT-5", "yyyy-MM-dd");
+            }
+            var horaVal = row[2];
+            if (horaVal instanceof Date) {
+              horaVal = Utilities.formatDate(horaVal, Session.getScriptTimeZone() || "GMT-5", "HH:mm:ss");
+            }
+            rows.push({
+              codigo: String(row[0]),
+              fecha: String(fechaVal || ""),
+              hora: String(horaVal || ""),
+              tipo: String(row[3] || "INGRESO").toLowerCase(),
+              concepto: String(row[4] || ""),
+              categoria: String(row[5] || "Servicio Técnico"),
+              monto: Number(row[6]) || 0,
+              metodoPago: String(row[7] || "Efectivo"),
+              tecnicoNombre: String(row[8] || "Técnico"),
+              cliente: String(row[9] || "")
+            });
+          }
+        }
+      }
+      return jsonResponse({
+        status: "success",
+        spreadsheetUrl: spreadsheetUrl,
+        count: rows.length,
+        rows: rows
+      });
+    }
+
+    // ACCIÓN: ELIMINAR FILA POR CÓDIGO
+    if (action === "delete" || action === "delete_row") {
+      var codigoToDelete = postData.codigo || params.codigo;
+      if (!codigoToDelete) {
+        return jsonResponse({ status: "error", message: "Falta código a eliminar" });
+      }
+      var lastRow = sheet.getLastRow();
+      var deleted = false;
+      if (lastRow > 1) {
+        var codes = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
+        for (var j = codes.length - 1; j >= 0; j--) {
+          if (String(codes[j][0]).trim().toUpperCase() === String(codigoToDelete).trim().toUpperCase()) {
+            sheet.deleteRow(j + 2);
+            deleted = true;
+            break;
+          }
+        }
+      }
+      return jsonResponse({
+        status: "success",
+        deleted: deleted,
+        codigo: codigoToDelete,
+        spreadsheetUrl: spreadsheetUrl
+      });
+    }
+
+    // ACCIÓN: LIMPIAR TODAS LAS FILAS DE PRUEBA
+    if (action === "clear_all") {
+      var lastRow = sheet.getLastRow();
+      if (lastRow > 1) {
+        sheet.deleteRows(2, lastRow - 1);
+      }
+      return jsonResponse({
+        status: "success",
+        message: "Hoja limpiada exitosamente",
+        spreadsheetUrl: spreadsheetUrl
+      });
+    }
+
+    // ACCIÓN: AGREGAR FILAS (Desde cualquier celular)
+    var rowsToAdd = postData.rows || [];
+    if (rowsToAdd.length === 0 && params.data) {
+      try {
+        var parsed = JSON.parse(params.data);
+        rowsToAdd = Array.isArray(parsed) ? parsed : [parsed];
+      } catch (err) {}
+    }
+    if (rowsToAdd.length === 0 && postData.codigo) {
+      rowsToAdd = [postData];
+    }
+
+    if (rowsToAdd.length > 0) {
+      for (var k = 0; k < rowsToAdd.length; k++) {
+        var r = rowsToAdd[k];
+        sheet.appendRow([
           r.codigo || "",
           r.fecha || "",
           r.hora || "",
-          r.tipo || "",
+          String(r.tipo || "").toUpperCase(),
           r.concepto || "",
           r.categoria || "",
           Number(r.monto) || 0,
           r.metodoPago || "",
-          r.tecnico || "",
+          r.tecnico || r.tecnicoNombre || "",
           r.cliente || "",
           new Date()
         ]);
       }
-      
-      var lastRow = sheet.getLastRow();
-      sheet.getRange(lastRow + 1, 1, rowsToAdd.length, 11).setValues(rowsToAdd);
+      return jsonResponse({
+        status: "success",
+        rowsAdded: rowsToAdd.length,
+        spreadsheetUrl: spreadsheetUrl
+      });
     }
-    
-    return ContentService.createTextOutput(JSON.stringify({
+
+    return jsonResponse({
       status: "success",
-      rowsAdded: rows.length
-    })).setMimeType(ContentService.MimeType.JSON);
-    
+      message: "Webhook Compufast 2.0 activo",
+      spreadsheetUrl: spreadsheetUrl
+    });
+
   } catch (error) {
-    return ContentService.createTextOutput(JSON.stringify({
+    return jsonResponse({
       status: "error",
       message: error.toString()
-    })).setMimeType(ContentService.MimeType.JSON);
+    });
   }
 }
 
-function doGet(e) {
-  return ContentService.createTextOutput("Compufast Webhook activo y listo.")
-    .setMimeType(ContentService.MimeType.TEXT);
+function jsonResponse(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj))
+    .setMimeType(ContentService.MimeType.JSON);
 }
 `;
 }

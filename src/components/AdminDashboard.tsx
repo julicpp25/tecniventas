@@ -11,6 +11,7 @@ import {
   ArrowUpRight,
   ChevronRight,
   FileSpreadsheet,
+  ExternalLink,
 } from 'lucide-react';
 
 interface AdminDashboardProps {
@@ -19,6 +20,7 @@ interface AdminDashboardProps {
   currency: string;
   onNavigateToHistory: () => void;
   onOpenSheetsModal?: () => void;
+  spreadsheetUrl?: string;
 }
 
 type PeriodFilter = 'semana' | 'mes' | 'hoy' | 'todos';
@@ -29,6 +31,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   currency,
   onNavigateToHistory,
   onOpenSheetsModal,
+  spreadsheetUrl,
 }) => {
   const [period, setPeriod] = useState<PeriodFilter>('semana');
 
@@ -216,6 +219,32 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       </div>
 
       <div className="p-4 flex flex-col gap-4 max-w-md mx-auto w-full">
+        {/* Google Sheets Real-Time Live Access Card */}
+        {spreadsheetUrl && (
+          <a
+            href={spreadsheetUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex items-center justify-between p-3.5 bg-gradient-to-r from-emerald-950/80 via-slate-900 to-slate-900 border border-emerald-700/60 hover:border-emerald-500 rounded-2xl shadow-lg transition-all group cursor-pointer"
+          >
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center shadow-md shadow-emerald-950/60 group-hover:scale-105 transition-transform">
+                <FileSpreadsheet className="w-5 h-5" />
+              </div>
+              <div>
+                <div className="flex items-center gap-1.5">
+                  <h3 className="text-xs font-bold text-white group-hover:text-emerald-300 transition-colors">
+                    Abrir Google Sheet en Tiempo Real
+                  </h3>
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                </div>
+                <p className="text-[11px] text-slate-400">Ver todas las filas registradas y cuentas en vivo</p>
+              </div>
+            </div>
+            <ExternalLink className="w-4 h-4 text-emerald-400 group-hover:translate-x-0.5 transition-transform shrink-0" />
+          </a>
+        )}
+
         {/* Main KPI Cards Grid */}
         <div className="grid grid-cols-2 gap-3">
           {/* Ingresos Totales */}

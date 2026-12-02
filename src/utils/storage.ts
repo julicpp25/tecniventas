@@ -63,168 +63,6 @@ function formatDate(d: Date): string {
   return `${year}-${month}-${day}`;
 }
 
-// Generate realistic initial data for the past 10 days
-function generateSeedTransactions(): Transaction[] {
-  const now = new Date();
-  type SeedItem = Partial<Transaction> & { daysAgo: number };
-  const items: SeedItem[] = [
-    {
-      tipo: 'ingreso',
-      concepto: 'Mantenimiento preventivo y cambio pasta térmica laptop Asus',
-      monto: 70,
-      categoria: 'Mantenimiento',
-      metodoPago: 'Yape / Plin',
-      tecnicoId: 'user_carlos',
-      tecnicoNombre: 'Carlos Mendoza',
-      daysAgo: 0,
-      hora: '10:30:00',
-    },
-    {
-      tipo: 'ingreso',
-      concepto: 'Venta de SSD Kingston 480GB + instalación',
-      monto: 160,
-      categoria: 'Venta Cómputo',
-      metodoPago: 'Efectivo',
-      tecnicoId: 'user_maria',
-      tecnicoNombre: 'María Rojas',
-      daysAgo: 0,
-      hora: '12:15:00',
-    },
-    {
-      tipo: 'egreso',
-      concepto: 'Compra de cinta aislante, alcohol isopropílico y pasta',
-      monto: 35,
-      categoria: 'Repuestos',
-      metodoPago: 'Efectivo',
-      tecnicoId: 'user_carlos',
-      tecnicoNombre: 'Carlos Mendoza',
-      daysAgo: 0,
-      hora: '13:00:00',
-    },
-    {
-      tipo: 'ingreso',
-      concepto: 'Formateo e instalación de Windows 11 + Office laptop Dell',
-      monto: 50,
-      categoria: 'Servicio Técnico',
-      metodoPago: 'Yape / Plin',
-      tecnicoId: 'user_juan',
-      tecnicoNombre: 'Juan Pérez',
-      daysAgo: 1,
-      hora: '11:45:00',
-    },
-    {
-      tipo: 'ingreso',
-      concepto: 'Reparación de bisagra y cambio de carcasa Lenovo',
-      monto: 120,
-      categoria: 'Servicio Técnico',
-      metodoPago: 'Transferencia',
-      tecnicoId: 'user_carlos',
-      tecnicoNombre: 'Carlos Mendoza',
-      daysAgo: 2,
-      hora: '15:20:00',
-    },
-    {
-      tipo: 'egreso',
-      concepto: 'Almuerzo de técnicos y refrigerio',
-      monto: 28,
-      categoria: 'Gastos de Tienda',
-      metodoPago: 'Efectivo',
-      tecnicoId: 'user_admin',
-      tecnicoNombre: 'Administrador (Dueño)',
-      daysAgo: 2,
-      hora: '14:00:00',
-    },
-    {
-      tipo: 'ingreso',
-      concepto: 'Venta de Mouse Gamer Logitech G203 y teclado mecánico',
-      monto: 195,
-      categoria: 'Venta Cómputo',
-      metodoPago: 'Tarjeta',
-      tecnicoId: 'user_maria',
-      tecnicoNombre: 'María Rojas',
-      daysAgo: 3,
-      hora: '16:40:00',
-    },
-    {
-      tipo: 'ingreso',
-      concepto: 'Limpieza de fuente de poder y cambio de cooler PC Gamer',
-      monto: 85,
-      categoria: 'Mantenimiento',
-      metodoPago: 'Yape / Plin',
-      tecnicoId: 'user_pedro',
-      tecnicoNombre: 'Pedro Soto',
-      daysAgo: 4,
-      hora: '10:10:00',
-    },
-    {
-      tipo: 'egreso',
-      concepto: 'Pago de servicio de internet de tienda',
-      monto: 89,
-      categoria: 'Gastos de Tienda',
-      metodoPago: 'Transferencia',
-      tecnicoId: 'user_admin',
-      tecnicoNombre: 'Administrador (Dueño)',
-      daysAgo: 5,
-      hora: '09:00:00',
-    },
-    {
-      tipo: 'ingreso',
-      concepto: 'Cambio de pantalla LED 15.6 FHD laptop HP Pavilion',
-      monto: 280,
-      categoria: 'Servicio Técnico',
-      metodoPago: 'Transferencia',
-      tecnicoId: 'user_carlos',
-      tecnicoNombre: 'Carlos Mendoza',
-      daysAgo: 6,
-      hora: '17:30:00',
-    },
-    {
-      tipo: 'ingreso',
-      concepto: 'Mantenimiento preventivo PC Todo en Uno HP',
-      monto: 65,
-      categoria: 'Mantenimiento',
-      metodoPago: 'Efectivo',
-      tecnicoId: 'user_juan',
-      tecnicoNombre: 'Juan Pérez',
-      daysAgo: 7,
-      hora: '11:00:00',
-    },
-    {
-      tipo: 'ingreso',
-      concepto: 'Venta de memoria RAM 16GB DDR4 Kingston Fury',
-      monto: 145,
-      categoria: 'Venta Cómputo',
-      metodoPago: 'Yape / Plin',
-      tecnicoId: 'user_maria',
-      tecnicoNombre: 'María Rojas',
-      daysAgo: 8,
-      hora: '14:50:00',
-    },
-  ];
-
-  return items.map((item, index) => {
-    const d = new Date(now);
-    d.setDate(d.getDate() - (item as any).daysAgo);
-    const dateStr = formatDate(d);
-
-    return {
-      id: `tx_seed_${index + 1}`,
-      code: `REG-${String(100 + index + 1).padStart(4, '0')}`,
-      tipo: item.tipo!,
-      concepto: item.concepto!,
-      monto: item.monto!,
-      categoria: item.categoria!,
-      metodoPago: item.metodoPago!,
-      tecnicoId: item.tecnicoId!,
-      tecnicoNombre: item.tecnicoNombre!,
-      fecha: dateStr,
-      hora: item.hora || '12:00:00',
-      createdAt: `${dateStr}T${item.hora || '12:00:00'}.000Z`,
-      sincronizadoSheet: true,
-    };
-  });
-}
-
 export function getStoredUsers(): User[] {
   if (typeof window === 'undefined') return DEFAULT_USERS;
   try {
@@ -249,11 +87,15 @@ export function getStoredTransactions(): Transaction[] {
   try {
     const saved = localStorage.getItem(TRANSACTIONS_KEY);
     if (!saved) {
-      const initial = generateSeedTransactions();
-      localStorage.setItem(TRANSACTIONS_KEY, JSON.stringify(initial));
-      return initial;
+      return [];
     }
-    return JSON.parse(saved);
+    const parsed: Transaction[] = JSON.parse(saved);
+    // Purge any fake seed transactions if they existed from prior versions
+    const realTransactions = parsed.filter((t) => !t.id.startsWith('tx_seed_'));
+    if (realTransactions.length !== parsed.length) {
+      localStorage.setItem(TRANSACTIONS_KEY, JSON.stringify(realTransactions));
+    }
+    return realTransactions;
   } catch {
     return [];
   }
@@ -261,7 +103,14 @@ export function getStoredTransactions(): Transaction[] {
 
 export function saveStoredTransactions(txs: Transaction[]): void {
   if (typeof window === 'undefined') return;
-  localStorage.setItem(TRANSACTIONS_KEY, JSON.stringify(txs));
+  // Ensure no fake seed data is saved
+  const clean = txs.filter((t) => !t.id.startsWith('tx_seed_'));
+  localStorage.setItem(TRANSACTIONS_KEY, JSON.stringify(clean));
+}
+
+export function clearAllTransactions(): void {
+  if (typeof window === 'undefined') return;
+  localStorage.setItem(TRANSACTIONS_KEY, JSON.stringify([]));
 }
 
 export function addTransaction(
@@ -307,6 +156,7 @@ export function getSheetConfig(): SheetConfig {
     lastSyncTime: null,
     sheetName: 'Movimientos_Compufast',
     connected: true,
+    spreadsheetUrl: APP_CONFIG.DEFAULT_SPREADSHEET_URL,
   };
 
   if (typeof window === 'undefined') return defaultConfig;
@@ -322,6 +172,7 @@ export function getSheetConfig(): SheetConfig {
       ...defaultConfig,
       ...parsed,
       webhookUrl: validUrl,
+      spreadsheetUrl: parsed.spreadsheetUrl || APP_CONFIG.DEFAULT_SPREADSHEET_URL,
       autoSync: true,
       connected: true,
     };

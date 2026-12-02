@@ -13,4 +13,9 @@ export const APP_CONFIG = {
 
   // Sincronización automática siempre activa
   AUTO_SYNC_ENABLED: true,
+
+  // Enlace directo a Google Sheets para ver en tiempo real
+  DEFAULT_SPREADSHEET_URL:
+    (typeof import.meta !== 'undefined' && import.meta.env?.VITE_GOOGLE_SHEET_URL) ||
+    'https://docs.google.com/spreadsheets/',
 };

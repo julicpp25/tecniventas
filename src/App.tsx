@@ -16,9 +16,17 @@ import {
   saveSheetConfig,
   getCurrentUser,
   setCurrentUser,
+  saveStoredTransactions,
   getCurrency,
+  clearAllTransactions,
 } from './utils/storage';
-import { syncTransactionsToSheet, testSheetWebhook } from './utils/sheetSync';
+import {
+  syncTransactionsToSheet,
+  testSheetWebhook,
+  deleteTransactionFromSheet,
+  fetchTransactionsFromSheet,
+  clearAllSheetRows,
+} from './utils/sheetSync';
 import { Header } from './components/Header';
 import { VoiceRecorder } from './components/VoiceRecorder';
 import { QuickManualModal } from './components/QuickManualModal';
@@ -40,6 +48,9 @@ export default function App() {
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [sheetConfig, setSheetConfig] = useState<SheetConfig>(getSheetConfig());
   const [currency, setCurrencyState] = useState<string>('S/');
+  const [spreadsheetUrl, setSpreadsheetUrl] = useState<string>(
+    sheetConfig.spreadsheetUrl || APP_CONFIG.DEFAULT_SPREADSHEET_URL
+  );
 
   // View state
   const [adminTab, setAdminTab] = useState<AdminViewTab>('registro');
@@ -112,6 +123,23 @@ export default function App() {
     setCurrentUser(user);
     setCurrentUserLocal(user);
     setAdminTab('registro');
+
+    // If Admin logs in, pull central records from Google Sheet so we see all technicians
+    if (user.role === 'admin') {
+      const targetUrl = sheetConfig.webhookUrl || APP_CONFIG.GOOGLE_SHEETS_WEBHOOK_URL;
+      if (targetUrl) {
+        fetchTransactionsFromSheet(targetUrl).then((res) => {
+          if (res.success && res.transactions.length > 0) {
+            setTransactions(res.transactions);
+            saveStoredTransactions(res.transactions);
+          }
+          if (res.spreadsheetUrl) {
+            setSpreadsheetUrl(res.spreadsheetUrl);
+            saveSheetConfig({ ...sheetConfig, spreadsheetUrl: res.spreadsheetUrl });
+          }
+        });
+      }
+    }
   };
 
   const handleLogout = () => {
@@ -133,6 +161,9 @@ export default function App() {
       syncTransactionsToSheet(targetUrl, [newTx]).then((res) => {
         if (res.success) {
           setTransactions(getStoredTransactions());
+          if (res.spreadsheetUrl) {
+            setSpreadsheetUrl(res.spreadsheetUrl);
+          }
         }
       });
     }
@@ -143,27 +174,50 @@ export default function App() {
     setTransactions(getStoredTransactions());
   };
 
-  const handleDeleteTransaction = (id: string) => {
+  const handleDeleteTransaction = async (id: string) => {
+    const tx = transactions.find((t) => t.id === id);
     deleteTransaction(id);
     setTransactions(getStoredTransactions());
+
+    if (tx) {
+      const targetUrl = sheetConfig.webhookUrl || APP_CONFIG.GOOGLE_SHEETS_WEBHOOK_URL;
+      if (targetUrl) {
+        await deleteTransactionFromSheet(targetUrl, tx.code);
+      }
+    }
+  };
+
+  const handleClearSheet = async (): Promise<boolean> => {
+    const targetUrl = sheetConfig.webhookUrl || APP_CONFIG.GOOGLE_SHEETS_WEBHOOK_URL;
+    if (!targetUrl) return false;
+    const ok = await clearAllSheetRows(targetUrl);
+    clearAllTransactions();
+    setTransactions([]);
+    return ok;
   };
 
   const handleSaveWebhookUrl = async (url: string): Promise<boolean> => {
-    const isOk = await testSheetWebhook(url);
-    if (isOk) {
+    const res = await testSheetWebhook(url);
+    if (res.ok) {
       const updatedConfig: SheetConfig = {
         ...sheetConfig,
         webhookUrl: url,
         connected: true,
         lastSyncTime: new Date().toLocaleTimeString('es-PE'),
+        spreadsheetUrl: res.spreadsheetUrl || spreadsheetUrl,
       };
+      if (res.spreadsheetUrl) {
+        setSpreadsheetUrl(res.spreadsheetUrl);
+      }
       saveSheetConfig(updatedConfig);
       setSheetConfig(updatedConfig);
 
-      // Immediately sync ALL local records to the newly connected sheet!
-      const allTxs = getStoredTransactions();
-      await syncTransactionsToSheet(url, allTxs);
-      setTransactions(getStoredTransactions());
+      // Immediately pull central records
+      const fetchResult = await fetchTransactionsFromSheet(url);
+      if (fetchResult.success && fetchResult.transactions.length > 0) {
+        setTransactions(fetchResult.transactions);
+        saveStoredTransactions(fetchResult.transactions);
+      }
       return true;
     }
     return false;
@@ -172,10 +226,29 @@ export default function App() {
   const handleSyncAll = async (): Promise<string> => {
     const url = sheetConfig.webhookUrl || APP_CONFIG.GOOGLE_SHEETS_WEBHOOK_URL;
     if (!url) return 'Configura primero la URL de tu hoja';
-    const allTxs = getStoredTransactions();
-    const res = await syncTransactionsToSheet(url, allTxs);
+
+    // 1. Send unsynced local rows
+    const unsynced = getStoredTransactions().filter((t) => !t.sincronizadoSheet);
+    if (unsynced.length > 0) {
+      await syncTransactionsToSheet(url, unsynced);
+    }
+
+    // 2. Fetch central transactions from Google Sheet for unified view
+    const fetchRes = await fetchTransactionsFromSheet(url);
+    if (fetchRes.success) {
+      if (fetchRes.transactions.length > 0) {
+        setTransactions(fetchRes.transactions);
+        saveStoredTransactions(fetchRes.transactions);
+      }
+      if (fetchRes.spreadsheetUrl) {
+        setSpreadsheetUrl(fetchRes.spreadsheetUrl);
+        saveSheetConfig({ ...sheetConfig, spreadsheetUrl: fetchRes.spreadsheetUrl });
+      }
+      return `¡Sincronizado! ${fetchRes.transactions.length} registros cargados desde Google Sheet.`;
+    }
+
     setTransactions(getStoredTransactions());
-    return res.message;
+    return '¡Sincronizado con Google Sheets!';
   };
 
   return (
@@ -208,6 +281,7 @@ export default function App() {
               isOnline={isOnline}
               currency={currency}
               onOpenApkModal={() => setIsApkModalOpen(true)}
+              spreadsheetUrl={spreadsheetUrl}
             />
 
             {/* Active View Container */}
@@ -239,6 +313,7 @@ export default function App() {
                       currency={currency}
                       onNavigateToHistory={() => setAdminTab('historial')}
                       onOpenSheetsModal={() => setIsSheetsModalOpen(true)}
+                      spreadsheetUrl={spreadsheetUrl}
                     />
                   )}
 
@@ -251,6 +326,7 @@ export default function App() {
                       onDeleteTransaction={handleDeleteTransaction}
                       onOpenSheetsModal={() => setIsSheetsModalOpen(true)}
                       onSyncAll={handleSyncAll}
+                      spreadsheetUrl={spreadsheetUrl}
                     />
                   )}
                 </>
@@ -335,6 +411,8 @@ export default function App() {
           onSaveWebhookUrl={handleSaveWebhookUrl}
           onSyncAll={handleSyncAll}
           unsyncedCount={transactions.filter((t) => !t.sincronizadoSheet).length}
+          spreadsheetUrl={spreadsheetUrl}
+          onClearSheet={handleClearSheet}
         />
       </div>
     </div>

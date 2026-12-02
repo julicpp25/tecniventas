@@ -90,21 +90,82 @@ Responde ÚNICAMENTE un objeto JSON válido con los siguientes campos:
   });
 });
 
-// Proxy endpoint to sync transactions to Google Sheets Webhook (avoids CORS on mobile)
-app.post('/api/sync-sheet', async (req: Request, res: Response) => {
-  const { webhookUrl, rows } = req.body;
+// Proxy endpoint to sync transactions to Google Sheets Webhook (handles append, delete, read, clear)
+app.all('/api/sync-sheet', async (req: Request, res: Response) => {
+  const webhookUrl = (req.body?.webhookUrl || req.query?.webhookUrl) as string;
+  const action = (req.body?.action || req.query?.action || 'append_rows') as string;
+  const codigo = (req.body?.codigo || req.query?.codigo) as string;
+  const rows = req.body?.rows;
 
   if (!webhookUrl || typeof webhookUrl !== 'string') {
     res.status(400).json({ error: 'URL de Webhook de Google Sheets inválida' });
     return;
   }
 
-  if (!rows || !Array.isArray(rows) || rows.length === 0) {
-    res.status(400).json({ error: 'No hay filas para sincronizar' });
-    return;
-  }
-
   try {
+    // 1. READ ACTION
+    if (action === 'read' || action === 'read_rows') {
+      const targetUrl = new URL(webhookUrl);
+      targetUrl.searchParams.set('action', 'read');
+      const response = await fetch(targetUrl.toString(), {
+        method: 'GET',
+        redirect: 'follow',
+      });
+      const text = await response.text();
+      let data;
+      try {
+        data = JSON.parse(text);
+      } catch {
+        data = { status: 'error', raw: text };
+      }
+      res.json(data);
+      return;
+    }
+
+    // 2. DELETE ACTION
+    if (action === 'delete' || action === 'delete_row') {
+      const response = await fetch(webhookUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'delete', codigo }),
+        redirect: 'follow',
+      });
+      const text = await response.text();
+      let data;
+      try {
+        data = JSON.parse(text);
+      } catch {
+        data = { raw: text };
+      }
+      res.json({ success: true, response: data });
+      return;
+    }
+
+    // 3. CLEAR ALL ACTION
+    if (action === 'clear_all') {
+      const response = await fetch(webhookUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'clear_all' }),
+        redirect: 'follow',
+      });
+      const text = await response.text();
+      let data;
+      try {
+        data = JSON.parse(text);
+      } catch {
+        data = { raw: text };
+      }
+      res.json({ success: true, response: data });
+      return;
+    }
+
+    // 4. APPEND ROWS (Default)
+    if (!rows || !Array.isArray(rows) || rows.length === 0) {
+      res.status(400).json({ error: 'No hay filas para sincronizar' });
+      return;
+    }
+
     const response = await fetch(webhookUrl, {
       method: 'POST',
       headers: {
