@@ -142,12 +142,14 @@ export async function deleteTransactionFromSheet(
     // Ignore, try client fallback
   }
 
-  // 2. Direct client call via GET query params (bypasses CORS/POST body issues)
+  // 2. Direct client POST call (bypasses CORS/redirect issues on mobile APKs)
   try {
-    const url = new URL(webhookUrl);
-    url.searchParams.set('action', 'delete_row');
-    url.searchParams.set('codigo', codigo);
-    await fetch(url.toString(), { mode: 'no-cors' });
+    await fetch(webhookUrl, {
+      method: 'POST',
+      mode: 'no-cors',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ action: 'delete_row', codigo }),
+    });
     return true;
   } catch {
     return false;
@@ -186,18 +188,14 @@ export async function updateTransactionInSheet(
     // Ignore
   }
 
-  // 2. Direct client call via GET query params (100% reliable)
+  // 2. Direct client POST call (bypasses CORS/redirect issues on mobile APKs)
   try {
-    const url = new URL(webhookUrl);
-    url.searchParams.set('action', 'update_row');
-    url.searchParams.set('codigo', tx.code);
-    url.searchParams.set('tipo', tx.tipo.toUpperCase());
-    url.searchParams.set('concepto', tx.concepto);
-    url.searchParams.set('categoria', tx.categoria);
-    url.searchParams.set('monto', String(tx.monto));
-    url.searchParams.set('metodoPago', tx.metodoPago);
-    url.searchParams.set('cliente', tx.cliente || '');
-    await fetch(url.toString(), { mode: 'no-cors' });
+    await fetch(webhookUrl, {
+      method: 'POST',
+      mode: 'no-cors',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(payload),
+    });
     return true;
   } catch {
     return false;
