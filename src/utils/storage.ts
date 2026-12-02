@@ -215,3 +215,25 @@ export function setCurrency(symbol: string): void {
   if (typeof window === 'undefined') return;
   localStorage.setItem(CURRENCY_KEY, symbol);
 }
+
+const DELETED_CODES_KEY = 'compufast_deleted_codes_v1';
+
+export function getDeletedCodes(): string[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const saved = localStorage.getItem(DELETED_CODES_KEY);
+    return saved ? JSON.parse(saved) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function addDeletedCode(code: string): void {
+  if (typeof window === 'undefined' || !code) return;
+  const codes = getDeletedCodes();
+  if (!codes.includes(code)) {
+    codes.push(code);
+    localStorage.setItem(DELETED_CODES_KEY, JSON.stringify(codes));
+  }
+}
+

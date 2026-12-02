@@ -19,6 +19,7 @@ import {
   saveStoredTransactions,
   getCurrency,
   clearAllTransactions,
+  addDeletedCode,
 } from './utils/storage';
 import {
   syncTransactionsToSheet,
@@ -36,7 +37,6 @@ import { AdminDashboard } from './components/AdminDashboard';
 import { AdminHistory } from './components/AdminHistory';
 import { SuccessReceiptModal } from './components/SuccessReceiptModal';
 import { ApkExportModal } from './components/ApkExportModal';
-import { SheetsInstructionsModal } from './components/SheetsInstructionsModal';
 import {
   Mic,
   BarChart3,
@@ -57,7 +57,6 @@ export default function App() {
   const [adminTab, setAdminTab] = useState<AdminViewTab>('registro');
   const [isManualModalOpen, setIsManualModalOpen] = useState(false);
   const [isApkModalOpen, setIsApkModalOpen] = useState(false);
-  const [isSheetsModalOpen, setIsSheetsModalOpen] = useState(false);
   const [lastSavedTx, setLastSavedTx] = useState<Transaction | null>(null);
 
   // Phone simulation frame toggle for desktop view
@@ -202,6 +201,9 @@ export default function App() {
   const handleDeleteTransaction = async (id: string) => {
     const tx = transactions.find((t) => t.id === id);
     deleteTransaction(id);
+    if (tx) {
+      addDeletedCode(tx.code);
+    }
     setTransactions(getStoredTransactions());
 
     if (tx) {
@@ -337,7 +339,6 @@ export default function App() {
                       users={users}
                       currency={currency}
                       onNavigateToHistory={() => setAdminTab('historial')}
-                      onOpenSheetsModal={() => setIsSheetsModalOpen(true)}
                       spreadsheetUrl={spreadsheetUrl}
                     />
                   )}
@@ -349,7 +350,6 @@ export default function App() {
                       currency={currency}
                       onUpdateTransaction={handleUpdateTransaction}
                       onDeleteTransaction={handleDeleteTransaction}
-                      onOpenSheetsModal={() => setIsSheetsModalOpen(true)}
                       onSyncAll={handleSyncAll}
                       spreadsheetUrl={spreadsheetUrl}
                     />
@@ -426,18 +426,6 @@ export default function App() {
         <ApkExportModal
           isOpen={isApkModalOpen}
           onClose={() => setIsApkModalOpen(false)}
-        />
-
-        {/* Sheets & Apps Script Setup Modal */}
-        <SheetsInstructionsModal
-          isOpen={isSheetsModalOpen}
-          onClose={() => setIsSheetsModalOpen(false)}
-          currentWebhookUrl={sheetConfig.webhookUrl}
-          onSaveWebhookUrl={handleSaveWebhookUrl}
-          onSyncAll={handleSyncAll}
-          unsyncedCount={transactions.filter((t) => !t.sincronizadoSheet).length}
-          spreadsheetUrl={spreadsheetUrl}
-          onClearSheet={handleClearSheet}
         />
       </div>
     </div>

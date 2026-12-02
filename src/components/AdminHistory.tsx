@@ -25,7 +25,6 @@ interface AdminHistoryProps {
   currency: string;
   onUpdateTransaction: (tx: Transaction) => void;
   onDeleteTransaction: (id: string) => void;
-  onOpenSheetsModal?: () => void;
   onSyncAll?: () => Promise<string>;
   spreadsheetUrl?: string;
 }
@@ -36,7 +35,6 @@ export const AdminHistory: React.FC<AdminHistoryProps> = ({
   currency,
   onUpdateTransaction,
   onDeleteTransaction,
-  onOpenSheetsModal,
   onSyncAll,
   spreadsheetUrl,
 }) => {
@@ -143,15 +141,6 @@ export const AdminHistory: React.FC<AdminHistoryProps> = ({
                 <span>Sheet</span>
                 <ExternalLink className="w-2.5 h-2.5 opacity-70" />
               </a>
-            )}
-            {onOpenSheetsModal && (
-              <button
-                onClick={onOpenSheetsModal}
-                className="flex items-center gap-1.5 px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold rounded-lg border border-slate-700 transition-colors"
-                title="Ver pasos para Google Sheets y Apps Script"
-              >
-                <span>Guía</span>
-              </button>
             )}
             <button
               onClick={handleExportCSV}

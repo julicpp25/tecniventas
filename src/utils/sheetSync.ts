@@ -1,5 +1,5 @@
 import { Transaction } from '../types';
-import { getStoredTransactions, saveStoredTransactions } from './storage';
+import { getStoredTransactions, saveStoredTransactions, getDeletedCodes } from './storage';
 
 export interface SyncResult {
   success: boolean;
@@ -219,22 +219,25 @@ export async function fetchTransactionsFromSheet(webhookUrl: string): Promise<Fe
     if (res.ok) {
       const data = await res.json();
       if (data.status === 'success' && Array.isArray(data.rows)) {
-        const mapped: Transaction[] = data.rows.map((r: any, idx: number) => ({
-          id: `tx_sheet_${r.codigo || idx}`,
-          code: r.codigo || `REG-${String(100 + idx).padStart(4, '0')}`,
-          tipo: (r.tipo || 'ingreso').toLowerCase() === 'egreso' ? 'egreso' : 'ingreso',
-          concepto: r.concepto || '',
-          categoria: r.categoria || 'Servicio Técnico',
-          monto: Number(r.monto) || 0,
-          metodoPago: r.metodoPago || 'Efectivo',
-          tecnicoId: 'remote',
-          tecnicoNombre: r.tecnicoNombre || r.tecnico || 'Técnico',
-          cliente: r.cliente || '',
-          fecha: r.fecha || new Date().toISOString().split('T')[0],
-          hora: r.hora || '12:00:00',
-          createdAt: `${r.fecha || new Date().toISOString().split('T')[0]}T${r.hora || '12:00:00'}.000Z`,
-          sincronizadoSheet: true,
-        }));
+        const deletedCodes = new Set(getDeletedCodes());
+        const mapped: Transaction[] = data.rows
+          .map((r: any, idx: number) => ({
+            id: `tx_sheet_${r.codigo || idx}`,
+            code: r.codigo || `REG-${String(100 + idx).padStart(4, '0')}`,
+            tipo: (r.tipo || 'ingreso').toLowerCase() === 'egreso' ? 'egreso' : 'ingreso',
+            concepto: r.concepto || '',
+            categoria: r.categoria || 'Servicio Técnico',
+            monto: Number(r.monto) || 0,
+            metodoPago: r.metodoPago || 'Efectivo',
+            tecnicoId: 'remote',
+            tecnicoNombre: r.tecnicoNombre || r.tecnico || 'Técnico',
+            cliente: r.cliente || '',
+            fecha: r.fecha || new Date().toISOString().split('T')[0],
+            hora: r.hora || '12:00:00',
+            createdAt: `${r.fecha || new Date().toISOString().split('T')[0]}T${r.hora || '12:00:00'}.000Z`,
+            sincronizadoSheet: true,
+          }))
+          .filter((t: Transaction) => !deletedCodes.has(t.code));
 
         return {
           success: true,
@@ -255,22 +258,25 @@ export async function fetchTransactionsFromSheet(webhookUrl: string): Promise<Fe
     if (res.ok) {
       const data = await res.json();
       if (data.status === 'success' && Array.isArray(data.rows)) {
-        const mapped: Transaction[] = data.rows.map((r: any, idx: number) => ({
-          id: `tx_sheet_${r.codigo || idx}`,
-          code: r.codigo || `REG-${String(100 + idx).padStart(4, '0')}`,
-          tipo: (r.tipo || 'ingreso').toLowerCase() === 'egreso' ? 'egreso' : 'ingreso',
-          concepto: r.concepto || '',
-          categoria: r.categoria || 'Servicio Técnico',
-          monto: Number(r.monto) || 0,
-          metodoPago: r.metodoPago || 'Efectivo',
-          tecnicoId: 'remote',
-          tecnicoNombre: r.tecnicoNombre || r.tecnico || 'Técnico',
-          cliente: r.cliente || '',
-          fecha: r.fecha || new Date().toISOString().split('T')[0],
-          hora: r.hora || '12:00:00',
-          createdAt: `${r.fecha || new Date().toISOString().split('T')[0]}T${r.hora || '12:00:00'}.000Z`,
-          sincronizadoSheet: true,
-        }));
+        const deletedCodes = new Set(getDeletedCodes());
+        const mapped: Transaction[] = data.rows
+          .map((r: any, idx: number) => ({
+            id: `tx_sheet_${r.codigo || idx}`,
+            code: r.codigo || `REG-${String(100 + idx).padStart(4, '0')}`,
+            tipo: (r.tipo || 'ingreso').toLowerCase() === 'egreso' ? 'egreso' : 'ingreso',
+            concepto: r.concepto || '',
+            categoria: r.categoria || 'Servicio Técnico',
+            monto: Number(r.monto) || 0,
+            metodoPago: r.metodoPago || 'Efectivo',
+            tecnicoId: 'remote',
+            tecnicoNombre: r.tecnicoNombre || r.tecnico || 'Técnico',
+            cliente: r.cliente || '',
+            fecha: r.fecha || new Date().toISOString().split('T')[0],
+            hora: r.hora || '12:00:00',
+            createdAt: `${r.fecha || new Date().toISOString().split('T')[0]}T${r.hora || '12:00:00'}.000Z`,
+            sincronizadoSheet: true,
+          }))
+          .filter((t: Transaction) => !deletedCodes.has(t.code));
 
         return {
           success: true,

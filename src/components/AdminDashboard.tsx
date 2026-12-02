@@ -19,7 +19,6 @@ interface AdminDashboardProps {
   users: User[];
   currency: string;
   onNavigateToHistory: () => void;
-  onOpenSheetsModal?: () => void;
   spreadsheetUrl?: string;
 }
 
@@ -30,7 +29,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   users,
   currency,
   onNavigateToHistory,
-  onOpenSheetsModal,
   spreadsheetUrl,
 }) => {
   const [period, setPeriod] = useState<PeriodFilter>('semana');
@@ -178,19 +176,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     <div className="flex flex-col h-full bg-slate-950 text-slate-100 overflow-y-auto pb-6">
       {/* Top Bar: Title & Period Switcher */}
       <div className="p-4 border-b border-slate-900 bg-slate-900/40">
-        <div className="flex items-center justify-between mb-3">
-          <div>
-            <h2 className="text-base font-bold text-white tracking-tight">Cuentas y Balance</h2>
-            <p className="text-[11px] text-slate-400">Resumen financiero de la tienda de cómputo</p>
-          </div>
-          <button
-            onClick={onOpenSheetsModal}
-            className="flex items-center gap-1.5 px-2 py-1 bg-emerald-950/70 hover:bg-emerald-900 text-emerald-400 text-[11px] font-semibold rounded-lg border border-emerald-800/60 transition-colors cursor-pointer"
-            title="Ver estado y configuración de Google Sheets"
-          >
-            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-            <span>Nube Sheets</span>
-          </button>
+        <div className="mb-3">
+          <h2 className="text-base font-bold text-white tracking-tight">Cuentas y Balance</h2>
+          <p className="text-[11px] text-slate-400">Resumen financiero de la tienda de cómputo</p>
         </div>
 
         {/* Period Selector Tabs */}
