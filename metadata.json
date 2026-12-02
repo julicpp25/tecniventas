@@ -1,0 +1,6 @@
+{
+  "name": "Compufast - Registro por Voz",
+  "description": "App móvil para tiendas de cómputo con registro ágil por voz de ingresos y egresos, perfiles para técnicos y administrador, balance semanal/mensual y sincronización con Google Sheets.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
