@@ -120,6 +120,25 @@ export default function App() {
     }
   }, []);
 
+  // Fetch from Google Sheet automatically when Admin is active
+  useEffect(() => {
+    if (currentUser?.role === 'admin') {
+      const targetUrl = sheetConfig.webhookUrl || APP_CONFIG.GOOGLE_SHEETS_WEBHOOK_URL;
+      if (targetUrl) {
+        fetchTransactionsFromSheet(targetUrl).then((res) => {
+          if (res.success && res.transactions.length > 0) {
+            setTransactions(res.transactions);
+            saveStoredTransactions(res.transactions);
+          }
+          if (res.spreadsheetUrl) {
+            setSpreadsheetUrl(res.spreadsheetUrl);
+            saveSheetConfig({ ...sheetConfig, spreadsheetUrl: res.spreadsheetUrl });
+          }
+        });
+      }
+    }
+  }, [currentUser]);
+
   const handleLogin = (user: User) => {
     setCurrentUser(user);
     setCurrentUserLocal(user);
