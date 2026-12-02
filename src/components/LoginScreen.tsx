@@ -1,15 +1,16 @@
 import React, { useState } from 'react';
 import { User } from '../types';
-import { Laptop, Lock, ShieldCheck, Wrench, UserCheck, Delete, ArrowRight } from 'lucide-react';
+import { Laptop, Lock, ShieldCheck, Wrench, UserCheck, Delete, ArrowRight, Smartphone } from 'lucide-react';
 import { triggerHaptic } from '../utils/audioFeedback';
 
 interface LoginScreenProps {
   users: User[];
   onLogin: (user: User) => void;
   currency: string;
+  onOpenApkModal: () => void;
 }
 
-export const LoginScreen: React.FC<LoginScreenProps> = ({ users, onLogin, currency }) => {
+export const LoginScreen: React.FC<LoginScreenProps> = ({ users, onLogin, currency, onOpenApkModal }) => {
   const [selectedUser, setSelectedUser] = useState<User | null>(null);
   const [pin, setPin] = useState<string>('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -97,6 +98,14 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ users, onLogin, curren
         <h1 className="text-xl font-bold tracking-tight text-white">Compufast</h1>
         <p className="text-xs text-slate-400 mt-0.5">Tienda de Servicio Técnico y Venta de Cómputo</p>
         <p className="text-[11px] text-sky-400 font-semibold mt-1">Inicio de Sesión Simple (Sin correos)</p>
+        <button
+          type="button"
+          onClick={onOpenApkModal}
+          className="mt-2.5 inline-flex items-center gap-1.5 px-3 py-1 bg-emerald-950/80 hover:bg-emerald-900 border border-emerald-800/80 text-emerald-300 text-[11px] font-bold rounded-full transition-colors cursor-pointer"
+        >
+          <Smartphone className="w-3.5 h-3.5 text-emerald-400" />
+          <span>Descargar / Instalar APK para Celular</span>
+        </button>
       </div>
 
       {/* Main Body */}

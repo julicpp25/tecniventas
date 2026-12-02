@@ -24,6 +24,7 @@ import {
   Download,
   Code,
   ExternalLink,
+  Smartphone,
 } from 'lucide-react';
 
 interface AdminSheetSettingsProps {
@@ -34,6 +35,7 @@ interface AdminSheetSettingsProps {
   onUpdateUsers: (users: User[]) => void;
   currency: string;
   onChangeCurrency: (symbol: string) => void;
+  onOpenApkModal: () => void;
 }
 
 export const AdminSheetSettings: React.FC<AdminSheetSettingsProps> = ({
@@ -44,6 +46,7 @@ export const AdminSheetSettings: React.FC<AdminSheetSettingsProps> = ({
   onUpdateUsers,
   currency,
   onChangeCurrency,
+  onOpenApkModal,
 }) => {
   const [webhookUrl, setWebhookUrl] = useState(sheetConfig.webhookUrl);
   const [autoSync, setAutoSync] = useState(sheetConfig.autoSync);
@@ -509,6 +512,34 @@ export const AdminSheetSettings: React.FC<AdminSheetSettingsProps> = ({
               </div>
             ))}
           </div>
+        </div>
+
+        {/* Section: Android APK */}
+        <div className="bg-gradient-to-r from-emerald-950/60 to-slate-900 border border-emerald-800/60 rounded-2xl p-4 shadow-sm">
+          <div className="flex items-center justify-between mb-2">
+            <div className="flex items-center gap-2">
+              <div className="w-8 h-8 rounded-lg bg-emerald-900 flex items-center justify-center text-emerald-300">
+                <Smartphone className="w-4 h-4" />
+              </div>
+              <div>
+                <h3 className="text-xs font-bold text-white uppercase tracking-wider">
+                  APK para Celular Android
+                </h3>
+                <span className="text-[10px] text-emerald-400 font-semibold">
+                  Proyecto nativo Android + GitHub Actions
+                </span>
+              </div>
+            </div>
+            <button
+              onClick={onOpenApkModal}
+              className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition-colors cursor-pointer shadow-md"
+            >
+              Ver / Descargar APK
+            </button>
+          </div>
+          <p className="text-[11px] text-slate-300">
+            El proyecto ya tiene la carpeta nativa <code>android/</code> y el workflow automático de GitHub. También puedes instalarla de inmediato en el celular desde Chrome.
+          </p>
         </div>
 
         {/* Section 5: Currency Configuration */}

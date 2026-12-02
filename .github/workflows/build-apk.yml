@@ -1,0 +1,74 @@
+name: Compilar APK Android (Compufast)
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-apk:
+    name: Compilar APK Debug y Release
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'zulu'
+          java-version: '17'
+
+      - name: Configurar Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Instalar dependencias
+        run: npm install --legacy-peer-deps
+
+      - name: Compilar aplicación web
+        run: npm run build
+
+      - name: Sincronizar archivos nativos Android con Capacitor
+        run: npx cap sync android
+
+      - name: Dar permisos de ejecución a gradlew
+        run: chmod +x ./android/gradlew
+
+      - name: Compilar APK Android (Debug)
+        run: |
+          cd android
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Renombrar APK a Compufast.apk
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk Compufast.apk
+
+      - name: Subir APK como artefacto de descarga
+        uses: actions/upload-artifact@v4
+        with:
+          name: Compufast-APK
+          path: Compufast.apk
+          retention-days: 30
+
+      - name: Publicar Release con APK descargable (si es tag o master)
+        if: startsWith(github.ref, 'refs/tags/') || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
+        uses: softprops/action-gh-release@v2
+        continue-on-error: true
+        with:
+          tag_name: v1.0.0-${{ github.run_number }}
+          name: Compufast APK v1.0.${{ github.run_number }}
+          body: |
+            ## Compufast APK para Celular
+            Descarga el archivo **Compufast.apk** e instálalo directamente en cualquier teléfono Android.
+            
+            - Registro por voz ágil
+            - Soporte para 2 a 4 trabajadores
+            - Roles de Administrador y Técnicos
+            - Sincronización con Google Sheets
+          files: Compufast.apk
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

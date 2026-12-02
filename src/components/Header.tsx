@@ -9,6 +9,7 @@ interface HeaderProps {
   onTogglePhoneFrame: () => void;
   isOnline: boolean;
   currency: string;
+  onOpenApkModal: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -18,6 +19,7 @@ export const Header: React.FC<HeaderProps> = ({
   onTogglePhoneFrame,
   isOnline,
   currency,
+  onOpenApkModal,
 }) => {
   return (
     <header className="bg-slate-900 text-white px-4 py-3 border-b border-slate-800 shrink-0">
@@ -51,6 +53,16 @@ export const Header: React.FC<HeaderProps> = ({
               <WifiOff className="w-3.5 h-3.5 text-amber-400" />
             )}
           </div>
+
+          {/* APK Android button */}
+          <button
+            onClick={onOpenApkModal}
+            className="flex items-center gap-1 text-[11px] font-bold text-emerald-300 bg-emerald-950/80 hover:bg-emerald-900 border border-emerald-800/80 px-2 py-1 rounded-lg transition-colors cursor-pointer"
+            title="Instalador y Compilación APK para Celular"
+          >
+            <Smartphone className="w-3.5 h-3.5 text-emerald-400" />
+            <span className="hidden xs:inline">APK</span>
+          </button>
 
           {/* Device Frame View Switcher (for desktop testing) */}
           <button

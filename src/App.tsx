@@ -28,6 +28,7 @@ import { AdminDashboard } from './components/AdminDashboard';
 import { AdminHistory } from './components/AdminHistory';
 import { AdminSheetSettings } from './components/AdminSheetSettings';
 import { SuccessReceiptModal } from './components/SuccessReceiptModal';
+import { ApkExportModal } from './components/ApkExportModal';
 import {
   Mic,
   BarChart3,
@@ -45,6 +46,7 @@ export default function App() {
   // View state
   const [adminTab, setAdminTab] = useState<AdminViewTab>('registro');
   const [isManualModalOpen, setIsManualModalOpen] = useState(false);
+  const [isApkModalOpen, setIsApkModalOpen] = useState(false);
   const [lastSavedTx, setLastSavedTx] = useState<Transaction | null>(null);
 
   // Phone simulation frame toggle for desktop view
@@ -154,7 +156,12 @@ export default function App() {
       >
         {!currentUser ? (
           /* Login Screen */
-          <LoginScreen users={users} onLogin={handleLogin} currency={currency} />
+          <LoginScreen
+            users={users}
+            onLogin={handleLogin}
+            currency={currency}
+            onOpenApkModal={() => setIsApkModalOpen(true)}
+          />
         ) : (
           /* Authenticated Screen */
           <>
@@ -166,6 +173,7 @@ export default function App() {
               onTogglePhoneFrame={() => setIsPhoneFrame(!isPhoneFrame)}
               isOnline={isOnline}
               currency={currency}
+              onOpenApkModal={() => setIsApkModalOpen(true)}
             />
 
             {/* Active View Container */}
@@ -219,6 +227,7 @@ export default function App() {
                       onUpdateUsers={handleUpdateUsers}
                       currency={currency}
                       onChangeCurrency={handleChangeCurrency}
+                      onOpenApkModal={() => setIsApkModalOpen(true)}
                     />
                   )}
                 </>
@@ -299,6 +308,12 @@ export default function App() {
           currency={currency}
           onClose={() => setLastSavedTx(null)}
           isTechnician={currentUser?.role === 'tecnico'}
+        />
+
+        {/* APK Android Export / Install Modal */}
+        <ApkExportModal
+          isOpen={isApkModalOpen}
+          onClose={() => setIsApkModalOpen(false)}
         />
       </div>
     </div>
