@@ -24,6 +24,7 @@ import {
   syncTransactionsToSheet,
   testSheetWebhook,
   deleteTransactionFromSheet,
+  updateTransactionInSheet,
   fetchTransactionsFromSheet,
   clearAllSheetRows,
 } from './utils/sheetSync';
@@ -169,9 +170,14 @@ export default function App() {
     }
   };
 
-  const handleUpdateTransaction = (tx: Transaction) => {
+  const handleUpdateTransaction = async (tx: Transaction) => {
     updateTransaction(tx);
     setTransactions(getStoredTransactions());
+
+    const targetUrl = sheetConfig.webhookUrl || APP_CONFIG.GOOGLE_SHEETS_WEBHOOK_URL;
+    if (targetUrl) {
+      await updateTransactionInSheet(targetUrl, tx);
+    }
   };
 
   const handleDeleteTransaction = async (id: string) => {

@@ -155,6 +155,51 @@ export async function deleteTransactionFromSheet(
 }
 
 /**
+ * Update a transaction row in Google Sheets by code
+ */
+export async function updateTransactionInSheet(
+  webhookUrl: string,
+  tx: Transaction
+): Promise<boolean> {
+  if (!webhookUrl || !webhookUrl.startsWith('http') || !tx.code) return false;
+
+  const payload = {
+    action: 'update_row',
+    codigo: tx.code,
+    tipo: tx.tipo.toUpperCase(),
+    concepto: tx.concepto,
+    categoria: tx.categoria,
+    monto: tx.monto,
+    metodoPago: tx.metodoPago,
+  };
+
+  // 1. Try server proxy
+  try {
+    const res = await fetch('/api/sync-sheet', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ webhookUrl, ...payload }),
+    });
+    if (res.ok) return true;
+  } catch {
+    // Ignore
+  }
+
+  // 2. Direct client call
+  try {
+    await fetch(webhookUrl, {
+      method: 'POST',
+      mode: 'no-cors',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(payload),
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Fetch all transaction rows from Google Sheets (Central Database Read for Admin)
  */
 export async function fetchTransactionsFromSheet(webhookUrl: string): Promise<FetchSheetResult> {
@@ -384,7 +429,7 @@ export async function copyTransactionsForGoogleSheets(transactions: Transaction[
  */
 export function getAppsScriptCode(): string {
   return `// ==============================================================
-// SCRIPT DE GOOGLE SHEETS PARA COMPUFAST (VERSIÓN 2.0 MULTI-CELULAR)
+// SCRIPT DE GOOGLE SHEETS PARA COMPUFAST (VERSIÓN 2.1 MULTI-CELULAR)
 // Pega este código en: Extensiones > Apps Script (reemplaza todo lo anterior)
 // Luego haz clic en "Implementar" > "Nueva implementación" (o Administrar implementaciones > Editar > Nueva versión)
 // Tipo: Aplicación web
@@ -509,6 +554,38 @@ function handleRequest(e, method) {
       });
     }
 
+    // ACCIÓN: ACTUALIZAR / EDITAR FILA POR CÓDIGO
+    if (action === "update" || action === "update_row") {
+      var codigoToUpdate = postData.codigo || params.codigo;
+      if (!codigoToUpdate) {
+        return jsonResponse({ status: "error", message: "Falta código a actualizar" });
+      }
+      var lastRow = sheet.getLastRow();
+      var updated = false;
+      if (lastRow > 1) {
+        var codes = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
+        for (var j = 0; j < codes.length; j++) {
+          if (String(codes[j][0]).trim().toUpperCase() === String(codigoToUpdate).trim().toUpperCase()) {
+            var rowIdx = j + 2;
+            if (postData.tipo) sheet.getRange(rowIdx, 4).setValue(String(postData.tipo).toUpperCase());
+            if (postData.concepto !== undefined) sheet.getRange(rowIdx, 5).setValue(postData.concepto);
+            if (postData.categoria !== undefined) sheet.getRange(rowIdx, 6).setValue(postData.categoria);
+            if (postData.monto !== undefined) sheet.getRange(rowIdx, 7).setValue(Number(postData.monto) || 0);
+            if (postData.metodoPago !== undefined) sheet.getRange(rowIdx, 8).setValue(postData.metodoPago);
+            if (postData.cliente !== undefined) sheet.getRange(rowIdx, 10).setValue(postData.cliente);
+            updated = true;
+            break;
+          }
+        }
+      }
+      return jsonResponse({
+        status: "success",
+        updated: updated,
+        codigo: codigoToUpdate,
+        spreadsheetUrl: spreadsheetUrl
+      });
+    }
+
     // ACCIÓN: LIMPIAR TODAS LAS FILAS DE PRUEBA
     if (action === "clear_all") {
       var lastRow = sheet.getLastRow();
@@ -560,7 +637,7 @@ function handleRequest(e, method) {
 
     return jsonResponse({
       status: "success",
-      message: "Webhook Compufast 2.0 activo",
+      message: "Webhook Compufast 2.1 activo",
       spreadsheetUrl: spreadsheetUrl
     });
 

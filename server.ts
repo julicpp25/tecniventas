@@ -141,6 +141,25 @@ app.all('/api/sync-sheet', async (req: Request, res: Response) => {
       return;
     }
 
+    // 2.5 UPDATE ACTION
+    if (action === 'update' || action === 'update_row') {
+      const response = await fetch(webhookUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(req.body),
+        redirect: 'follow',
+      });
+      const text = await response.text();
+      let data;
+      try {
+        data = JSON.parse(text);
+      } catch {
+        data = { raw: text };
+      }
+      res.json({ success: true, response: data });
+      return;
+    }
+
     // 3. CLEAR ALL ACTION
     if (action === 'clear_all') {
       const response = await fetch(webhookUrl, {
