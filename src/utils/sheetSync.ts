@@ -438,7 +438,7 @@ export async function copyTransactionsForGoogleSheets(transactions: Transaction[
  */
 export function getAppsScriptCode(): string {
   return `// ==============================================================
-// SCRIPT DE GOOGLE SHEETS PARA COMPUFAST (VERSIÓN 2.2 MULTI-CELULAR)
+// SCRIPT DE GOOGLE SHEETS PARA COMPUFAST (VERSIÓN 2.3 MULTI-CELULAR)
 // Pega este código en: Extensiones > Apps Script (reemplaza todo lo anterior)
 // Luego haz clic en "Implementar" > "Nueva implementación" (o Administrar implementaciones > Editar > NUEVA VERSIÓN)
 // Tipo: Aplicación web | Ejecutar como: "Yo" | Quién tiene acceso: "Cualquier persona"
@@ -453,7 +453,7 @@ function doGet(e) {
   if (action === "read" || action === "read_rows" || action === "delete" || action === "delete_row" || action === "update" || action === "update_row" || action === "clear_all") {
     return handleRequest(e, "GET");
   }
-  return ContentService.createTextOutput("Compufast Webhook 2.2 activo y listo.")
+  return ContentService.createTextOutput("Compufast Webhook 2.3 activo y listo.")
     .setMimeType(ContentService.MimeType.TEXT);
 }
 
@@ -463,7 +463,6 @@ function handleRequest(e, method) {
     var sheet = ss.getActiveSheet() || ss.getSheets()[0];
     var spreadsheetUrl = ss.getUrl();
 
-    // 1. Asegurar cabeceras si la hoja está vacía
     if (sheet.getLastRow() === 0) {
       sheet.appendRow([
         "Código",
@@ -528,14 +527,14 @@ function handleRequest(e, method) {
       }
       return jsonResponse({
         status: "success",
-        version: "2.2",
+        version: "2.3",
         spreadsheetUrl: spreadsheetUrl,
         count: rows.length,
         rows: rows
       });
     }
 
-    // ACCIÓN: ELIMINAR FILA POR CÓDIGO
+    // ACCIÓN: ELIMINAR FILA POR CÓDIGO (Búsqueda universal en todas las columnas)
     if (action === "delete" || action === "delete_row") {
       var codigoToDelete = postData.codigo || params.codigo;
       if (!codigoToDelete) {
@@ -545,11 +544,20 @@ function handleRequest(e, method) {
       var deleted = false;
       var foundRowIndex = -1;
       if (lastRow > 1) {
-        var codes = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
-        for (var j = codes.length - 1; j >= 0; j--) {
-          var sheetCode = String(codes[j][0] || "").trim().toUpperCase();
-          var targetCode = String(codigoToDelete).trim().toUpperCase();
-          if (sheetCode === targetCode) {
+        var range = sheet.getRange(2, 1, lastRow - 1, sheet.getLastColumn());
+        var values = range.getValues();
+        for (var j = values.length - 1; j >= 0; j--) {
+          var row = values[j];
+          var matchFound = false;
+          for (var c = 0; c < row.length; c++) {
+            var cellVal = String(row[c] || "").trim().toUpperCase();
+            var targetCode = String(codigoToDelete).trim().toUpperCase();
+            if (cellVal === targetCode || (targetCode.length > 3 && cellVal.indexOf(targetCode) !== -1)) {
+              matchFound = true;
+              break;
+            }
+          }
+          if (matchFound) {
             foundRowIndex = j + 2;
             sheet.deleteRow(foundRowIndex);
             deleted = true;
@@ -559,7 +567,7 @@ function handleRequest(e, method) {
       }
       return jsonResponse({
         status: "success",
-        version: "2.2",
+        version: "2.3",
         action: "delete",
         deleted: deleted,
         codigo: codigoToDelete,
@@ -568,7 +576,7 @@ function handleRequest(e, method) {
       });
     }
 
-    // ACCIÓN: ACTUALIZAR / EDITAR FILA POR CÓDIGO
+    // ACCIÓN: ACTUALIZAR / EDITAR FILA POR CÓDIGO (Búsqueda universal)
     if (action === "update" || action === "update_row") {
       var codigoToUpdate = postData.codigo || params.codigo;
       if (!codigoToUpdate) {
@@ -578,11 +586,20 @@ function handleRequest(e, method) {
       var updated = false;
       var foundRowIndex = -1;
       if (lastRow > 1) {
-        var codes = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
-        for (var j = 0; j < codes.length; j++) {
-          var sheetCode = String(codes[j][0] || "").trim().toUpperCase();
-          var targetCode = String(codigoToUpdate).trim().toUpperCase();
-          if (sheetCode === targetCode) {
+        var range = sheet.getRange(2, 1, lastRow - 1, sheet.getLastColumn());
+        var values = range.getValues();
+        for (var j = 0; j < values.length; j++) {
+          var row = values[j];
+          var matchFound = false;
+          for (var c = 0; c < row.length; c++) {
+            var cellVal = String(row[c] || "").trim().toUpperCase();
+            var targetCode = String(codigoToUpdate).trim().toUpperCase();
+            if (cellVal === targetCode || (targetCode.length > 3 && cellVal.indexOf(targetCode) !== -1)) {
+              matchFound = true;
+              break;
+            }
+          }
+          if (matchFound) {
             foundRowIndex = j + 2;
             var rowIdx = foundRowIndex;
             var newTipo = postData.tipo || params.tipo;
@@ -606,7 +623,7 @@ function handleRequest(e, method) {
       }
       return jsonResponse({
         status: "success",
-        version: "2.2",
+        version: "2.3",
         action: "update",
         updated: updated,
         codigo: codigoToUpdate,
