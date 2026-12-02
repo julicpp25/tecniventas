@@ -15,6 +15,7 @@ import {
   X,
   Check,
   FileSpreadsheet,
+  RefreshCw,
 } from 'lucide-react';
 
 interface AdminHistoryProps {
@@ -24,6 +25,7 @@ interface AdminHistoryProps {
   onUpdateTransaction: (tx: Transaction) => void;
   onDeleteTransaction: (id: string) => void;
   onOpenSheetsModal?: () => void;
+  onSyncAll?: () => Promise<string>;
 }
 
 export const AdminHistory: React.FC<AdminHistoryProps> = ({
@@ -33,12 +35,15 @@ export const AdminHistory: React.FC<AdminHistoryProps> = ({
   onUpdateTransaction,
   onDeleteTransaction,
   onOpenSheetsModal,
+  onSyncAll,
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [filterType, setFilterType] = useState<'all' | 'ingreso' | 'egreso'>('all');
   const [selectedTech, setSelectedTech] = useState<string>('all');
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [isSyncing, setIsSyncing] = useState(false);
+  const [syncStatusMsg, setSyncStatusMsg] = useState<string | null>(null);
 
   // Filtered list
   const filteredList = useMemo(() => {
@@ -89,6 +94,17 @@ export const AdminHistory: React.FC<AdminHistoryProps> = ({
     }
   };
 
+  const handleSyncClick = async () => {
+    if (!onSyncAll) return;
+    setIsSyncing(true);
+    setSyncStatusMsg(null);
+    triggerHaptic(40);
+    const msg = await onSyncAll();
+    setIsSyncing(false);
+    setSyncStatusMsg(msg);
+    setTimeout(() => setSyncStatusMsg(null), 3500);
+  };
+
   return (
     <div className="flex flex-col h-full bg-slate-950 text-slate-100 overflow-y-auto pb-6">
       {/* Top Header & Search */}
@@ -101,6 +117,17 @@ export const AdminHistory: React.FC<AdminHistoryProps> = ({
             </p>
           </div>
           <div className="flex items-center gap-1.5">
+            {onSyncAll && (
+              <button
+                onClick={handleSyncClick}
+                disabled={isSyncing}
+                className="flex items-center gap-1.5 px-2.5 py-1.5 bg-sky-950/80 hover:bg-sky-900 text-sky-300 text-xs font-semibold rounded-lg border border-sky-800/80 transition-colors disabled:opacity-50 cursor-pointer"
+                title="Sincronizar movimientos con Google Sheets"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 text-sky-400 ${isSyncing ? 'animate-spin' : ''}`} />
+                <span>{isSyncing ? '...' : 'Sincronizar'}</span>
+              </button>
+            )}
             {onOpenSheetsModal && (
               <button
                 onClick={onOpenSheetsModal}
@@ -108,12 +135,12 @@ export const AdminHistory: React.FC<AdminHistoryProps> = ({
                 title="Ver pasos para Google Sheets y Apps Script"
               >
                 <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-400" />
-                <span>Guía Sheets</span>
+                <span>Guía</span>
               </button>
             )}
             <button
               onClick={handleExportCSV}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold rounded-lg border border-slate-700 transition-colors"
+              className="flex items-center gap-1.5 px-2 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold rounded-lg border border-slate-700 transition-colors"
               title="Descargar reporte en Excel / CSV"
             >
               <Download className="w-3.5 h-3.5 text-sky-400" />
@@ -121,6 +148,14 @@ export const AdminHistory: React.FC<AdminHistoryProps> = ({
             </button>
           </div>
         </div>
+
+        {/* Sync Status Banner */}
+        {syncStatusMsg && (
+          <div className="mb-2 py-1.5 px-3 rounded-xl bg-emerald-950/90 border border-emerald-800/80 text-emerald-300 text-xs font-medium flex items-center justify-between animate-in fade-in">
+            <span>{syncStatusMsg}</span>
+            <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+          </div>
+        )}
 
         {/* Live Search Input */}
         <div className="relative mb-2.5">

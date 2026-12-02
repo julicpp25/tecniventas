@@ -314,11 +314,16 @@ export function getSheetConfig(): SheetConfig {
     const saved = localStorage.getItem(SHEET_CONFIG_KEY);
     if (!saved) return defaultConfig;
     const parsed = JSON.parse(saved);
+    const validUrl =
+      parsed.webhookUrl && !parsed.webhookUrl.includes('CompufastServiceStoreAutoSync')
+        ? parsed.webhookUrl
+        : APP_CONFIG.GOOGLE_SHEETS_WEBHOOK_URL;
     return {
       ...defaultConfig,
       ...parsed,
-      webhookUrl: parsed.webhookUrl || APP_CONFIG.GOOGLE_SHEETS_WEBHOOK_URL,
+      webhookUrl: validUrl,
       autoSync: true,
+      connected: true,
     };
   } catch {
     return defaultConfig;

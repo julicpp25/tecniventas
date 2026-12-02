@@ -24,6 +24,7 @@ export const QuickManualModal: React.FC<QuickManualModalProps> = ({
   const [categoria, setCategoria] = useState<TransactionCategory>('Servicio Técnico');
   const [metodoPago, setMetodoPago] = useState<PaymentMethod>('Efectivo');
   const [cliente, setCliente] = useState<string>('');
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   if (!isOpen) return null;
 
@@ -31,9 +32,11 @@ export const QuickManualModal: React.FC<QuickManualModalProps> = ({
     e.preventDefault();
     const val = parseFloat(monto);
     if (isNaN(val) || val <= 0) {
-      alert('Ingresa un monto válido mayor a 0');
+      setErrorMsg('Ingresa un monto válido mayor a 0');
+      triggerHaptic(60);
       return;
     }
+    setErrorMsg(null);
 
     playSuccessSound();
     triggerHaptic(80);
@@ -228,6 +231,13 @@ export const QuickManualModal: React.FC<QuickManualModalProps> = ({
               ))}
             </div>
           </div>
+
+          {/* Mensaje de error */}
+          {errorMsg && (
+            <div className="bg-rose-950/80 border border-rose-800 text-rose-300 text-xs py-2 px-3 rounded-xl text-center font-medium">
+              {errorMsg}
+            </div>
+          )}
 
           {/* Botón Guardar */}
           <button

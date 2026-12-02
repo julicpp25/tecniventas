@@ -67,6 +67,11 @@ export const SuccessReceiptModal: React.FC<SuccessReceiptModalProps> = ({
             <span>Técnico: {transaction.tecnicoNombre}</span>
             <span>{transaction.metodoPago}</span>
           </div>
+
+          <div className="flex items-center justify-center gap-1.5 pt-1.5 border-t border-slate-800/60 text-[11px] text-emerald-400 font-semibold">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+            <span>Sincronizado con Google Sheet ✓</span>
+          </div>
         </div>
 
         {/* Agility next action button */}

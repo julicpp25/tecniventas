@@ -35,6 +35,7 @@ export const VoiceRecorder: React.FC<VoiceRecorderProps> = ({
   const [transcript, setTranscript] = useState('');
   const [speechSupported, setSpeechSupported] = useState(true);
   const [micPermissionError, setMicPermissionError] = useState<string | null>(null);
+  const [validationError, setValidationError] = useState<string | null>(null);
 
   // Review & Confirmation Form state
   const [detectedData, setDetectedData] = useState<{
@@ -189,9 +190,11 @@ export const VoiceRecorder: React.FC<VoiceRecorderProps> = ({
   const handleConfirmSave = () => {
     if (!detectedData) return;
     if (detectedData.monto <= 0) {
-      alert('Por favor ingresa un monto válido mayor a 0');
+      setValidationError('Por favor ingresa un monto válido mayor a 0');
+      triggerHaptic(60);
       return;
     }
+    setValidationError(null);
 
     playSuccessSound();
     triggerHaptic(80);
@@ -446,6 +449,11 @@ export const VoiceRecorder: React.FC<VoiceRecorderProps> = ({
 
             {/* Big Action Button */}
             <div className="pt-2 flex flex-col gap-2">
+              {validationError && (
+                <div className="bg-rose-950/80 border border-rose-800 text-rose-300 text-xs py-2 px-3 rounded-xl text-center font-medium">
+                  {validationError}
+                </div>
+              )}
               <button
                 type="button"
                 onClick={handleConfirmSave}

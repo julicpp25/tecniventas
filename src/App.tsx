@@ -5,6 +5,7 @@ import {
   SheetConfig,
   AdminViewTab,
 } from './types';
+import { APP_CONFIG } from './config';
 import {
   getStoredUsers,
   getStoredTransactions,
@@ -69,10 +70,33 @@ export default function App() {
 
     setCurrencyState(getCurrency());
 
+    // Auto-sync unsynced records on mount
+    const targetUrl = loadedConfig.webhookUrl || APP_CONFIG.GOOGLE_SHEETS_WEBHOOK_URL;
+    const unsynced = loadedTx.filter((t) => !t.sincronizadoSheet);
+    if (unsynced.length > 0 && targetUrl) {
+      syncTransactionsToSheet(targetUrl, unsynced).then((res) => {
+        if (res.success) {
+          setTransactions(getStoredTransactions());
+        }
+      });
+    }
+
     // Online / Offline listener
     if (typeof window !== 'undefined') {
       setIsOnline(navigator.onLine);
-      const handleOnline = () => setIsOnline(true);
+      const handleOnline = () => {
+        setIsOnline(true);
+        const currentTx = getStoredTransactions();
+        const pending = currentTx.filter((t) => !t.sincronizadoSheet);
+        const url = getSheetConfig().webhookUrl || APP_CONFIG.GOOGLE_SHEETS_WEBHOOK_URL;
+        if (pending.length > 0 && url) {
+          syncTransactionsToSheet(url, pending).then((res) => {
+            if (res.success) {
+              setTransactions(getStoredTransactions());
+            }
+          });
+        }
+      };
       const handleOffline = () => setIsOnline(false);
       window.addEventListener('online', handleOnline);
       window.addEventListener('offline', handleOffline);
@@ -103,17 +127,14 @@ export default function App() {
     setTransactions(updated);
     setLastSavedTx(newTx);
 
-    // If autoSync is enabled and webhookUrl is configured, sync to Google Sheets in background!
-    if (sheetConfig.autoSync && sheetConfig.webhookUrl) {
-      try {
-        syncTransactionsToSheet(sheetConfig.webhookUrl, [newTx]).then((res) => {
-          if (res.success) {
-            setTransactions(getStoredTransactions());
-          }
-        });
-      } catch (err) {
-        console.warn('Auto-sync error:', err);
-      }
+    // Sync to Google Sheets immediately in background
+    const targetUrl = sheetConfig.webhookUrl || APP_CONFIG.GOOGLE_SHEETS_WEBHOOK_URL;
+    if (targetUrl) {
+      syncTransactionsToSheet(targetUrl, [newTx]).then((res) => {
+        if (res.success) {
+          setTransactions(getStoredTransactions());
+        }
+      });
     }
   };
 
@@ -139,8 +160,9 @@ export default function App() {
       saveSheetConfig(updatedConfig);
       setSheetConfig(updatedConfig);
 
-      // Immediately sync all local records to the newly connected sheet!
-      await syncTransactionsToSheet(url);
+      // Immediately sync ALL local records to the newly connected sheet!
+      const allTxs = getStoredTransactions();
+      await syncTransactionsToSheet(url, allTxs);
       setTransactions(getStoredTransactions());
       return true;
     }
@@ -148,8 +170,10 @@ export default function App() {
   };
 
   const handleSyncAll = async (): Promise<string> => {
-    if (!sheetConfig.webhookUrl) return 'Configura primero la URL de tu hoja';
-    const res = await syncTransactionsToSheet(sheetConfig.webhookUrl);
+    const url = sheetConfig.webhookUrl || APP_CONFIG.GOOGLE_SHEETS_WEBHOOK_URL;
+    if (!url) return 'Configura primero la URL de tu hoja';
+    const allTxs = getStoredTransactions();
+    const res = await syncTransactionsToSheet(url, allTxs);
     setTransactions(getStoredTransactions());
     return res.message;
   };
@@ -226,6 +250,7 @@ export default function App() {
                       onUpdateTransaction={handleUpdateTransaction}
                       onDeleteTransaction={handleDeleteTransaction}
                       onOpenSheetsModal={() => setIsSheetsModalOpen(true)}
+                      onSyncAll={handleSyncAll}
                     />
                   )}
                 </>

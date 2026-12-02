@@ -106,7 +106,7 @@ export const AdminSheetSettings: React.FC<AdminSheetSettingsProps> = ({
 
   const handleManualSyncAll = async () => {
     if (!webhookUrl.trim()) {
-      alert('Configura primero la URL de Google Sheets Webhook.');
+      setSyncStatusMsg('Configura primero la URL de Google Sheets Webhook.');
       return;
     }
 
@@ -170,13 +170,11 @@ export const AdminSheetSettings: React.FC<AdminSheetSettingsProps> = ({
 
   const handleDeleteUser = (id: string) => {
     if (users.length <= 1) {
-      alert('Debe haber al menos un usuario.');
+      setSyncStatusMsg('Debe haber al menos un usuario en el sistema.');
       return;
     }
-    if (confirm('¿Eliminar a este usuario del sistema?')) {
-      onUpdateUsers(users.filter((u) => u.id !== id));
-      triggerHaptic(50);
-    }
+    onUpdateUsers(users.filter((u) => u.id !== id));
+    triggerHaptic(50);
   };
 
   return (

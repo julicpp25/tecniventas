@@ -6,7 +6,7 @@ export const APP_CONFIG = {
   // Se puede configurar aquí directamente o mediante la variable de entorno VITE_GOOGLE_SHEETS_WEBHOOK_URL.
   GOOGLE_SHEETS_WEBHOOK_URL:
     (typeof import.meta !== 'undefined' && import.meta.env?.VITE_GOOGLE_SHEETS_WEBHOOK_URL) ||
-    'https://script.google.com/macros/s/AKfycbzCompufastServiceStoreAutoSync/exec',
+    'https://script.google.com/macros/s/AKfycbxn_frb3Jqnm1i1O9d3sMxT977SENKBoS7yTeGfxCAhyGPy79Uapw-v6gZ-YSjFpiOL/exec',
 
   // El correo del propietario para instrucciones
   OWNER_EMAIL: 'juliocporrasp1985@gmail.com',
