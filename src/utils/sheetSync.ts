@@ -440,12 +440,10 @@ export async function copyTransactionsForGoogleSheets(transactions: Transaction[
  */
 export function getAppsScriptCode(): string {
   return `// ==============================================================
-// SCRIPT DE GOOGLE SHEETS PARA COMPUFAST (VERSIÓN 2.1 MULTI-CELULAR)
+// SCRIPT DE GOOGLE SHEETS PARA COMPUFAST (VERSIÓN 2.2 MULTI-CELULAR)
 // Pega este código en: Extensiones > Apps Script (reemplaza todo lo anterior)
-// Luego haz clic en "Implementar" > "Nueva implementación" (o Administrar implementaciones > Editar > Nueva versión)
-// Tipo: Aplicación web
-// Ejecutar como: "Yo" (tu cuenta)
-// Quién tiene acceso: "Cualquier persona" (Anyone)
+// Luego haz clic en "Implementar" > "Nueva implementación" (o Administrar implementaciones > Editar > NUEVA VERSIÓN)
+// Tipo: Aplicación web | Ejecutar como: "Yo" | Quién tiene acceso: "Cualquier persona"
 // ==============================================================
 
 function doPost(e) {
@@ -454,10 +452,10 @@ function doPost(e) {
 
 function doGet(e) {
   var action = (e && e.parameter && e.parameter.action) || "read";
-  if (action === "read" || action === "read_rows") {
+  if (action === "read" || action === "read_rows" || action === "delete" || action === "delete_row" || action === "update" || action === "update_row" || action === "clear_all") {
     return handleRequest(e, "GET");
   }
-  return ContentService.createTextOutput("Compufast Webhook activo y listo.")
+  return ContentService.createTextOutput("Compufast Webhook 2.2 activo y listo.")
     .setMimeType(ContentService.MimeType.TEXT);
 }
 
@@ -486,7 +484,6 @@ function handleRequest(e, method) {
       sheet.setFrozenRows(1);
     }
 
-    // Obtener parámetros y datos POST
     var params = (e && e.parameter) || {};
     var postData = {};
     if (e && e.postData && e.postData.contents) {
@@ -499,7 +496,7 @@ function handleRequest(e, method) {
 
     var action = postData.action || params.action || (method === "GET" ? "read" : "append");
 
-    // ACCIÓN: LEER TODOS LOS MOVIMIENTOS (Base de datos central para Admin)
+    // ACCIÓN: LEER TODOS LOS MOVIMIENTOS
     if (action === "read" || action === "read_rows") {
       var lastRow = sheet.getLastRow();
       var rows = [];
@@ -533,6 +530,7 @@ function handleRequest(e, method) {
       }
       return jsonResponse({
         status: "success",
+        version: "2.2",
         spreadsheetUrl: spreadsheetUrl,
         count: rows.length,
         rows: rows
@@ -547,11 +545,15 @@ function handleRequest(e, method) {
       }
       var lastRow = sheet.getLastRow();
       var deleted = false;
+      var foundRowIndex = -1;
       if (lastRow > 1) {
         var codes = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
         for (var j = codes.length - 1; j >= 0; j--) {
-          if (String(codes[j][0]).trim().toUpperCase() === String(codigoToDelete).trim().toUpperCase()) {
-            sheet.deleteRow(j + 2);
+          var sheetCode = String(codes[j][0] || "").trim().toUpperCase();
+          var targetCode = String(codigoToDelete).trim().toUpperCase();
+          if (sheetCode === targetCode) {
+            foundRowIndex = j + 2;
+            sheet.deleteRow(foundRowIndex);
             deleted = true;
             break;
           }
@@ -559,8 +561,11 @@ function handleRequest(e, method) {
       }
       return jsonResponse({
         status: "success",
+        version: "2.2",
+        action: "delete",
         deleted: deleted,
         codigo: codigoToDelete,
+        foundRowIndex: foundRowIndex,
         spreadsheetUrl: spreadsheetUrl
       });
     }
@@ -573,17 +578,29 @@ function handleRequest(e, method) {
       }
       var lastRow = sheet.getLastRow();
       var updated = false;
+      var foundRowIndex = -1;
       if (lastRow > 1) {
         var codes = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
         for (var j = 0; j < codes.length; j++) {
-          if (String(codes[j][0]).trim().toUpperCase() === String(codigoToUpdate).trim().toUpperCase()) {
-            var rowIdx = j + 2;
-            if (postData.tipo) sheet.getRange(rowIdx, 4).setValue(String(postData.tipo).toUpperCase());
-            if (postData.concepto !== undefined) sheet.getRange(rowIdx, 5).setValue(postData.concepto);
-            if (postData.categoria !== undefined) sheet.getRange(rowIdx, 6).setValue(postData.categoria);
-            if (postData.monto !== undefined) sheet.getRange(rowIdx, 7).setValue(Number(postData.monto) || 0);
-            if (postData.metodoPago !== undefined) sheet.getRange(rowIdx, 8).setValue(postData.metodoPago);
-            if (postData.cliente !== undefined) sheet.getRange(rowIdx, 10).setValue(postData.cliente);
+          var sheetCode = String(codes[j][0] || "").trim().toUpperCase();
+          var targetCode = String(codigoToUpdate).trim().toUpperCase();
+          if (sheetCode === targetCode) {
+            foundRowIndex = j + 2;
+            var rowIdx = foundRowIndex;
+            var newTipo = postData.tipo || params.tipo;
+            var newConcepto = postData.concepto !== undefined ? postData.concepto : params.concepto;
+            var newCategoria = postData.categoria !== undefined ? postData.categoria : params.categoria;
+            var newMonto = postData.monto !== undefined ? postData.monto : params.monto;
+            var newMetodoPago = postData.metodoPago !== undefined ? postData.metodoPago : params.metodoPago;
+            var newCliente = postData.cliente !== undefined ? postData.cliente : params.cliente;
+
+            if (newTipo) sheet.getRange(rowIdx, 4).setValue(String(newTipo).toUpperCase());
+            if (newConcepto !== undefined && newConcepto !== "") sheet.getRange(rowIdx, 5).setValue(newConcepto);
+            if (newCategoria !== undefined && newCategoria !== "") sheet.getRange(rowIdx, 6).setValue(newCategoria);
+            if (newMonto !== undefined && newMonto !== "") sheet.getRange(rowIdx, 7).setValue(Number(newMonto) || 0);
+            if (newMetodoPago !== undefined && newMetodoPago !== "") sheet.getRange(rowIdx, 8).setValue(newMetodoPago);
+            if (newCliente !== undefined) sheet.getRange(rowIdx, 10).setValue(newCliente);
+
             updated = true;
             break;
           }
@@ -591,13 +608,16 @@ function handleRequest(e, method) {
       }
       return jsonResponse({
         status: "success",
+        version: "2.2",
+        action: "update",
         updated: updated,
         codigo: codigoToUpdate,
+        foundRowIndex: foundRowIndex,
         spreadsheetUrl: spreadsheetUrl
       });
     }
 
-    // ACCIÓN: LIMPIAR TODAS LAS FILAS DE PRUEBA
+    // ACCIÓN: LIMPIAR TODAS LAS FILAS
     if (action === "clear_all") {
       var lastRow = sheet.getLastRow();
       if (lastRow > 1) {
@@ -605,12 +625,13 @@ function handleRequest(e, method) {
       }
       return jsonResponse({
         status: "success",
+        version: "2.2",
         message: "Hoja limpiada exitosamente",
         spreadsheetUrl: spreadsheetUrl
       });
     }
 
-    // ACCIÓN: AGREGAR FILAS (Desde cualquier celular)
+    // ACCIÓN: AGREGAR FILAS
     var rowsToAdd = postData.rows || [];
     if (rowsToAdd.length === 0 && params.data) {
       try {
@@ -618,8 +639,19 @@ function handleRequest(e, method) {
         rowsToAdd = Array.isArray(parsed) ? parsed : [parsed];
       } catch (err) {}
     }
-    if (rowsToAdd.length === 0 && postData.codigo) {
-      rowsToAdd = [postData];
+    if (rowsToAdd.length === 0 && (postData.codigo || params.codigo)) {
+      rowsToAdd = [{
+        codigo: postData.codigo || params.codigo,
+        fecha: postData.fecha || params.fecha,
+        hora: postData.hora || params.hora,
+        tipo: postData.tipo || params.tipo,
+        concepto: postData.concepto || params.concepto,
+        categoria: postData.categoria || params.categoria,
+        monto: postData.monto || params.monto,
+        metodoPago: postData.metodoPago || params.metodoPago,
+        tecnico: postData.tecnico || params.tecnico || postData.tecnicoNombre || params.tecnicoNombre,
+        cliente: postData.cliente || params.cliente
+      }];
     }
 
     if (rowsToAdd.length > 0) {
@@ -641,6 +673,7 @@ function handleRequest(e, method) {
       }
       return jsonResponse({
         status: "success",
+        version: "2.2",
         rowsAdded: rowsToAdd.length,
         spreadsheetUrl: spreadsheetUrl
       });
@@ -648,7 +681,8 @@ function handleRequest(e, method) {
 
     return jsonResponse({
       status: "success",
-      message: "Webhook Compufast 2.1 activo",
+      version: "2.2",
+      message: "Webhook Compufast 2.2 activo",
       spreadsheetUrl: spreadsheetUrl
     });
 
