@@ -18,6 +18,7 @@ interface AdminDashboardProps {
   users: User[];
   currency: string;
   onNavigateToHistory: () => void;
+  onOpenSheetsModal?: () => void;
 }
 
 type PeriodFilter = 'semana' | 'mes' | 'hoy' | 'todos';
@@ -27,6 +28,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   users,
   currency,
   onNavigateToHistory,
+  onOpenSheetsModal,
 }) => {
   const [period, setPeriod] = useState<PeriodFilter>('semana');
 
@@ -178,10 +180,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <h2 className="text-base font-bold text-white tracking-tight">Cuentas y Balance</h2>
             <p className="text-[11px] text-slate-400">Resumen financiero de la tienda de cómputo</p>
           </div>
-          <div className="flex items-center gap-1.5 px-2 py-1 bg-emerald-950/60 text-emerald-400 text-[11px] font-semibold rounded-lg border border-emerald-800/40">
+          <button
+            onClick={onOpenSheetsModal}
+            className="flex items-center gap-1.5 px-2 py-1 bg-emerald-950/70 hover:bg-emerald-900 text-emerald-400 text-[11px] font-semibold rounded-lg border border-emerald-800/60 transition-colors cursor-pointer"
+            title="Ver estado y configuración de Google Sheets"
+          >
             <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
             <span>Nube Sheets</span>
-          </div>
+          </button>
         </div>
 
         {/* Period Selector Tabs */}

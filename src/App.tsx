@@ -12,11 +12,12 @@ import {
   updateTransaction,
   deleteTransaction,
   getSheetConfig,
+  saveSheetConfig,
   getCurrentUser,
   setCurrentUser,
   getCurrency,
 } from './utils/storage';
-import { syncTransactionsToSheet } from './utils/sheetSync';
+import { syncTransactionsToSheet, testSheetWebhook } from './utils/sheetSync';
 import { Header } from './components/Header';
 import { VoiceRecorder } from './components/VoiceRecorder';
 import { QuickManualModal } from './components/QuickManualModal';
@@ -126,6 +127,33 @@ export default function App() {
     setTransactions(getStoredTransactions());
   };
 
+  const handleSaveWebhookUrl = async (url: string): Promise<boolean> => {
+    const isOk = await testSheetWebhook(url);
+    if (isOk) {
+      const updatedConfig: SheetConfig = {
+        ...sheetConfig,
+        webhookUrl: url,
+        connected: true,
+        lastSyncTime: new Date().toLocaleTimeString('es-PE'),
+      };
+      saveSheetConfig(updatedConfig);
+      setSheetConfig(updatedConfig);
+
+      // Immediately sync all local records to the newly connected sheet!
+      await syncTransactionsToSheet(url);
+      setTransactions(getStoredTransactions());
+      return true;
+    }
+    return false;
+  };
+
+  const handleSyncAll = async (): Promise<string> => {
+    if (!sheetConfig.webhookUrl) return 'Configura primero la URL de tu hoja';
+    const res = await syncTransactionsToSheet(sheetConfig.webhookUrl);
+    setTransactions(getStoredTransactions());
+    return res.message;
+  };
+
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center font-sans antialiased selection:bg-sky-500 selection:text-white">
       {/* Outer Shell: Phone frame on desktop, full-width on mobile */}
@@ -186,6 +214,7 @@ export default function App() {
                       users={users}
                       currency={currency}
                       onNavigateToHistory={() => setAdminTab('historial')}
+                      onOpenSheetsModal={() => setIsSheetsModalOpen(true)}
                     />
                   )}
 
@@ -277,6 +306,10 @@ export default function App() {
         <SheetsInstructionsModal
           isOpen={isSheetsModalOpen}
           onClose={() => setIsSheetsModalOpen(false)}
+          currentWebhookUrl={sheetConfig.webhookUrl}
+          onSaveWebhookUrl={handleSaveWebhookUrl}
+          onSyncAll={handleSyncAll}
+          unsyncedCount={transactions.filter((t) => !t.sincronizadoSheet).length}
         />
       </div>
     </div>

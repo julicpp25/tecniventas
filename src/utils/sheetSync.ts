@@ -77,12 +77,12 @@ export async function syncTransactionsToSheet(
     // If backend proxy fails (e.g. static GitHub Pages hosting), try direct client-side fetch
   }
 
-  // 2. Direct client-side fetch with no-cors fallback
+  // 2. Direct client-side fetch with no-cors fallback (text/plain avoids CORS preflight)
   try {
     await fetch(webhookUrl, {
       method: 'POST',
       mode: 'no-cors',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify({
         action: 'append_rows',
         timestamp: new Date().toISOString(),
