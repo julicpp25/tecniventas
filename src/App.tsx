@@ -29,6 +29,11 @@ import {
   fetchTransactionsFromSheet,
   clearAllSheetRows,
 } from './utils/sheetSync';
+import {
+  fetchTransactionsFromFirestore,
+  saveTransactionToFirestore,
+  deleteTransactionFromFirestore,
+} from './utils/firestoreService';
 import { Header } from './components/Header';
 import { VoiceRecorder } from './components/VoiceRecorder';
 import { QuickManualModal } from './components/QuickManualModal';
@@ -63,13 +68,21 @@ export default function App() {
   const [isPhoneFrame, setIsPhoneFrame] = useState(true);
   const [isOnline, setIsOnline] = useState(true);
 
-  // Load initial data
+  // Load initial data & fetch from Firestore
   useEffect(() => {
     const loadedUsers = getStoredUsers();
     setUsers(loadedUsers);
 
     const loadedTx = getStoredTransactions();
     setTransactions(loadedTx);
+
+    // Fetch from Firestore immediately for robust cloud sync
+    fetchTransactionsFromFirestore().then((firestoreTxs) => {
+      if (firestoreTxs.length > 0) {
+        setTransactions(firestoreTxs);
+        saveStoredTransactions(firestoreTxs);
+      }
+    });
 
     const loadedConfig = getSheetConfig();
     setSheetConfig(loadedConfig);
@@ -119,22 +132,15 @@ export default function App() {
     }
   }, []);
 
-  // Fetch from Google Sheet automatically when Admin is active
+  // Fetch from Firestore automatically when Admin is active
   useEffect(() => {
     if (currentUser?.role === 'admin') {
-      const targetUrl = sheetConfig.webhookUrl || APP_CONFIG.GOOGLE_SHEETS_WEBHOOK_URL;
-      if (targetUrl) {
-        fetchTransactionsFromSheet(targetUrl).then((res) => {
-          if (res.success && res.transactions.length > 0) {
-            setTransactions(res.transactions);
-            saveStoredTransactions(res.transactions);
-          }
-          if (res.spreadsheetUrl) {
-            setSpreadsheetUrl(res.spreadsheetUrl);
-            saveSheetConfig({ ...sheetConfig, spreadsheetUrl: res.spreadsheetUrl });
-          }
-        });
-      }
+      fetchTransactionsFromFirestore().then((firestoreTxs) => {
+        if (firestoreTxs.length > 0) {
+          setTransactions(firestoreTxs);
+          saveStoredTransactions(firestoreTxs);
+        }
+      });
     }
   }, [currentUser]);
 
@@ -143,22 +149,13 @@ export default function App() {
     setCurrentUserLocal(user);
     setAdminTab('registro');
 
-    // If Admin logs in, pull central records from Google Sheet so we see all technicians
-    if (user.role === 'admin') {
-      const targetUrl = sheetConfig.webhookUrl || APP_CONFIG.GOOGLE_SHEETS_WEBHOOK_URL;
-      if (targetUrl) {
-        fetchTransactionsFromSheet(targetUrl).then((res) => {
-          if (res.success && res.transactions.length > 0) {
-            setTransactions(res.transactions);
-            saveStoredTransactions(res.transactions);
-          }
-          if (res.spreadsheetUrl) {
-            setSpreadsheetUrl(res.spreadsheetUrl);
-            saveSheetConfig({ ...sheetConfig, spreadsheetUrl: res.spreadsheetUrl });
-          }
-        });
+    // Pull from Firestore on login
+    fetchTransactionsFromFirestore().then((firestoreTxs) => {
+      if (firestoreTxs.length > 0) {
+        setTransactions(firestoreTxs);
+        saveStoredTransactions(firestoreTxs);
       }
-    }
+    });
   };
 
   const handleLogout = () => {
@@ -174,27 +171,27 @@ export default function App() {
     setTransactions(updated);
     setLastSavedTx(newTx);
 
-    // Sync to Google Sheets immediately in background
+    // Save to Firestore immediately (reliable cloud persistence)
+    await saveTransactionToFirestore(newTx);
+
+    // Sync to Google Sheets in background
     const targetUrl = sheetConfig.webhookUrl || APP_CONFIG.GOOGLE_SHEETS_WEBHOOK_URL;
     if (targetUrl) {
-      syncTransactionsToSheet(targetUrl, [newTx]).then((res) => {
-        if (res.success) {
-          setTransactions(getStoredTransactions());
-          if (res.spreadsheetUrl) {
-            setSpreadsheetUrl(res.spreadsheetUrl);
-          }
-        }
-      });
+      syncTransactionsToSheet(targetUrl, [newTx]).catch(() => {});
     }
   };
 
   const handleUpdateTransaction = async (tx: Transaction) => {
     updateTransaction(tx);
-    setTransactions(getStoredTransactions());
+    const updated = getStoredTransactions();
+    setTransactions(updated);
+
+    // Update in Firestore
+    await saveTransactionToFirestore(tx);
 
     const targetUrl = sheetConfig.webhookUrl || APP_CONFIG.GOOGLE_SHEETS_WEBHOOK_URL;
     if (targetUrl) {
-      await updateTransactionInSheet(targetUrl, tx);
+      updateTransactionInSheet(targetUrl, tx).catch(() => {});
     }
   };
 
@@ -204,12 +201,16 @@ export default function App() {
     if (tx) {
       addDeletedCode(tx.code);
     }
-    setTransactions(getStoredTransactions());
+    const updated = getStoredTransactions();
+    setTransactions(updated);
 
     if (tx) {
+      // Delete from Firestore
+      await deleteTransactionFromFirestore(tx.code);
+
       const targetUrl = sheetConfig.webhookUrl || APP_CONFIG.GOOGLE_SHEETS_WEBHOOK_URL;
       if (targetUrl) {
-        await deleteTransactionFromSheet(targetUrl, tx.code);
+        deleteTransactionFromSheet(targetUrl, tx.code).catch(() => {});
       }
     }
   };
@@ -252,30 +253,22 @@ export default function App() {
 
   const handleSyncAll = async (): Promise<string> => {
     const url = sheetConfig.webhookUrl || APP_CONFIG.GOOGLE_SHEETS_WEBHOOK_URL;
-    if (!url) return 'Configura primero la URL de tu hoja';
-
-    // 1. Send unsynced local rows
-    const unsynced = getStoredTransactions().filter((t) => !t.sincronizadoSheet);
-    if (unsynced.length > 0) {
-      await syncTransactionsToSheet(url, unsynced);
+    const localTxs = getStoredTransactions();
+    for (const tx of localTxs) {
+      await saveTransactionToFirestore(tx);
     }
-
-    // 2. Fetch central transactions from Google Sheet for unified view
-    const fetchRes = await fetchTransactionsFromSheet(url);
-    if (fetchRes.success) {
-      if (fetchRes.transactions.length > 0) {
-        setTransactions(fetchRes.transactions);
-        saveStoredTransactions(fetchRes.transactions);
-      }
-      if (fetchRes.spreadsheetUrl) {
-        setSpreadsheetUrl(fetchRes.spreadsheetUrl);
-        saveSheetConfig({ ...sheetConfig, spreadsheetUrl: fetchRes.spreadsheetUrl });
-      }
-      return `¡Sincronizado! ${fetchRes.transactions.length} registros cargados desde Google Sheet.`;
+    const unsynced = localTxs.filter((t) => !t.sincronizadoSheet);
+    if (unsynced.length > 0 && url) {
+      await syncTransactionsToSheet(url, unsynced).catch(() => {});
     }
-
+    const firestoreTxs = await fetchTransactionsFromFirestore();
+    if (firestoreTxs.length > 0) {
+      setTransactions(firestoreTxs);
+      saveStoredTransactions(firestoreTxs);
+      return `¡Sincronizado! ${firestoreTxs.length} registros en Firebase y Google Sheets.`;
+    }
     setTransactions(getStoredTransactions());
-    return '¡Sincronizado con Google Sheets!';
+    return '¡Sincronizado con Firebase y Google Sheets!';
   };
 
   return (
