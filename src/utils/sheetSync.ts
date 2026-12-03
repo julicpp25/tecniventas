@@ -438,7 +438,7 @@ export async function copyTransactionsForGoogleSheets(transactions: Transaction[
  */
 export function getAppsScriptCode(): string {
   return `// ==============================================================
-// SCRIPT DE GOOGLE SHEETS PARA COMPUFAST (VERSIÓN 2.3 MULTI-CELULAR)
+// SCRIPT DE GOOGLE SHEETS PARA COMPUFAST (VERSIÓN 2.4 MULTI-CELULAR)
 // Pega este código en: Extensiones > Apps Script (reemplaza todo lo anterior)
 // Luego haz clic en "Implementar" > "Nueva implementación" (o Administrar implementaciones > Editar > NUEVA VERSIÓN)
 // Tipo: Aplicación web | Ejecutar como: "Yo" | Quién tiene acceso: "Cualquier persona"
@@ -453,7 +453,7 @@ function doGet(e) {
   if (action === "read" || action === "read_rows" || action === "delete" || action === "delete_row" || action === "update" || action === "update_row" || action === "clear_all") {
     return handleRequest(e, "GET");
   }
-  return ContentService.createTextOutput("Compufast Webhook 2.3 activo y listo.")
+  return ContentService.createTextOutput("Compufast Webhook 2.4 activo y listo.")
     .setMimeType(ContentService.MimeType.TEXT);
 }
 
@@ -462,6 +462,13 @@ function handleRequest(e, method) {
     var ss = SpreadsheetApp.getActiveSpreadsheet();
     var sheet = ss.getActiveSheet() || ss.getSheets()[0];
     var spreadsheetUrl = ss.getUrl();
+
+    // REGISTRO DE DEPURACIÓN EN EJECUCIONES DE APPS SCRIPT
+    Logger.log("METHOD: " + method);
+    Logger.log("PARAMS: " + JSON.stringify(e && e.parameter));
+    if (e && e.postData && e.postData.contents) {
+      Logger.log("POST CONTENTS: " + e.postData.contents);
+    }
 
     if (sheet.getLastRow() === 0) {
       sheet.appendRow([

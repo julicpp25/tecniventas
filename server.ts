@@ -124,31 +124,10 @@ app.all('/api/sync-sheet', async (req: Request, res: Response) => {
 
     // 2. DELETE ACTION
     if (action === 'delete' || action === 'delete_row') {
-      try {
-        const targetUrl = new URL(webhookUrl);
-        targetUrl.searchParams.set('action', 'delete_row');
-        targetUrl.searchParams.set('codigo', codigo || req.body?.codigo || (req.query?.codigo as string));
-        const response = await fetch(targetUrl.toString(), {
-          method: 'GET',
-          redirect: 'follow',
-        });
-        const text = await response.text();
-        let data;
-        try {
-          data = JSON.parse(text);
-        } catch {
-          data = { raw: text };
-        }
-        res.json({ success: true, response: data });
-        return;
-      } catch {
-        // Fallback to POST
-      }
-
       const response = await fetch(webhookUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'delete_row', codigo }),
+        body: JSON.stringify({ action: 'delete_row', codigo: codigo || req.body?.codigo || req.query?.codigo }),
         redirect: 'follow',
       });
       const text = await response.text();
@@ -164,40 +143,16 @@ app.all('/api/sync-sheet', async (req: Request, res: Response) => {
 
     // 2.5 UPDATE ACTION
     if (action === 'update' || action === 'update_row') {
-      const codeToUpd = codigo || req.body?.codigo || req.query?.codigo;
-      const bodyOrQuery = { ...req.query, ...req.body };
-      try {
-        const targetUrl = new URL(webhookUrl);
-        targetUrl.searchParams.set('action', 'update_row');
-        targetUrl.searchParams.set('codigo', codeToUpd);
-        if (bodyOrQuery.tipo) targetUrl.searchParams.set('tipo', String(bodyOrQuery.tipo));
-        if (bodyOrQuery.concepto !== undefined) targetUrl.searchParams.set('concepto', String(bodyOrQuery.concepto));
-        if (bodyOrQuery.categoria !== undefined) targetUrl.searchParams.set('categoria', String(bodyOrQuery.categoria));
-        if (bodyOrQuery.monto !== undefined) targetUrl.searchParams.set('monto', String(bodyOrQuery.monto));
-        if (bodyOrQuery.metodoPago !== undefined) targetUrl.searchParams.set('metodoPago', String(bodyOrQuery.metodoPago));
-        if (bodyOrQuery.cliente !== undefined) targetUrl.searchParams.set('cliente', String(bodyOrQuery.cliente));
-
-        const response = await fetch(targetUrl.toString(), {
-          method: 'GET',
-          redirect: 'follow',
-        });
-        const text = await response.text();
-        let data;
-        try {
-          data = JSON.parse(text);
-        } catch {
-          data = { raw: text };
-        }
-        res.json({ success: true, response: data });
-        return;
-      } catch {
-        // Fallback to POST
-      }
-
+      const payload = {
+        action: 'update_row',
+        codigo: codigo || req.body?.codigo || req.query?.codigo,
+        ...req.body,
+        ...req.query,
+      };
       const response = await fetch(webhookUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(req.body),
+        body: JSON.stringify(payload),
         redirect: 'follow',
       });
       const text = await response.text();

@@ -121,11 +121,27 @@ export function addTransaction(
   const dateStr = formatDate(now);
   const timeStr = now.toTimeString().split(' ')[0]; // HH:mm:ss
 
-  const nextNumber = current.length + 101;
+  // Persistent sequential counter to ensure 100% unique codes (REG-101, REG-102, etc.)
+  const seqKey = 'compufast_seq_v1';
+  let seq = 100;
+  if (typeof window !== 'undefined') {
+    const savedSeq = localStorage.getItem(seqKey);
+    if (savedSeq) {
+      seq = Number(savedSeq) || 100;
+    } else {
+      // Base on current transactions count if sequence doesn't exist yet
+      seq = 100 + current.length;
+    }
+  }
+  seq++;
+  if (typeof window !== 'undefined') {
+    localStorage.setItem(seqKey, String(seq));
+  }
+
   const newTx: Transaction = {
     ...data,
     id: `tx_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
-    code: `REG-${String(nextNumber).padStart(4, '0')}`,
+    code: `REG-${seq}`,
     fecha: dateStr,
     hora: timeStr,
     createdAt: now.toISOString(),
