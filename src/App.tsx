@@ -283,8 +283,7 @@ export default function App() {
 
             {/* Active View Container */}
             <main className="flex-1 overflow-hidden relative flex flex-col">
-              {currentUser.role === 'tecnico' ? (
-                /* Technician View: Voice / Registration + Service Order Intake */
+              {adminTab === 'registro' && (
                 <VoiceRecorder
                   currentUser={currentUser}
                   currency={currency}
@@ -292,82 +291,76 @@ export default function App() {
                   onOpenManualModal={() => setIsManualModalOpen(true)}
                   onOpenServiceOrderModal={() => setIsServiceOrderModalOpen(true)}
                 />
-              ) : (
-                /* Admin View: Can switch between Registro, Cuentas, Historial, Clientes/Órdenes, Personal */
-                <>
-                  {adminTab === 'registro' && (
-                    <VoiceRecorder
-                      currentUser={currentUser}
-                      currency={currency}
-                      onSaveTransaction={handleSaveTransaction}
-                      onOpenManualModal={() => setIsManualModalOpen(true)}
-                      onOpenServiceOrderModal={() => setIsServiceOrderModalOpen(true)}
-                    />
-                  )}
+              )}
 
-                  {adminTab === 'cuentas' && (
-                    <AdminDashboard
-                      transactions={transactions}
-                      users={users}
-                      currency={currency}
-                      onNavigateToHistory={() => setAdminTab('historial')}
-                    />
-                  )}
+              {adminTab === 'cuentas' && currentUser.role === 'admin' && (
+                <AdminDashboard
+                  transactions={transactions}
+                  users={users}
+                  currency={currency}
+                  onNavigateToHistory={() => setAdminTab('historial')}
+                />
+              )}
 
-                  {adminTab === 'historial' && (
-                    <AdminHistory
-                      transactions={transactions}
-                      users={users}
-                      currency={currency}
-                      onUpdateTransaction={handleUpdateTransaction}
-                      onDeleteTransaction={handleDeleteTransaction}
-                      onSyncAll={handleSyncAll}
-                      onSelectCustomer={handleOpenCustomerProfile}
-                    />
-                  )}
+              {adminTab === 'historial' && (
+                <AdminHistory
+                  transactions={transactions}
+                  users={users}
+                  currency={currency}
+                  readOnly={currentUser.role === 'tecnico'}
+                  onUpdateTransaction={handleUpdateTransaction}
+                  onDeleteTransaction={handleDeleteTransaction}
+                  onSyncAll={handleSyncAll}
+                  onSelectCustomer={handleOpenCustomerProfile}
+                />
+              )}
 
-                  {adminTab === 'clientes' && (
-                    <CustomerHistory
-                      transactions={transactions}
-                      serviceOrders={serviceOrders}
-                      currency={currency}
-                      initialCustomer={selectedCustomerForHistory}
-                      onClearInitialCustomer={() => setSelectedCustomerForHistory(null)}
-                      onUpdateOrder={handleUpdateServiceOrder}
-                      onDeleteOrder={handleDeleteServiceOrder}
-                      onUpdateTransaction={handleUpdateTransaction}
-                      onOpenNewOrderModal={() => setIsServiceOrderModalOpen(true)}
-                    />
-                  )}
+              {adminTab === 'clientes' && (
+                <CustomerHistory
+                  transactions={transactions}
+                  serviceOrders={serviceOrders}
+                  currency={currency}
+                  readOnly={currentUser.role === 'tecnico'}
+                  initialCustomer={selectedCustomerForHistory}
+                  onClearInitialCustomer={() => setSelectedCustomerForHistory(null)}
+                  onUpdateOrder={handleUpdateServiceOrder}
+                  onDeleteOrder={handleDeleteServiceOrder}
+                  onUpdateTransaction={handleUpdateTransaction}
+                  onDeleteTransaction={handleDeleteTransaction}
+                  onOpenNewOrderModal={() => setIsServiceOrderModalOpen(true)}
+                />
+              )}
 
-                  {adminTab === 'equipo' && (
-                    <AdminUserManager
-                      users={users}
-                      currentUser={currentUser}
-                      onSaveUser={handleSaveUser}
-                      onDeleteUser={handleDeleteUser}
-                    />
-                  )}
-                </>
+              {adminTab === 'equipo' && currentUser.role === 'admin' && (
+                <AdminUserManager
+                  users={users}
+                  currentUser={currentUser}
+                  onSaveUser={handleSaveUser}
+                  onDeleteUser={handleDeleteUser}
+                />
               )}
             </main>
 
-            {/* Admin Bottom Navigation Bar (ONLY shown for Admin) */}
-            {currentUser.role === 'admin' && (
-              <nav className="bg-slate-900 border-t border-slate-800 px-1.5 py-1.5 shrink-0">
-                <div className="grid grid-cols-5 gap-1">
-                  <button
-                    onClick={() => setAdminTab('registro')}
-                    className={`flex flex-col items-center justify-center py-1.5 rounded-xl transition-all cursor-pointer ${
-                      adminTab === 'registro'
-                        ? 'text-sky-400 bg-sky-950/60 font-bold'
-                        : 'text-slate-400 hover:text-slate-200'
-                    }`}
-                  >
-                    <Mic className="w-4 h-4 mb-0.5" />
-                    <span className="text-[10px] leading-tight">Registrar</span>
-                  </button>
+            {/* Bottom Navigation Bar (5 tabs for Admin, 3 tabs for Technician) */}
+            <nav className="bg-slate-900 border-t border-slate-800 px-1.5 py-1.5 shrink-0">
+              <div
+                className={`grid gap-1 ${
+                  currentUser.role === 'admin' ? 'grid-cols-5' : 'grid-cols-3'
+                }`}
+              >
+                <button
+                  onClick={() => setAdminTab('registro')}
+                  className={`flex flex-col items-center justify-center py-1.5 rounded-xl transition-all cursor-pointer ${
+                    adminTab === 'registro'
+                      ? 'text-sky-400 bg-sky-950/60 font-bold'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  <Mic className="w-4 h-4 mb-0.5" />
+                  <span className="text-[10px] leading-tight">Registrar</span>
+                </button>
 
+                {currentUser.role === 'admin' && (
                   <button
                     onClick={() => setAdminTab('cuentas')}
                     className={`flex flex-col items-center justify-center py-1.5 rounded-xl transition-all cursor-pointer ${
@@ -379,34 +372,36 @@ export default function App() {
                     <BarChart3 className="w-4 h-4 mb-0.5" />
                     <span className="text-[10px] leading-tight">Cuentas</span>
                   </button>
+                )}
 
-                  <button
-                    onClick={() => setAdminTab('historial')}
-                    className={`flex flex-col items-center justify-center py-1.5 rounded-xl transition-all cursor-pointer ${
-                      adminTab === 'historial'
-                        ? 'text-sky-400 bg-sky-950/60 font-bold'
-                        : 'text-slate-400 hover:text-slate-200'
-                    }`}
-                  >
-                    <ListFilter className="w-4 h-4 mb-0.5" />
-                    <span className="text-[10px] leading-tight">Historial</span>
-                  </button>
+                <button
+                  onClick={() => setAdminTab('historial')}
+                  className={`flex flex-col items-center justify-center py-1.5 rounded-xl transition-all cursor-pointer ${
+                    adminTab === 'historial'
+                      ? 'text-sky-400 bg-sky-950/60 font-bold'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  <ListFilter className="w-4 h-4 mb-0.5" />
+                  <span className="text-[10px] leading-tight">Historial</span>
+                </button>
 
-                  <button
-                    onClick={() => {
-                      setSelectedCustomerForHistory(null);
-                      setAdminTab('clientes');
-                    }}
-                    className={`flex flex-col items-center justify-center py-1.5 rounded-xl transition-all cursor-pointer ${
-                      adminTab === 'clientes'
-                        ? 'text-sky-400 bg-sky-950/60 font-bold'
-                        : 'text-slate-400 hover:text-slate-200'
-                    }`}
-                  >
-                    <Users className="w-4 h-4 mb-0.5" />
-                    <span className="text-[10px] leading-tight">Clientes</span>
-                  </button>
+                <button
+                  onClick={() => {
+                    setSelectedCustomerForHistory(null);
+                    setAdminTab('clientes');
+                  }}
+                  className={`flex flex-col items-center justify-center py-1.5 rounded-xl transition-all cursor-pointer ${
+                    adminTab === 'clientes'
+                      ? 'text-sky-400 bg-sky-950/60 font-bold'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  <Users className="w-4 h-4 mb-0.5" />
+                  <span className="text-[10px] leading-tight">Clientes</span>
+                </button>
 
+                {currentUser.role === 'admin' && (
                   <button
                     onClick={() => setAdminTab('equipo')}
                     className={`flex flex-col items-center justify-center py-1.5 rounded-xl transition-all cursor-pointer ${
@@ -418,9 +413,9 @@ export default function App() {
                     <ShieldCheck className="w-4 h-4 mb-0.5" />
                     <span className="text-[10px] leading-tight">Personal</span>
                   </button>
-                </div>
-              </nav>
-            )}
+                )}
+              </div>
+            </nav>
           </>
         )}
 

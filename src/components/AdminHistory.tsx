@@ -17,12 +17,14 @@ import {
   Check,
   RefreshCw,
   Calendar,
+  Eye,
 } from 'lucide-react';
 
 interface AdminHistoryProps {
   transactions: Transaction[];
   users: User[];
   currency: string;
+  readOnly?: boolean;
   onUpdateTransaction: (tx: Transaction) => void;
   onDeleteTransaction: (id: string) => void;
   onSyncAll?: () => Promise<string>;
@@ -40,6 +42,7 @@ export const AdminHistory: React.FC<AdminHistoryProps> = ({
   transactions,
   users,
   currency,
+  readOnly = false,
   onUpdateTransaction,
   onDeleteTransaction,
   onSyncAll,
@@ -208,9 +211,17 @@ export const AdminHistory: React.FC<AdminHistoryProps> = ({
       <div className="p-4 border-b border-slate-900 bg-slate-900/40">
         <div className="flex items-center justify-between gap-2 mb-3">
           <div>
-            <h2 className="text-base font-bold text-white tracking-tight">
-              Historial y Reporte de Cuentas
-            </h2>
+            <div className="flex items-center gap-2">
+              <h2 className="text-base font-bold text-white tracking-tight">
+                {readOnly ? 'Historial de Ventas' : 'Historial y Reporte de Cuentas'}
+              </h2>
+              {readOnly && (
+                <span className="text-[10px] font-bold text-amber-300 bg-amber-950/70 border border-amber-800/70 px-2 py-0.5 rounded-lg flex items-center gap-1">
+                  <Eye className="w-3 h-3" />
+                  <span>Solo Lectura</span>
+                </span>
+              )}
+            </div>
             <p className="text-[11px] text-slate-400">
               {filteredList.length} de {transactions.length} movimientos ({dateRangeLabel})
             </p>
@@ -558,23 +569,25 @@ export const AdminHistory: React.FC<AdminHistoryProps> = ({
                   Por: <strong className="text-slate-300 font-semibold">{tx.tecnicoNombre}</strong>
                 </span>
 
-                <div className="flex items-center gap-1">
-                  <button
-                    onClick={() => setEditingTx(tx)}
-                    className="px-2 py-0.5 text-sky-300 hover:text-white bg-slate-800 hover:bg-slate-700 rounded-lg transition-colors flex items-center gap-1 text-[10px] font-bold cursor-pointer"
-                    title="Editar movimiento o datos del cliente"
-                  >
-                    <Edit2 className="w-3 h-3" />
-                    <span>Editar</span>
-                  </button>
-                  <button
-                    onClick={() => setDeletingId(tx.id || tx.code)}
-                    className="p-1 text-slate-400 hover:text-rose-400 hover:bg-rose-950/40 rounded transition-colors cursor-pointer"
-                    title="Eliminar movimiento"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
+                {!readOnly && (
+                  <div className="flex items-center gap-1">
+                    <button
+                      onClick={() => setEditingTx(tx)}
+                      className="px-2 py-0.5 text-sky-300 hover:text-white bg-slate-800 hover:bg-slate-700 rounded-lg transition-colors flex items-center gap-1 text-[10px] font-bold cursor-pointer"
+                      title="Editar movimiento o datos del cliente"
+                    >
+                      <Edit2 className="w-3 h-3" />
+                      <span>Editar</span>
+                    </button>
+                    <button
+                      onClick={() => setDeletingId(tx.id || tx.code)}
+                      className="p-1 text-slate-400 hover:text-rose-400 hover:bg-rose-950/40 rounded transition-colors cursor-pointer"
+                      title="Eliminar movimiento"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
           ))
