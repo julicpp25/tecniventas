@@ -415,3 +415,18 @@ export function setCurrency(symbol: string): void {
   if (typeof window === 'undefined') return;
   localStorage.setItem(CURRENCY_KEY, symbol);
 }
+
+const APP_BRAND_KEY = 'tecnicontrol_brand_name_v1';
+export const DEFAULT_APP_BRAND = 'TecniControl 360';
+
+export function getAppBrandName(): string {
+  if (typeof window === 'undefined') return DEFAULT_APP_BRAND;
+  return localStorage.getItem(APP_BRAND_KEY) || DEFAULT_APP_BRAND;
+}
+
+export function setAppBrandName(brandName: string): void {
+  if (typeof window === 'undefined') return;
+  const clean = (brandName || DEFAULT_APP_BRAND).trim() || DEFAULT_APP_BRAND;
+  localStorage.setItem(APP_BRAND_KEY, clean);
+}
+

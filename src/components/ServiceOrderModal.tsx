@@ -24,6 +24,8 @@ import {
   Printer,
   Cpu,
   Monitor,
+  Smartphone,
+  Tv,
   UserCheck,
   Phone,
   Wrench,
@@ -42,6 +44,7 @@ interface ServiceOrderModalProps {
   onClose: () => void;
   currentUser: User;
   currency: string;
+  storeName?: string;
   allTransactions: Transaction[];
   allOrders: ServiceOrder[];
   onSaveOrder: (
@@ -54,6 +57,8 @@ const DEVICE_TYPES: { type: DeviceType; label: string; icon: React.ReactNode }[]
   { type: 'Laptop', label: 'Laptop', icon: <Laptop className="w-4 h-4" /> },
   { type: 'Impresora', label: 'Impresora', icon: <Printer className="w-4 h-4" /> },
   { type: 'PC / CPU', label: 'PC / CPU', icon: <Cpu className="w-4 h-4" /> },
+  { type: 'Celular / Tablet', label: 'Celular', icon: <Smartphone className="w-4 h-4" /> },
+  { type: 'TV / Electro', label: 'TV / Audio', icon: <Tv className="w-4 h-4" /> },
   { type: 'Monitor / Otro', label: 'Otro', icon: <Monitor className="w-4 h-4" /> },
 ];
 
@@ -70,6 +75,7 @@ export const ServiceOrderModal: React.FC<ServiceOrderModalProps> = ({
   onClose,
   currentUser,
   currency,
+  storeName = 'TecniControl 360',
   allTransactions,
   allOrders,
   onSaveOrder,
@@ -149,6 +155,23 @@ export const ServiceOrderModal: React.FC<ServiceOrderModalProps> = ({
       lower.includes('brother')
     ) {
       setTipoEquipo('Impresora');
+    } else if (
+      lower.includes('celular') ||
+      lower.includes('iphone') ||
+      lower.includes('samsung') ||
+      lower.includes('xiaomi') ||
+      lower.includes('motorola') ||
+      lower.includes('tablet')
+    ) {
+      setTipoEquipo('Celular / Tablet');
+    } else if (
+      lower.includes('televisor') ||
+      lower.includes('tv') ||
+      lower.includes('smart tv') ||
+      lower.includes('lg') ||
+      lower.includes('sony')
+    ) {
+      setTipoEquipo('TV / Electro');
     } else if (lower.includes('pc') || lower.includes('cpu') || lower.includes('computadora')) {
       setTipoEquipo('PC / CPU');
     } else if (lower.includes('monitor') || lower.includes('pantalla')) {
@@ -339,7 +362,7 @@ export const ServiceOrderModal: React.FC<ServiceOrderModalProps> = ({
 
   // STEP 2: Success screen with PDF download/share, direct WhatsApp link, and Edit button
   if (createdOrder && !isEditingCreated) {
-    const waUrl = buildServiceOrderWhatsAppUrl(createdOrder, currency);
+    const waUrl = buildServiceOrderWhatsAppUrl(createdOrder, currency, storeName);
 
     return (
       <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-3 overflow-y-auto animate-in fade-in duration-150">
@@ -354,7 +377,7 @@ export const ServiceOrderModal: React.FC<ServiceOrderModalProps> = ({
                   ¡Orden {createdOrder.code} Lista!
                 </h3>
                 <p className="text-[11px] text-emerald-400 font-semibold">
-                  Guardada en Firebase en tiempo real
+                  Guardada en {storeName}
                 </p>
               </div>
             </div>
@@ -428,9 +451,9 @@ export const ServiceOrderModal: React.FC<ServiceOrderModalProps> = ({
               rel="noopener noreferrer"
               onClick={() => {
                 triggerHaptic(50);
-                downloadServiceOrderPDF(createdOrder, currency);
+                downloadServiceOrderPDF(createdOrder, currency, storeName);
                 setFeedbackMsg(
-                  '¡PDF descargado y WhatsApp abierto! Adjunta el PDF descargado en el chat.'
+                  '¡PDF generado y WhatsApp abierto! Adjunta el PDF en el chat.'
                 );
               }}
               className="w-full py-3 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-2 shadow-lg shadow-emerald-950/60 transition-colors cursor-pointer no-underline"
@@ -444,7 +467,7 @@ export const ServiceOrderModal: React.FC<ServiceOrderModalProps> = ({
                 type="button"
                 onClick={async () => {
                   triggerHaptic(40);
-                  const res = await shareServiceOrderPDF(createdOrder, currency);
+                  const res = await shareServiceOrderPDF(createdOrder, currency, storeName);
                   if (res === 'downloaded_and_whatsapp') {
                     setFeedbackMsg('PDF descargado y WhatsApp abierto.');
                   }
@@ -459,8 +482,8 @@ export const ServiceOrderModal: React.FC<ServiceOrderModalProps> = ({
                 type="button"
                 onClick={() => {
                   triggerHaptic(40);
-                  downloadServiceOrderPDF(createdOrder, currency);
-                  setFeedbackMsg('¡Archivo PDF descargado en tu dispositivo!');
+                  downloadServiceOrderPDF(createdOrder, currency, storeName);
+                  setFeedbackMsg('¡Archivo PDF generado en tu dispositivo!');
                 }}
                 className="py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 border border-slate-700 transition-colors cursor-pointer"
               >
@@ -617,7 +640,7 @@ export const ServiceOrderModal: React.FC<ServiceOrderModalProps> = ({
               2. Equipo que Deja en Taller
             </label>
 
-            <div className="grid grid-cols-4 gap-1.5">
+            <div className="grid grid-cols-3 gap-1.5">
               {DEVICE_TYPES.map((dt) => (
                 <button
                   key={dt.type}

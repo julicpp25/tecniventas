@@ -52,7 +52,13 @@ export interface Transaction {
   ordenCodigo?: string;
 }
 
-export type DeviceType = 'Laptop' | 'Impresora' | 'PC / CPU' | 'Monitor / Otro';
+export type DeviceType =
+  | 'Laptop'
+  | 'Impresora'
+  | 'PC / CPU'
+  | 'Celular / Tablet'
+  | 'TV / Electro'
+  | 'Monitor / Otro';
 
 export type ServiceOrderStatus = 'recibido' | 'listo' | 'entregado';
 

@@ -20,9 +20,11 @@ interface AdminUserManagerProps {
   users: User[];
   currentUser: User;
   activeLocal: StoreLocal;
+  appBrandName?: string;
   onSaveUser: (user: User) => Promise<void>;
   onDeleteUser: (userId: string) => Promise<void>;
   onUpdateLocalName?: (newName: string) => Promise<void>;
+  onUpdateAppBrandName?: (newBrand: string) => void;
 }
 
 const USER_COLORS = [
@@ -40,9 +42,11 @@ export const AdminUserManager: React.FC<AdminUserManagerProps> = ({
   users,
   currentUser,
   activeLocal,
+  appBrandName = 'TecniControl 360',
   onSaveUser,
   onDeleteUser,
   onUpdateLocalName,
+  onUpdateAppBrandName,
 }) => {
   const [editingUser, setEditingUser] = useState<User | null>(null);
   const [isCreating, setIsCreating] = useState(false);
@@ -50,9 +54,10 @@ export const AdminUserManager: React.FC<AdminUserManagerProps> = ({
   const [showPins, setShowPins] = useState<Record<string, boolean>>({});
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
-  // Editing Local Name modal state
+  // Editing Local Name & Welcome Brand Name modal state
   const [isEditingLocalName, setIsEditingLocalName] = useState(false);
   const [localNameInput, setLocalNameInput] = useState(activeLocal.name);
+  const [brandNameInput, setBrandNameInput] = useState(appBrandName);
 
   // Form states
   const [name, setName] = useState('');
@@ -139,11 +144,15 @@ export const AdminUserManager: React.FC<AdminUserManagerProps> = ({
   const handleSaveLocalName = async (e: React.FormEvent) => {
     e.preventDefault();
     const clean = localNameInput.trim();
+    const cleanBrand = brandNameInput.trim() || 'TecniControl 360';
     if (!clean || !onUpdateLocalName) return;
     triggerHaptic(40);
     await onUpdateLocalName(clean);
+    if (onUpdateAppBrandName) {
+      onUpdateAppBrandName(cleanBrand);
+    }
     setIsEditingLocalName(false);
-    setStatusMsg(`¡Nombre del local actualizado a "${clean}"!`);
+    setStatusMsg(`¡Nombres actualizados correctamente!`);
     setTimeout(() => setStatusMsg(null), 3000);
   };
 
@@ -154,7 +163,7 @@ export const AdminUserManager: React.FC<AdminUserManagerProps> = ({
   const adminsCount = users.filter((u) => u.role === 'admin' && u.active !== false).length;
 
   const inviteWhatsAppUrl = `https://wa.me/?text=${encodeURIComponent(
-    `Hola, para ingresar al sistema de *${activeLocal.name}* en tu celular:\n1. Abre la app\n2. En "Cambiar / Crear Local" escribe el Código de Local: *${activeLocal.code}*\n3. Selecciona tu nombre e ingresa tu PIN de 4 dígitos.`
+    `Hola, para ingresar al sistema *${appBrandName}* de *${activeLocal.name}* en tu celular:\n1. Abre la app y toca "Tengo una cuenta"\n2. Código de Tienda: *${activeLocal.code}*\n3. Escribe tu usuario e ingresa tu clave PIN de 4 dígitos.`
   )}`;
 
   return (
@@ -197,7 +206,7 @@ export const AdminUserManager: React.FC<AdminUserManagerProps> = ({
               </div>
               <div>
                 <span className="text-[10px] font-bold uppercase text-amber-400 block">
-                  Local Activo en este Celular
+                  Tienda Activa · {appBrandName}
                 </span>
                 <h3 className="text-sm font-bold text-white">{activeLocal.name}</h3>
               </div>
@@ -207,12 +216,13 @@ export const AdminUserManager: React.FC<AdminUserManagerProps> = ({
                 type="button"
                 onClick={() => {
                   setLocalNameInput(activeLocal.name);
+                  setBrandNameInput(appBrandName);
                   setIsEditingLocalName(true);
                 }}
                 className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-sky-300 text-[11px] font-bold rounded-lg border border-slate-700 flex items-center gap-1 cursor-pointer"
               >
                 <Edit2 className="w-3 h-3" />
-                <span>Nombre</span>
+                <span>Cambiar Nombre</span>
               </button>
             )}
           </div>
@@ -339,23 +349,43 @@ export const AdminUserManager: React.FC<AdminUserManagerProps> = ({
         </div>
       </div>
 
-      {/* Edit Local Name Modal */}
+      {/* Edit Local Name & Welcome Screen Title Modal */}
       {isEditingLocalName && (
         <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
           <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 max-w-xs w-full shadow-2xl">
-            <h3 className="text-sm font-bold text-white mb-2">
-              Nombre Comercial del Local ({activeLocal.code})
+            <h3 className="text-sm font-bold text-white mb-3">
+              Personalizar Nombres ({activeLocal.code})
             </h3>
             <form onSubmit={handleSaveLocalName} className="flex flex-col gap-3">
-              <input
-                type="text"
-                required
-                value={localNameInput}
-                onChange={(e) => setLocalNameInput(e.target.value)}
-                placeholder="Ej: Compufast Principal"
-                className="w-full bg-slate-950 text-white border border-slate-800 rounded-xl px-3 py-2 text-xs font-bold focus:outline-none focus:border-sky-500"
-              />
-              <div className="flex items-center justify-end gap-2">
+              <div>
+                <label className="text-[10px] font-bold text-amber-400 uppercase block mb-1">
+                  Nombre Comercial de tu Tienda (PDFs)
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={localNameInput}
+                  onChange={(e) => setLocalNameInput(e.target.value)}
+                  placeholder="Ej: Compufast Principal"
+                  className="w-full bg-slate-950 text-white border border-slate-800 rounded-xl px-3 py-2 text-xs font-bold focus:outline-none focus:border-sky-500"
+                />
+              </div>
+
+              <div>
+                <label className="text-[10px] font-bold text-sky-400 uppercase block mb-1">
+                  Título en Primera Pantalla de Bienvenida
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={brandNameInput}
+                  onChange={(e) => setBrandNameInput(e.target.value)}
+                  placeholder="Ej: TecniControl 360"
+                  className="w-full bg-slate-950 text-white border border-slate-800 rounded-xl px-3 py-2 text-xs font-bold focus:outline-none focus:border-sky-500"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 mt-1">
                 <button
                   type="button"
                   onClick={() => setIsEditingLocalName(false)}

@@ -1,17 +1,136 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    match /transactions/{document=**} {
-      allow read, write: if true;
+
+    // 0. Global default-deny catch-all for any unknown collections
+    match /{document=**} {
+      allow read, write: if false;
     }
-    match /users/{document=**} {
-      allow read, write: if true;
+
+    // Helper: Validate Document IDs & Store Codes against injection / oversized strings
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
-    match /service_orders/{document=**} {
-      allow read, write: if true;
+
+    function isValidLocalCode(code) {
+      return code is string && code.size() >= 2 && code.size() <= 64 && code.matches('^[A-Z0-9_\\-]+$');
     }
-    match /locales/{document=**} {
-      allow read, write: if true;
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    // 1. Validation Blueprint: StoreLocal (/locales/{localCode})
+    function isValidStoreLocal(data, localCode) {
+      return data.keys().hasAll(['id', 'code', 'name', 'createdAt'])
+        && data.keys().hasOnly(['id', 'code', 'name', 'createdAt'])
+        && data.id == localCode
+        && data.code == localCode
+        && isValidLocalCode(data.code)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.createdAt is string && data.createdAt.size() >= 4 && data.createdAt.size() <= 64;
+    }
+
+    // 2. Validation Blueprint: User (/users/{userId})
+    function isValidUser(data) {
+      return data.keys().hasAll(['id', 'name', 'username', 'pin', 'role'])
+        && data.keys().hasOnly(['id', 'localId', 'name', 'username', 'pin', 'role', 'color', 'active'])
+        && data.id is string && data.id.size() >= 1 && data.id.size() <= 128
+        && (!('localId' in data) || isValidLocalCode(data.localId))
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.username is string && data.username.size() >= 1 && data.username.size() <= 100
+        && data.pin is string && data.pin.matches('^[0-9]{4}$')
+        && (data.role == 'admin' || data.role == 'tecnico')
+        && (!('color' in data) || (data.color is string && data.color.size() <= 32))
+        && (!('active' in data) || data.active is bool);
+    }
+
+    // 3. Validation Blueprint: Transaction (/transactions/{txId})
+    function isValidTransaction(data) {
+      return data.keys().hasAll(['id', 'code', 'fecha', 'hora', 'tipo', 'concepto', 'categoria', 'monto', 'metodoPago', 'tecnicoId', 'tecnicoNombre', 'createdAt'])
+        && data.keys().hasOnly([
+          'id', 'localId', 'code', 'fecha', 'hora', 'tipo', 'concepto', 'categoria',
+          'monto', 'metodoPago', 'tecnicoId', 'tecnicoNombre', 'cliente',
+          'clienteTelefono', 'equipoDetalle', 'transcripcionOriginal',
+          'sincronizadoSheet', 'createdAt'
+        ])
+        && data.id is string && data.id.size() >= 1 && data.id.size() <= 128
+        && (!('localId' in data) || isValidLocalCode(data.localId))
+        && data.code is string && data.code.size() >= 1 && data.code.size() <= 64
+        && data.fecha is string && data.fecha.size() >= 4 && data.fecha.size() <= 32
+        && data.hora is string && data.hora.size() >= 4 && data.hora.size() <= 32
+        && (data.tipo == 'ingreso' || data.tipo == 'egreso')
+        && data.concepto is string && data.concepto.size() >= 1 && data.concepto.size() <= 500
+        && data.categoria is string && data.categoria.size() >= 1 && data.categoria.size() <= 100
+        && (data.monto is int || data.monto is float) && data.monto >= 0 && data.monto <= 10000000
+        && data.metodoPago is string && data.metodoPago.size() >= 1 && data.metodoPago.size() <= 64
+        && data.tecnicoId is string && data.tecnicoId.size() >= 1 && data.tecnicoId.size() <= 128
+        && data.tecnicoNombre is string && data.tecnicoNombre.size() >= 1 && data.tecnicoNombre.size() <= 100
+        && (!('cliente' in data) || (data.cliente is string && data.cliente.size() <= 150))
+        && (!('clienteTelefono' in data) || (data.clienteTelefono is string && data.clienteTelefono.size() <= 40))
+        && (!('equipoDetalle' in data) || (data.equipoDetalle is string && data.equipoDetalle.size() <= 250))
+        && (!('transcripcionOriginal' in data) || (data.transcripcionOriginal is string && data.transcripcionOriginal.size() <= 1000))
+        && (!('sincronizadoSheet' in data) || data.sincronizadoSheet is bool)
+        && data.createdAt is string && data.createdAt.size() >= 4 && data.createdAt.size() <= 64;
+    }
+
+    // 4. Validation Blueprint: ServiceOrder (/service_orders/{orderId})
+    function isValidServiceOrder(data) {
+      return data.keys().hasAll([
+          'id', 'code', 'fecha', 'hora', 'cliente', 'tipoEquipo', 'equipoModelo',
+          'accesorios', 'diagnostico', 'costoEstimado', 'adelanto', 'estado',
+          'tecnicoId', 'tecnicoNombre', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'localId', 'code', 'fecha', 'hora', 'cliente', 'clienteTelefono',
+          'tipoEquipo', 'equipoModelo', 'accesorios', 'diagnostico',
+          'costoEstimado', 'adelanto', 'estado', 'tecnicoId', 'tecnicoNombre', 'createdAt'
+        ])
+        && data.id is string && data.id.size() >= 1 && data.id.size() <= 128
+        && (!('localId' in data) || isValidLocalCode(data.localId))
+        && data.code is string && data.code.size() >= 1 && data.code.size() <= 64
+        && data.fecha is string && data.fecha.size() >= 4 && data.fecha.size() <= 32
+        && data.hora is string && data.hora.size() >= 4 && data.hora.size() <= 32
+        && data.cliente is string && data.cliente.size() >= 1 && data.cliente.size() <= 150
+        && (!('clienteTelefono' in data) || (data.clienteTelefono is string && data.clienteTelefono.size() <= 40))
+        && data.tipoEquipo is string && data.tipoEquipo.size() >= 1 && data.tipoEquipo.size() <= 64
+        && data.equipoModelo is string && data.equipoModelo.size() <= 250
+        && data.accesorios is string && data.accesorios.size() <= 500
+        && data.diagnostico is string && data.diagnostico.size() >= 1 && data.diagnostico.size() <= 1000
+        && (data.costoEstimado is int || data.costoEstimado is float) && data.costoEstimado >= 0 && data.costoEstimado <= 10000000
+        && (data.adelanto is int || data.adelanto is float) && data.adelanto >= 0 && data.adelanto <= 10000000
+        && (data.estado == 'recibido' || data.estado == 'listo' || data.estado == 'entregado')
+        && data.tecnicoId is string && data.tecnicoId.size() >= 1 && data.tecnicoId.size() <= 128
+        && data.tecnicoNombre is string && data.tecnicoNombre.size() >= 1 && data.tecnicoNombre.size() <= 100
+        && data.createdAt is string && data.createdAt.size() >= 4 && data.createdAt.size() <= 64;
+    }
+
+    // Collection: locales (Cannot be deleted once created)
+    match /locales/{localCode} {
+      allow get, list: if true;
+      allow create, update: if isValidLocalCode(localCode) && isValidStoreLocal(incoming(), localCode);
+      allow delete: if false;
+    }
+
+    // Collection: users
+    match /users/{userId} {
+      allow get, list: if true;
+      allow create, update: if isValidId(userId) && isValidUser(incoming());
+      allow delete: if isValidId(userId);
+    }
+
+    // Collection: transactions
+    match /transactions/{txId} {
+      allow get, list: if true;
+      allow create, update: if isValidId(txId) && isValidTransaction(incoming());
+      allow delete: if isValidId(txId);
+    }
+
+    // Collection: service_orders
+    match /service_orders/{orderId} {
+      allow get, list: if true;
+      allow create, update: if isValidId(orderId) && isValidServiceOrder(incoming());
+      allow delete: if isValidId(orderId);
     }
   }
 }

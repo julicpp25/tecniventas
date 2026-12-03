@@ -1,0 +1,241 @@
+{
+  "entities": {
+    "StoreLocal": {
+      "title": "StoreLocal",
+      "description": "Independent store, branch, or repair shop identified by a unique private code",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[A-Z0-9_\\-]+$"
+        },
+        "code": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[A-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "maxLength": 64
+        }
+      },
+      "required": ["id", "code", "name", "createdAt"]
+    },
+    "User": {
+      "title": "User",
+      "description": "Administrator or technician belonging to a specific StoreLocal",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "localId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "username": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "pin": {
+          "type": "string",
+          "maxLength": 4,
+          "minLength": 4,
+          "pattern": "^[0-9]{4}$"
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "tecnico"]
+        },
+        "color": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "active": {
+          "type": "boolean"
+        }
+      },
+      "required": ["id", "localId", "name", "username", "pin", "role"]
+    },
+    "Transaction": {
+      "title": "Transaction",
+      "description": "Sales, service income, or expense transaction isolated per StoreLocal",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "localId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "code": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "fecha": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "hora": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "tipo": {
+          "type": "string",
+          "enum": ["ingreso", "egreso"]
+        },
+        "concepto": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "categoria": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "monto": {
+          "type": "number"
+        },
+        "metodoPago": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "tecnicoId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "tecnicoNombre": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "cliente": {
+          "type": "string",
+          "maxLength": 150
+        },
+        "clienteTelefono": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "equipoDetalle": {
+          "type": "string",
+          "maxLength": 250
+        },
+        "transcripcionOriginal": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "sincronizadoSheet": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "maxLength": 64
+        }
+      },
+      "required": ["id", "localId", "code", "fecha", "hora", "tipo", "concepto", "monto", "tecnicoNombre", "createdAt"]
+    },
+    "ServiceOrder": {
+      "title": "ServiceOrder",
+      "description": "Technical service order for PC, Laptop, Printer, Cellphone, TV, or other electronics",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "localId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "code": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "fecha": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "hora": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "cliente": {
+          "type": "string",
+          "maxLength": 150
+        },
+        "clienteTelefono": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "tipoEquipo": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "equipoModelo": {
+          "type": "string",
+          "maxLength": 250
+        },
+        "accesorios": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "diagnostico": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "costoEstimado": {
+          "type": "number"
+        },
+        "adelanto": {
+          "type": "number"
+        },
+        "estado": {
+          "type": "string",
+          "enum": ["recibido", "listo", "entregado"]
+        },
+        "tecnicoId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "tecnicoNombre": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "createdAt": {
+          "type": "string",
+          "maxLength": 64
+        }
+      },
+      "required": ["id", "localId", "code", "fecha", "hora", "cliente", "tipoEquipo", "diagnostico", "costoEstimado", "adelanto", "estado", "tecnicoNombre", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/locales/{localCode}": {
+      "schema": "StoreLocal",
+      "description": "Registered independent stores and repair workshops"
+    },
+    "/users/{userId}": {
+      "schema": "User",
+      "description": "Admins and technicians scoped to a specific StoreLocal via localId"
+    },
+    "/transactions/{transactionId}": {
+      "schema": "Transaction",
+      "description": "Sales, service incomes, and expenses scoped to a specific StoreLocal via localId"
+    },
+    "/service_orders/{orderId}": {
+      "schema": "ServiceOrder",
+      "description": "Technical service orders scoped to a specific StoreLocal via localId"
+    }
+  }
+}

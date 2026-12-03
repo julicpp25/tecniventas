@@ -9,7 +9,11 @@ function isMobileDevice(): boolean {
   return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
 }
 
-export function generateServiceOrderPDFDoc(order: ServiceOrder, currency = 'S/'): jsPDF {
+export function generateServiceOrderPDFDoc(
+  order: ServiceOrder,
+  currency = 'S/',
+  storeName = 'TecniControl 360'
+): jsPDF {
   const doc = new jsPDF({
     orientation: 'portrait',
     unit: 'mm',
@@ -27,12 +31,12 @@ export function generateServiceOrderPDFDoc(order: ServiceOrder, currency = 'S/')
 
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(16);
-  doc.text('COMPUFAST', margin + 5, y + 8);
+  doc.setFontSize(14.5);
+  doc.text((storeName || 'TECNICONTROL 360').toUpperCase().slice(0, 24), margin + 5, y + 8);
 
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.5);
-  doc.text('Servicio Tecnico y Venta de Computo', margin + 5, y + 14);
+  doc.setFontSize(8);
+  doc.text('Servicio Tecnico Especializado y Ventas', margin + 5, y + 14);
 
   // Order Code Badge on Right
   doc.setFont('helvetica', 'bold');
@@ -231,27 +235,32 @@ export async function saveOrSharePDFDocument(
   return 'downloaded';
 }
 
-export function downloadServiceOrderPDF(order: ServiceOrder, currency = 'S/'): void {
-  const doc = generateServiceOrderPDFDoc(order, currency);
+export function downloadServiceOrderPDF(
+  order: ServiceOrder,
+  currency = 'S/',
+  storeName = 'TecniControl 360'
+): void {
+  const doc = generateServiceOrderPDFDoc(order, currency, storeName);
   const fileName = getOrderPDFFileName(order);
   saveOrSharePDFDocument(
     doc,
     fileName,
-    `Orden de Ingreso ${order.code} - Compufast`,
-    buildServiceOrderWhatsAppText(order, currency)
+    `Orden de Ingreso ${order.code} - ${storeName}`,
+    buildServiceOrderWhatsAppText(order, currency, storeName)
   );
 }
 
 export function buildServiceOrderWhatsAppText(
   order: ServiceOrder,
-  currency = 'S/'
+  currency = 'S/',
+  storeName = 'TecniControl 360'
 ): string {
   const costo = Number(order.costoEstimado) || 0;
   const adelanto = Number(order.adelanto) || 0;
   const saldo = Math.max(0, costo - adelanto);
 
   return (
-    `📋 *COMPUFAST - ORDEN DE INGRESO ${order.code}*\n` +
+    `📋 *${(storeName || 'TECNICONTROL 360').toUpperCase()} - ORDEN DE INGRESO ${order.code}*\n` +
     `📅 *Fecha:* ${order.fecha} · ${order.hora}\n` +
     `👤 *Cliente:* ${order.cliente}\n` +
     (order.clienteTelefono ? `📱 *Celular:* ${order.clienteTelefono}\n` : '') +
@@ -269,11 +278,12 @@ export function buildServiceOrderWhatsAppText(
 
 export function buildServiceOrderWhatsAppUrl(
   order: ServiceOrder,
-  currency = 'S/'
+  currency = 'S/',
+  storeName = 'TecniControl 360'
 ): string {
   const cleanPhone = (order.clienteTelefono || '').replace(/\D/g, '');
   const phoneWithCountry = cleanPhone.length === 9 ? `51${cleanPhone}` : cleanPhone;
-  const text = buildServiceOrderWhatsAppText(order, currency);
+  const text = buildServiceOrderWhatsAppText(order, currency, storeName);
 
   return phoneWithCountry
     ? `https://wa.me/${phoneWithCountry}?text=${encodeURIComponent(text)}`
@@ -290,16 +300,21 @@ export function openExternalLinkSafely(url: string): void {
   document.body.removeChild(a);
 }
 
-export function openServiceOrderWhatsApp(order: ServiceOrder, currency = 'S/'): void {
-  const waUrl = buildServiceOrderWhatsAppUrl(order, currency);
+export function openServiceOrderWhatsApp(
+  order: ServiceOrder,
+  currency = 'S/',
+  storeName = 'TecniControl 360'
+): void {
+  const waUrl = buildServiceOrderWhatsAppUrl(order, currency, storeName);
   openExternalLinkSafely(waUrl);
 }
 
 export async function shareServiceOrderPDF(
   order: ServiceOrder,
-  currency = 'S/'
+  currency = 'S/',
+  storeName = 'TecniControl 360'
 ): Promise<'shared' | 'downloaded_and_whatsapp'> {
-  const doc = generateServiceOrderPDFDoc(order, currency);
+  const doc = generateServiceOrderPDFDoc(order, currency, storeName);
   const fileName = getOrderPDFFileName(order);
 
   try {
@@ -313,8 +328,8 @@ export async function shareServiceOrderPDF(
       navigator.canShare({ files: [file] })
     ) {
       await navigator.share({
-        title: `Orden de Ingreso ${order.code} - Compufast`,
-        text: buildServiceOrderWhatsAppText(order, currency),
+        title: `Orden de Ingreso ${order.code} - ${storeName}`,
+        text: buildServiceOrderWhatsAppText(order, currency, storeName),
         files: [file],
       });
       return 'shared';
@@ -326,7 +341,7 @@ export async function shareServiceOrderPDF(
   }
 
   doc.save(fileName);
-  openServiceOrderWhatsApp(order, currency);
+  openServiceOrderWhatsApp(order, currency, storeName);
   return 'downloaded_and_whatsapp';
 }
 

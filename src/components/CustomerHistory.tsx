@@ -33,6 +33,7 @@ interface CustomerHistoryProps {
   transactions: Transaction[];
   serviceOrders: ServiceOrder[];
   currency: string;
+  storeName?: string;
   readOnly?: boolean;
   initialCustomer?: string | null;
   onClearInitialCustomer?: () => void;
@@ -56,7 +57,14 @@ interface CustomerProfile {
   orders: ServiceOrder[];
 }
 
-const DEVICE_TYPES: DeviceType[] = ['Laptop', 'Impresora', 'PC / CPU', 'Monitor / Otro'];
+const DEVICE_TYPES: DeviceType[] = [
+  'Laptop',
+  'Impresora',
+  'PC / CPU',
+  'Celular / Tablet',
+  'TV / Electro',
+  'Monitor / Otro',
+];
 
 /**
  * Priority sorting for Service Orders:
@@ -85,6 +93,7 @@ export const CustomerHistory: React.FC<CustomerHistoryProps> = ({
   transactions,
   serviceOrders,
   currency,
+  storeName = 'TecniControl 360',
   readOnly = false,
   initialCustomer,
   onClearInitialCustomer,
@@ -258,8 +267,8 @@ export const CustomerHistory: React.FC<CustomerHistoryProps> = ({
     const phoneWithCountry = cleanPhone.length === 9 ? `51${cleanPhone}` : cleanPhone;
 
     const text = tx
-      ? `Hola *${cust.name}*, te escribimos de *Compufast* respecto a tu servicio *${tx.code}* (${tx.concepto}) del ${tx.fecha}.`
-      : `Hola *${cust.name}*, te saludamos de *Compufast* Servicio y Venta de Cómputo.`;
+      ? `Hola *${cust.name}*, te escribimos de *${storeName}* respecto a tu servicio *${tx.code}* (${tx.concepto}) del ${tx.fecha}.`
+      : `Hola *${cust.name}*, te saludamos de *${storeName}* Servicio Técnico y Ventas.`;
 
     return phoneWithCountry
       ? `https://wa.me/${phoneWithCountry}?text=${encodeURIComponent(text)}`

@@ -25,6 +25,8 @@ import {
   setCurrentUser,
   saveStoredTransactions,
   getCurrency,
+  getAppBrandName,
+  setAppBrandName,
 } from './utils/storage';
 import {
   fetchLocalByCodeFromFirestore,
@@ -62,6 +64,7 @@ import {
 
 export default function App() {
   const [activeLocal, setActiveLocalState] = useState<StoreLocal>(() => getActiveLocal());
+  const [appBrandName, setAppBrandNameState] = useState<string>(() => getAppBrandName());
   const [currentUser, setCurrentUserLocal] = useState<User | null>(null);
   const [users, setUsers] = useState<User[]>([]);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
@@ -298,6 +301,101 @@ export default function App() {
     await saveLocalToFirestore(updated);
   };
 
+  const handleUpdateAppBrandName = (newBrand: string) => {
+    const clean = (newBrand || 'TecniControl 360').trim() || 'TecniControl 360';
+    setAppBrandName(clean);
+    setAppBrandNameState(clean);
+  };
+
+  const handleLoginWithCredentials = async (data: {
+    storeCode: string;
+    username: string;
+    pin: string;
+  }): Promise<{ ok: boolean; message?: string }> => {
+    const code = normalizeLocalCode(data.storeCode);
+    const cleanUser = data.username.trim().toLowerCase();
+    const cleanPin = data.pin.trim();
+
+    // 1. Verify store local in cloud or offline cache
+    let targetLocal = await fetchLocalByCodeFromFirestore(code);
+    if (!targetLocal) {
+      const cachedUsers = getStoredUsers(code);
+      if (cachedUsers.length === 0) {
+        return {
+          ok: false,
+          message: `El Código de Tienda "${code}" no existe. Regístralo en "Registrar Tienda".`,
+        };
+      }
+      targetLocal = {
+        id: code,
+        code,
+        name: code === 'COMPUFAST' ? 'Compufast' : `Tienda ${code}`,
+        createdAt: new Date().toISOString(),
+      };
+    }
+
+    // 2. Load users for that store code (cloud first, fallback to offline cache)
+    let storeUsers = await fetchUsersFromFirestore(code);
+    if (storeUsers.length > 0) {
+      saveStoredUsers(storeUsers, code);
+    } else {
+      storeUsers = getStoredUsers(code);
+    }
+
+    const activeStoreUsers = storeUsers.filter((u) => u.active !== false);
+    const matchedUser = activeStoreUsers.find(
+      (u) =>
+        u.name.trim().toLowerCase() === cleanUser ||
+        u.username.trim().toLowerCase() === cleanUser ||
+        u.name.trim().toLowerCase().replace(/\s+/g, '_') ===
+          cleanUser.replace(/\s+/g, '_')
+    );
+
+    if (!matchedUser) {
+      setActiveLocal(targetLocal);
+      setActiveLocalState(targetLocal);
+      setUsers(storeUsers);
+      return {
+        ok: false,
+        message: `El usuario "${data.username}" no existe en la tienda "${code}".`,
+      };
+    }
+
+    if (matchedUser.pin !== cleanPin) {
+      setActiveLocal(targetLocal);
+      setActiveLocalState(targetLocal);
+      setUsers(storeUsers);
+      return {
+        ok: false,
+        message: 'Clave PIN incorrecta.',
+      };
+    }
+
+    // 3. Activate store and log in user
+    setActiveLocal(targetLocal);
+    setActiveLocalState(targetLocal);
+    setUsers(storeUsers);
+
+    const userWithLocal: User = {
+      ...matchedUser,
+      localId: code,
+    };
+    setCurrentUser(userWithLocal);
+    setCurrentUserLocal(userWithLocal);
+    setAdminTab('registro');
+
+    fetchTransactionsFromFirestore(code).then((firestoreTxs) => {
+      setTransactions(firestoreTxs);
+      saveStoredTransactions(firestoreTxs, code);
+    });
+    fetchServiceOrdersFromFirestore(code).then((firestoreOrders) => {
+      setServiceOrders(firestoreOrders);
+      saveStoredServiceOrders(firestoreOrders, code);
+    });
+
+    return { ok: true };
+  };
+
   const handleLogin = (user: User) => {
     const userWithLocal: User = {
       ...user,
@@ -420,7 +518,10 @@ export default function App() {
           <LoginScreen
             users={users}
             activeLocal={activeLocal}
+            appBrandName={appBrandName}
+            onUpdateAppBrandName={handleUpdateAppBrandName}
             onLogin={handleLogin}
+            onLoginWithCredentials={handleLoginWithCredentials}
             onConnectLocalByCode={handleConnectLocalByCode}
             onCreateNewLocal={handleCreateNewLocal}
           />
@@ -475,6 +576,7 @@ export default function App() {
                   transactions={transactions}
                   serviceOrders={serviceOrders}
                   currency={currency}
+                  storeName={activeLocal.name}
                   readOnly={currentUser.role === 'tecnico'}
                   initialCustomer={selectedCustomerForHistory}
                   onClearInitialCustomer={() => setSelectedCustomerForHistory(null)}
@@ -491,9 +593,11 @@ export default function App() {
                   users={users}
                   currentUser={currentUser}
                   activeLocal={activeLocal}
+                  appBrandName={appBrandName}
                   onSaveUser={handleSaveUser}
                   onDeleteUser={handleDeleteUser}
                   onUpdateLocalName={handleUpdateLocalName}
+                  onUpdateAppBrandName={handleUpdateAppBrandName}
                 />
               )}
             </main>
@@ -594,6 +698,7 @@ export default function App() {
             onClose={() => setIsServiceOrderModalOpen(false)}
             currentUser={currentUser}
             currency={currency}
+            storeName={activeLocal.name}
             allTransactions={transactions}
             allOrders={serviceOrders}
             onSaveOrder={handleSaveServiceOrder}
