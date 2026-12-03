@@ -9,9 +9,30 @@ import {
   orderBy,
   onSnapshot,
 } from 'firebase/firestore';
-import { Transaction } from '../types';
+import { Transaction, User } from '../types';
+import { DEFAULT_USERS } from './storage';
 
 const COLLECTION_NAME = 'transactions';
+const USERS_COLLECTION = 'users';
+
+/**
+ * Strip undefined fields from any object before sending to Firebase Firestore.
+ * Firestore throws an error if any property value is undefined!
+ */
+function sanitizeForFirestore<T extends Record<string, any>>(obj: T): Record<string, any> {
+  const clean: Record<string, any> = {};
+  for (const key of Object.keys(obj)) {
+    const val = obj[key];
+    if (val !== undefined) {
+      clean[key] = val;
+    }
+  }
+  return clean;
+}
+
+// ==========================================
+// TRANSACTIONS FIRESTORE SYNC (MULTI-DEVICE)
+// ==========================================
 
 export async function fetchTransactionsFromFirestore(): Promise<Transaction[]> {
   try {
@@ -28,7 +49,7 @@ export async function fetchTransactionsFromFirestore(): Promise<Transaction[]> {
     });
     return txs;
   } catch (error) {
-    console.error('Error fetching from Firestore:', error);
+    console.error('Error fetching transactions from Firestore:', error);
     return [];
   }
 }
@@ -52,35 +73,133 @@ export function subscribeToTransactionsFirestore(
       onUpdate(txs);
     },
     (error) => {
-      console.error('Error on Firestore realtime listener:', error);
+      console.error('Error on Firestore transactions listener:', error);
     }
   );
 }
 
 export async function saveTransactionToFirestore(tx: Transaction): Promise<boolean> {
   try {
-    const docId = tx.code || tx.id;
+    const docId = tx.id || tx.code;
     const docRef = doc(db, COLLECTION_NAME, docId);
-    await setDoc(docRef, { ...tx, sincronizadoSheet: true }, { merge: true });
+    const cleanPayload = sanitizeForFirestore({
+      ...tx,
+      id: docId,
+      cliente: tx.cliente || '',
+      clienteTelefono: tx.clienteTelefono || '',
+      equipoDetalle: tx.equipoDetalle || '',
+      sincronizadoSheet: true,
+    });
+    await setDoc(docRef, cleanPayload, { merge: true });
     return true;
   } catch (error) {
-    console.error('Error saving to Firestore:', error);
+    console.error('Error saving transaction to Firestore:', error);
     return false;
   }
 }
 
 export async function deleteTransactionFromFirestore(tx: Transaction): Promise<boolean> {
   try {
-    // Delete by code (primary key) and also by id in case any legacy doc used id
-    if (tx.code) {
-      await deleteDoc(doc(db, COLLECTION_NAME, tx.code));
-    }
-    if (tx.id && tx.id !== tx.code) {
+    if (tx.id) {
       await deleteDoc(doc(db, COLLECTION_NAME, tx.id));
+    }
+    if (tx.code && tx.code !== tx.id) {
+      await deleteDoc(doc(db, COLLECTION_NAME, tx.code));
     }
     return true;
   } catch (error) {
-    console.error('Error deleting from Firestore:', error);
+    console.error('Error deleting transaction from Firestore:', error);
+    return false;
+  }
+}
+
+// ==========================================
+// USERS & TECHNICIANS FIRESTORE SYNC
+// ==========================================
+
+export async function fetchUsersFromFirestore(): Promise<User[]> {
+  try {
+    const snapshot = await getDocs(collection(db, USERS_COLLECTION));
+    const users: User[] = [];
+    snapshot.forEach((docSnap) => {
+      const data = docSnap.data() as User;
+      users.push({
+        ...data,
+        id: data.id || docSnap.id,
+      });
+    });
+
+    // If cloud users collection is empty, seed with DEFAULT_USERS automatically
+    if (users.length === 0) {
+      for (const u of DEFAULT_USERS) {
+        await saveUserToFirestore(u);
+      }
+      return DEFAULT_USERS;
+    }
+
+    // Sort: admins first, then by name
+    return users.sort((a, b) => {
+      if (a.role === 'admin' && b.role !== 'admin') return -1;
+      if (a.role !== 'admin' && b.role === 'admin') return 1;
+      return a.name.localeCompare(b.name);
+    });
+  } catch (error) {
+    console.error('Error fetching users from Firestore:', error);
+    return [];
+  }
+}
+
+export function subscribeToUsersFirestore(onUpdate: (users: User[]) => void): () => void {
+  return onSnapshot(
+    collection(db, USERS_COLLECTION),
+    async (snapshot) => {
+      const users: User[] = [];
+      snapshot.forEach((docSnap) => {
+        const data = docSnap.data() as User;
+        users.push({
+          ...data,
+          id: data.id || docSnap.id,
+        });
+      });
+
+      if (users.length === 0) {
+        for (const u of DEFAULT_USERS) {
+          await saveUserToFirestore(u);
+        }
+        return;
+      }
+
+      const sorted = users.sort((a, b) => {
+        if (a.role === 'admin' && b.role !== 'admin') return -1;
+        if (a.role !== 'admin' && b.role === 'admin') return 1;
+        return a.name.localeCompare(b.name);
+      });
+      onUpdate(sorted);
+    },
+    (error) => {
+      console.error('Error on Firestore users listener:', error);
+    }
+  );
+}
+
+export async function saveUserToFirestore(user: User): Promise<boolean> {
+  try {
+    const docRef = doc(db, USERS_COLLECTION, user.id);
+    const cleanUser = sanitizeForFirestore(user);
+    await setDoc(docRef, cleanUser, { merge: true });
+    return true;
+  } catch (error) {
+    console.error('Error saving user to Firestore:', error);
+    return false;
+  }
+}
+
+export async function deleteUserFromFirestore(userId: string): Promise<boolean> {
+  try {
+    await deleteDoc(doc(db, USERS_COLLECTION, userId));
+    return true;
+  } catch (error) {
+    console.error('Error deleting user from Firestore:', error);
     return false;
   }
 }

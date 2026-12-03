@@ -219,30 +219,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       </div>
 
       <div className="p-4 flex flex-col gap-4 max-w-md mx-auto w-full">
-        {/* Firebase Real-Time Cloud Access Card */}
-        <a
-          href={APP_CONFIG.FIREBASE_CONSOLE_URL}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="flex items-center justify-between p-3.5 bg-gradient-to-r from-amber-950/70 via-slate-900 to-slate-900 border border-amber-700/60 hover:border-amber-500 rounded-2xl shadow-lg transition-all group cursor-pointer"
-        >
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-amber-600 text-white flex items-center justify-center shadow-md shadow-amber-950/60 group-hover:scale-105 transition-transform">
-              <Database className="w-5 h-5" />
-            </div>
-            <div>
-              <div className="flex items-center gap-1.5">
-                <h3 className="text-xs font-bold text-white group-hover:text-amber-300 transition-colors">
-                  Base de Datos Firebase Cloud
-                </h3>
-                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-              </div>
-              <p className="text-[11px] text-slate-400">Ver registros almacenados en la nube de Google</p>
-            </div>
-          </div>
-          <ExternalLink className="w-4 h-4 text-amber-400 group-hover:translate-x-0.5 transition-transform shrink-0" />
-        </a>
-
         {/* Main KPI Cards Grid */}
         <div className="grid grid-cols-2 gap-3">
           {/* Ingresos Totales */}

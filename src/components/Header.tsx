@@ -1,26 +1,19 @@
 import React from 'react';
 import { User } from '../types';
-import { APP_CONFIG } from '../config';
-import { LogOut, Laptop, Smartphone, Monitor, Wifi, WifiOff, Database, ExternalLink } from 'lucide-react';
+import { LogOut, Laptop, Wifi, WifiOff } from 'lucide-react';
 
 interface HeaderProps {
   currentUser: User;
   onLogout: () => void;
-  isPhoneFrame: boolean;
-  onTogglePhoneFrame: () => void;
   isOnline: boolean;
   currency: string;
-  onOpenApkModal: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
   currentUser,
   onLogout,
-  isPhoneFrame,
-  onTogglePhoneFrame,
   isOnline,
   currency,
-  onOpenApkModal,
 }) => {
   return (
     <header className="bg-slate-900 text-white px-4 py-3 border-b border-slate-800 shrink-0">
@@ -37,16 +30,22 @@ export const Header: React.FC<HeaderProps> = ({
                 {currency}
               </span>
             </div>
-            <p className="text-[11px] text-slate-400 leading-tight mt-0.5">Servicio y Venta de Cómputo</p>
+            <p className="text-[11px] text-slate-400 leading-tight mt-0.5 flex items-center gap-1">
+              <span
+                className={`w-1.5 h-1.5 rounded-full ${
+                  isOnline ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'
+                }`}
+              />
+              <span>{isOnline ? 'Nube en Tiempo Real' : 'Sin conexión'}</span>
+            </p>
           </div>
         </div>
 
-        {/* Right controls: Online status, Firebase Console button, APK, User badge & Logout */}
+        {/* User Profile Info & Logout */}
         <div className="flex items-center gap-2">
-          {/* Connection status indicator */}
           <div
             className="flex items-center gap-1 text-[11px] text-slate-400 hidden sm:flex"
-            title={isOnline ? 'Conexión activa' : 'Modo sin conexión (guarda local)'}
+            title={isOnline ? 'Sincronizado en tiempo real' : 'Modo sin conexión'}
           >
             {isOnline ? (
               <Wifi className="w-3.5 h-3.5 text-emerald-400" />
@@ -55,61 +54,16 @@ export const Header: React.FC<HeaderProps> = ({
             )}
           </div>
 
-          {/* Firebase Live Database button (Admin only) */}
-          {currentUser.role === 'admin' && (
-            <a
-              href={APP_CONFIG.FIREBASE_CONSOLE_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex items-center gap-1 text-[11px] font-bold text-amber-300 bg-amber-950/80 hover:bg-amber-900 border border-amber-800/80 px-2 py-1 rounded-lg transition-colors"
-              title="Abrir Base de Datos Firebase en tiempo real"
-            >
-              <Database className="w-3.5 h-3.5 text-amber-400" />
-              <span className="hidden xs:inline">Firebase</span>
-              <ExternalLink className="w-2.5 h-2.5 opacity-70" />
-            </a>
-          )}
-
-          {/* APK Android button */}
-          <button
-            onClick={onOpenApkModal}
-            className="flex items-center gap-1 text-[11px] font-bold text-sky-300 bg-sky-950/80 hover:bg-sky-900 border border-sky-800/80 px-2 py-1 rounded-lg transition-colors cursor-pointer"
-            title="Instalador y Compilación APK para Celular"
-          >
-            <Smartphone className="w-3.5 h-3.5 text-sky-400" />
-            <span className="hidden xs:inline">APK</span>
-          </button>
-
-          {/* Device Frame View Switcher (for desktop testing) */}
-          <button
-            onClick={onTogglePhoneFrame}
-            className="hidden md:flex items-center gap-1 text-xs text-slate-400 hover:text-white bg-slate-800/80 hover:bg-slate-800 px-2.5 py-1.5 rounded-lg border border-slate-700/60 transition-colors"
-            title={isPhoneFrame ? 'Ver en ancho completo' : 'Ver en marco de celular'}
-          >
-            {isPhoneFrame ? (
-              <>
-                <Monitor className="w-3.5 h-3.5" />
-                <span>Expandir</span>
-              </>
-            ) : (
-              <>
-                <Smartphone className="w-3.5 h-3.5 text-sky-400" />
-                <span>Vista Celular</span>
-              </>
-            )}
-          </button>
-
-          {/* User Profile Info & Logout */}
           <div className="flex items-center gap-2 bg-slate-800/90 pl-2 pr-1 py-1 rounded-xl border border-slate-700/70">
             <div className="flex items-center gap-1.5">
               <div
                 className="w-6 h-6 rounded-lg flex items-center justify-center text-xs font-bold text-white shadow-inner"
                 style={{ backgroundColor: currentUser.color || '#0284c7' }}
               >
-                {currentUser.name.charAt(0)}
+                {currentUser.name.charAt(0).toUpperCase()}
               </div>
               <div className="text-left">
-                <span className="text-xs font-medium text-slate-200 block leading-tight max-w-[85px] truncate">
+                <span className="text-xs font-medium text-slate-200 block leading-tight max-w-[90px] truncate">
                   {currentUser.name.split(' ')[0]}
                 </span>
                 <span className="text-[10px] text-sky-400 block leading-none font-semibold">

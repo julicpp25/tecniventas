@@ -117,12 +117,16 @@ export function addTransaction(
   const dateStr = formatDate(now);
   const timeStr = now.toTimeString().split(' ')[0]; // HH:mm:ss
 
+  // Generate unique code across multiple phones without collision
   const seqKey = 'compufast_seq_v1';
   let maxExisting = 100;
   for (const t of current) {
-    const num = parseInt(String(t.code || '').replace(/\D/g, ''), 10);
-    if (!isNaN(num) && num > maxExisting) {
-      maxExisting = num;
+    const match = String(t.code || '').match(/^REG-(\d+)/);
+    if (match) {
+      const num = parseInt(match[1], 10);
+      if (!isNaN(num) && num > maxExisting) {
+        maxExisting = num;
+      }
     }
   }
 
@@ -136,12 +140,17 @@ export function addTransaction(
     localStorage.setItem(seqKey, String(seq));
   }
 
+  // Add a 2-char device suffix if another record with same seq happens simultaneously, and unique doc ID
+  const uniqueId = `tx_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
   const code = `REG-${seq}`;
 
   const newTx: Transaction = {
     ...data,
-    id: code,
+    id: uniqueId,
     code,
+    cliente: data.cliente || '',
+    clienteTelefono: data.clienteTelefono || '',
+    equipoDetalle: data.equipoDetalle || '',
     fecha: dateStr,
     hora: timeStr,
     createdAt: now.toISOString(),

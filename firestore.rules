@@ -4,5 +4,8 @@ service cloud.firestore {
     match /transactions/{document=**} {
       allow read, write: if true;
     }
+    match /users/{document=**} {
+      allow read, write: if true;
+    }
   }
 }

@@ -1,0 +1,428 @@
+import React, { useState } from 'react';
+import { User, Role } from '../types';
+import { triggerHaptic } from '../utils/audioFeedback';
+import {
+  UserPlus,
+  Edit2,
+  Trash2,
+  ShieldCheck,
+  Wrench,
+  KeyRound,
+  X,
+  Check,
+  Eye,
+  EyeOff,
+} from 'lucide-react';
+
+interface AdminUserManagerProps {
+  users: User[];
+  currentUser: User;
+  onSaveUser: (user: User) => Promise<void>;
+  onDeleteUser: (userId: string) => Promise<void>;
+}
+
+const USER_COLORS = [
+  '#0284c7', // Sky
+  '#10b981', // Emerald
+  '#8b5cf6', // Violet
+  '#f59e0b', // Amber
+  '#ec4899', // Pink
+  '#06b6d4', // Cyan
+  '#ef4444', // Red
+  '#6366f1', // Indigo
+];
+
+export const AdminUserManager: React.FC<AdminUserManagerProps> = ({
+  users,
+  currentUser,
+  onSaveUser,
+  onDeleteUser,
+}) => {
+  const [editingUser, setEditingUser] = useState<User | null>(null);
+  const [isCreating, setIsCreating] = useState(false);
+  const [deletingUser, setDeletingUser] = useState<User | null>(null);
+  const [showPins, setShowPins] = useState<Record<string, boolean>>({});
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+
+  // Form states
+  const [name, setName] = useState('');
+  const [pin, setPin] = useState('');
+  const [role, setRole] = useState<Role>('tecnico');
+  const [color, setColor] = useState(USER_COLORS[1]);
+  const [active, setActive] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const openCreateModal = () => {
+    triggerHaptic(30);
+    setEditingUser(null);
+    setIsCreating(true);
+    setName('');
+    setPin('');
+    setRole('tecnico');
+    setColor(USER_COLORS[users.length % USER_COLORS.length]);
+    setActive(true);
+    setErrorMsg(null);
+  };
+
+  const openEditModal = (u: User) => {
+    triggerHaptic(30);
+    setIsCreating(false);
+    setEditingUser(u);
+    setName(u.name);
+    setPin(u.pin);
+    setRole(u.role);
+    setColor(u.color || USER_COLORS[0]);
+    setActive(u.active !== false);
+    setErrorMsg(null);
+  };
+
+  const closeModal = () => {
+    setEditingUser(null);
+    setIsCreating(false);
+    setErrorMsg(null);
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanName = name.trim();
+    const cleanPin = pin.replace(/\D/g, '');
+
+    if (!cleanName) {
+      setErrorMsg('Ingresa el nombre del usuario o técnico');
+      return;
+    }
+    if (cleanPin.length !== 4) {
+      setErrorMsg('La clave PIN debe tener exactamente 4 números');
+      return;
+    }
+
+    const userObj: User = {
+      id: editingUser ? editingUser.id : `user_${Date.now()}_${Math.random().toString(36).substring(2, 5)}`,
+      name: cleanName,
+      username: cleanName.toLowerCase().replace(/\s+/g, '_'),
+      pin: cleanPin,
+      role,
+      color,
+      active,
+    };
+
+    triggerHaptic(50);
+    await onSaveUser(userObj);
+    closeModal();
+    setStatusMsg(editingUser ? `¡Actualizado: ${cleanName}!` : `¡Agregado: ${cleanName}!`);
+    setTimeout(() => setStatusMsg(null), 3000);
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deletingUser) return;
+    triggerHaptic(60);
+    await onDeleteUser(deletingUser.id);
+    const deletedName = deletingUser.name;
+    setDeletingUser(null);
+    setStatusMsg(`Usuario "${deletedName}" eliminado.`);
+    setTimeout(() => setStatusMsg(null), 3000);
+  };
+
+  const toggleShowPin = (id: string) => {
+    setShowPins((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
+  const adminsCount = users.filter((u) => u.role === 'admin' && u.active !== false).length;
+
+  return (
+    <div className="flex flex-col h-full bg-slate-950 text-slate-100 overflow-y-auto pb-6">
+      {/* Header */}
+      <div className="p-4 border-b border-slate-900 bg-slate-900/40 sticky top-0 z-10 backdrop-blur-md">
+        <div className="flex items-center justify-between">
+          <div>
+            <h2 className="text-base font-bold text-white tracking-tight">
+              Administración de Personal
+            </h2>
+            <p className="text-[11px] text-slate-400">
+              Gestiona administradores y técnicos en todos los celulares
+            </p>
+          </div>
+          <button
+            onClick={openCreateModal}
+            className="flex items-center gap-1.5 px-3 py-2 bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold rounded-xl shadow-lg shadow-sky-950/50 transition-colors cursor-pointer"
+          >
+            <UserPlus className="w-4 h-4" />
+            <span>Nuevo</span>
+          </button>
+        </div>
+
+        {statusMsg && (
+          <div className="mt-2.5 py-1.5 px-3 rounded-xl bg-emerald-950/90 border border-emerald-800/80 text-emerald-300 text-xs font-medium flex items-center justify-between animate-in fade-in">
+            <span>{statusMsg}</span>
+            <Check className="w-3.5 h-3.5 text-emerald-400" />
+          </div>
+        )}
+      </div>
+
+      {/* Users List */}
+      <div className="p-4 flex flex-col gap-2.5 max-w-md mx-auto w-full">
+        {users.map((u) => {
+          const isSelf = u.id === currentUser.id;
+          const isOnlyAdmin = u.role === 'admin' && adminsCount <= 1;
+          const isPinVisible = !!showPins[u.id];
+
+          return (
+            <div
+              key={u.id}
+              className={`bg-slate-900/90 border rounded-2xl p-3.5 flex items-center justify-between gap-3 transition-colors ${
+                u.active === false
+                  ? 'border-slate-800/50 opacity-60'
+                  : u.role === 'admin'
+                  ? 'border-sky-800/70'
+                  : 'border-slate-800'
+              }`}
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <div
+                  className="w-10 h-10 rounded-xl flex items-center justify-center text-white font-black text-sm shadow-inner shrink-0"
+                  style={{ backgroundColor: u.color || '#0284c7' }}
+                >
+                  {u.name.charAt(0).toUpperCase()}
+                </div>
+
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <h3 className="text-xs font-bold text-white truncate">{u.name}</h3>
+                    {u.role === 'admin' ? (
+                      <span className="text-[10px] font-bold text-sky-300 bg-sky-950/90 border border-sky-800 px-1.5 py-0.5 rounded flex items-center gap-0.5">
+                        <ShieldCheck className="w-3 h-3 text-sky-400" />
+                        Admin
+                      </span>
+                    ) : (
+                      <span className="text-[10px] font-semibold text-emerald-300 bg-emerald-950/80 border border-emerald-800/70 px-1.5 py-0.5 rounded flex items-center gap-0.5">
+                        <Wrench className="w-2.5 h-2.5 text-emerald-400" />
+                        Técnico
+                      </span>
+                    )}
+                    {u.active === false && (
+                      <span className="text-[10px] font-bold text-rose-400 bg-rose-950/80 px-1.5 py-0.5 rounded">
+                        Inactivo
+                      </span>
+                    )}
+                  </div>
+
+                  {/* PIN Row */}
+                  <div className="flex items-center gap-2 mt-1 text-xs">
+                    <span className="text-[11px] text-slate-400 flex items-center gap-1">
+                      <KeyRound className="w-3 h-3 text-amber-400" />
+                      PIN:
+                    </span>
+                    <span className="font-mono font-bold text-amber-300 tracking-widest bg-slate-950 px-2 py-0.5 rounded border border-slate-800">
+                      {isPinVisible ? u.pin : '••••'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => toggleShowPin(u.id)}
+                      className="text-slate-400 hover:text-white p-0.5 cursor-pointer"
+                      title={isPinVisible ? 'Ocultar PIN' : 'Ver PIN'}
+                    >
+                      {isPinVisible ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Action Buttons */}
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => openEditModal(u)}
+                  className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-sky-300 text-xs font-bold rounded-xl border border-slate-700 flex items-center gap-1 transition-colors cursor-pointer"
+                  title="Cambiar nombre, PIN o rol"
+                >
+                  <Edit2 className="w-3.5 h-3.5" />
+                  <span>Editar</span>
+                </button>
+
+                {!isOnlyAdmin && !isSelf && (
+                  <button
+                    type="button"
+                    onClick={() => setDeletingUser(u)}
+                    className="p-1.5 text-slate-400 hover:text-rose-400 hover:bg-rose-950/40 rounded-xl transition-colors cursor-pointer"
+                    title="Eliminar usuario"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Create / Edit Modal */}
+      {(isCreating || editingUser) && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 max-w-sm w-full shadow-2xl my-auto">
+            <div className="flex items-center justify-between pb-2.5 border-b border-slate-800 mb-3">
+              <h3 className="text-sm font-bold text-white">
+                {editingUser ? `Editar a ${editingUser.name}` : 'Nuevo Integrante'}
+              </h3>
+              <button onClick={closeModal} className="text-slate-400 hover:text-white cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmit} className="flex flex-col gap-3">
+              {/* Nombre */}
+              <div>
+                <label className="text-[11px] font-bold text-slate-300 uppercase tracking-wider block mb-1">
+                  Nombre Completo
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="Ej: Carlos Mendoza"
+                  className="w-full bg-slate-950 text-white border border-slate-800 rounded-xl px-3 py-2 text-xs font-medium focus:outline-none focus:border-sky-500"
+                />
+              </div>
+
+              {/* Clave PIN de 4 dígitos */}
+              <div>
+                <label className="text-[11px] font-bold text-slate-300 uppercase tracking-wider block mb-1">
+                  Contraseña PIN (4 Números)
+                </label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={4}
+                  required
+                  value={pin}
+                  onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                  placeholder="Ej: 1234"
+                  className="w-full bg-slate-950 text-amber-300 font-mono font-black tracking-widest text-base border border-slate-800 rounded-xl px-3 py-2 focus:outline-none focus:border-sky-500"
+                />
+              </div>
+
+              {/* Rol */}
+              <div>
+                <label className="text-[11px] font-bold text-slate-300 uppercase tracking-wider block mb-1">
+                  Rol y Permisos
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setRole('tecnico')}
+                    className={`py-2 px-2 rounded-xl text-xs font-bold border flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                      role === 'tecnico'
+                        ? 'bg-emerald-600 text-white border-emerald-500 shadow'
+                        : 'bg-slate-950 text-slate-400 border-slate-800'
+                    }`}
+                  >
+                    <Wrench className="w-3.5 h-3.5" />
+                    <span>Técnico (Solo registra)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRole('admin')}
+                    className={`py-2 px-2 rounded-xl text-xs font-bold border flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                      role === 'admin'
+                        ? 'bg-sky-600 text-white border-sky-500 shadow'
+                        : 'bg-slate-950 text-slate-400 border-slate-800'
+                    }`}
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                    <span>Administrador</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Color Identificador */}
+              <div>
+                <label className="text-[11px] font-bold text-slate-300 uppercase tracking-wider block mb-1">
+                  Color Identificador
+                </label>
+                <div className="flex items-center gap-2 flex-wrap">
+                  {USER_COLORS.map((c) => (
+                    <button
+                      key={c}
+                      type="button"
+                      onClick={() => setColor(c)}
+                      className={`w-7 h-7 rounded-lg transition-transform cursor-pointer ${
+                        color === c ? 'scale-110 ring-2 ring-white' : 'opacity-70 hover:opacity-100'
+                      }`}
+                      style={{ backgroundColor: c }}
+                    />
+                  ))}
+                </div>
+              </div>
+
+              {/* Estado Activo/Inactivo */}
+              {editingUser && (
+                <div className="flex items-center justify-between pt-1">
+                  <span className="text-xs text-slate-300 font-medium">Usuario habilitado para ingresar</span>
+                  <button
+                    type="button"
+                    onClick={() => setActive(!active)}
+                    className={`px-3 py-1 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                      active ? 'bg-emerald-600 text-white' : 'bg-slate-800 text-slate-400'
+                    }`}
+                  >
+                    {active ? 'Activo' : 'Desactivado'}
+                  </button>
+                </div>
+              )}
+
+              {errorMsg && (
+                <div className="bg-rose-950/90 border border-rose-800 text-rose-300 text-xs py-2 px-3 rounded-xl text-center">
+                  {errorMsg}
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-2 mt-2">
+                <button
+                  type="button"
+                  onClick={closeModal}
+                  className="px-3 py-2 text-xs text-slate-400 hover:text-white cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold rounded-xl shadow-lg cursor-pointer"
+                >
+                  Guardar en Firebase
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Confirmation */}
+      {deletingUser && (
+        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 max-w-xs w-full shadow-2xl">
+            <h3 className="text-sm font-bold text-white mb-2">
+              ¿Eliminar a {deletingUser.name}?
+            </h3>
+            <p className="text-xs text-slate-400 mb-4">
+              Este usuario ya no aparecerá en la pantalla de ingreso de los celulares. Sus registros anteriores se conservarán en el historial.
+            </p>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                onClick={() => setDeletingUser(null)}
+                className="px-3 py-1.5 text-xs text-slate-400 hover:text-white cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                onClick={handleConfirmDelete}
+                className="px-3 py-1.5 bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold rounded-lg transition-colors cursor-pointer"
+              >
+                Sí, eliminar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

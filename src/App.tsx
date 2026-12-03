@@ -6,6 +6,7 @@ import {
 } from './types';
 import {
   getStoredUsers,
+  saveStoredUsers,
   getStoredTransactions,
   addTransaction,
   updateTransaction,
@@ -20,6 +21,9 @@ import {
   subscribeToTransactionsFirestore,
   saveTransactionToFirestore,
   deleteTransactionFromFirestore,
+  subscribeToUsersFirestore,
+  saveUserToFirestore,
+  deleteUserFromFirestore,
 } from './utils/firestoreService';
 import { Header } from './components/Header';
 import { VoiceRecorder } from './components/VoiceRecorder';
@@ -28,13 +32,14 @@ import { LoginScreen } from './components/LoginScreen';
 import { AdminDashboard } from './components/AdminDashboard';
 import { AdminHistory } from './components/AdminHistory';
 import { CustomerHistory } from './components/CustomerHistory';
+import { AdminUserManager } from './components/AdminUserManager';
 import { SuccessReceiptModal } from './components/SuccessReceiptModal';
-import { ApkExportModal } from './components/ApkExportModal';
 import {
   Mic,
   BarChart3,
   ListFilter,
   Users,
+  ShieldCheck,
 } from 'lucide-react';
 
 export default function App() {
@@ -47,14 +52,10 @@ export default function App() {
   const [adminTab, setAdminTab] = useState<AdminViewTab>('registro');
   const [selectedCustomerForHistory, setSelectedCustomerForHistory] = useState<string | null>(null);
   const [isManualModalOpen, setIsManualModalOpen] = useState(false);
-  const [isApkModalOpen, setIsApkModalOpen] = useState(false);
   const [lastSavedTx, setLastSavedTx] = useState<Transaction | null>(null);
-
-  // Phone simulation frame toggle for desktop view
-  const [isPhoneFrame, setIsPhoneFrame] = useState(true);
   const [isOnline, setIsOnline] = useState(true);
 
-  // Load initial data & subscribe to real-time Firebase Firestore updates
+  // Load initial data & subscribe to real-time Firebase Firestore updates for both transactions and users
   useEffect(() => {
     const loadedUsers = getStoredUsers();
     setUsers(loadedUsers);
@@ -69,10 +70,42 @@ export default function App() {
 
     setCurrencyState(getCurrency());
 
-    // Subscribe to real-time Firestore collection so creations, edits, and deletions reflect immediately across all devices
-    const unsubscribe = subscribeToTransactionsFirestore((firestoreTxs) => {
+    // Push any local transactions that aren't in Firestore yet so no phone loses data
+    fetchTransactionsFromFirestore().then(async (cloudTxs) => {
+      const cloudCodes = new Set(cloudTxs.map((t) => t.code));
+      const localNow = getStoredTransactions();
+      for (const localItem of localNow) {
+        if (!cloudCodes.has(localItem.code)) {
+          await saveTransactionToFirestore(localItem);
+        }
+      }
+    });
+
+    // 1. Real-time subscription to transactions across all phones
+    const unsubTransactions = subscribeToTransactionsFirestore((firestoreTxs) => {
       setTransactions(firestoreTxs);
       saveStoredTransactions(firestoreTxs);
+    });
+
+    // 2. Real-time subscription to users/technicians across all phones
+    const unsubUsers = subscribeToUsersFirestore((firestoreUsers) => {
+      setUsers(firestoreUsers);
+      saveStoredUsers(firestoreUsers);
+
+      // Update currentUser name/color/role if edited while logged in
+      const cur = getCurrentUser();
+      if (cur) {
+        const updatedSelf = firestoreUsers.find((u) => u.id === cur.id);
+        if (updatedSelf) {
+          if (updatedSelf.active === false) {
+            setCurrentUser(null);
+            setCurrentUserLocal(null);
+          } else {
+            setCurrentUser(updatedSelf);
+            setCurrentUserLocal(updatedSelf);
+          }
+        }
+      }
     });
 
     // Online / Offline listener
@@ -84,14 +117,16 @@ export default function App() {
       window.addEventListener('offline', handleOffline);
 
       return () => {
-        unsubscribe();
+        unsubTransactions();
+        unsubUsers();
         window.removeEventListener('online', handleOnline);
         window.removeEventListener('offline', handleOffline);
       };
     }
 
     return () => {
-      unsubscribe();
+      unsubTransactions();
+      unsubUsers();
     };
   }, []);
 
@@ -139,11 +174,23 @@ export default function App() {
     }
   };
 
+  const handleSaveUser = async (user: User) => {
+    await saveUserToFirestore(user);
+  };
+
+  const handleDeleteUser = async (userId: string) => {
+    await deleteUserFromFirestore(userId);
+  };
+
   const handleSyncAll = async (): Promise<string> => {
+    const localNow = getStoredTransactions();
+    for (const tx of localNow) {
+      await saveTransactionToFirestore(tx);
+    }
     const firestoreTxs = await fetchTransactionsFromFirestore();
     setTransactions(firestoreTxs);
     saveStoredTransactions(firestoreTxs);
-    return `¡Sincronizado! ${firestoreTxs.length} registro(s) en Firebase Cloud.`;
+    return `¡Actualizado! ${firestoreTxs.length} registro(s) en tiempo real.`;
   };
 
   const handleOpenCustomerProfile = (customerName: string) => {
@@ -153,21 +200,12 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center font-sans antialiased selection:bg-sky-500 selection:text-white">
-      {/* Outer Shell: Phone frame on desktop, full-width on mobile */}
-      <div
-        className={`w-full h-screen sm:h-[94vh] flex flex-col bg-slate-950 transition-all duration-200 overflow-hidden ${
-          isPhoneFrame
-            ? 'max-w-[440px] sm:rounded-[36px] sm:border-[8px] sm:border-slate-800 sm:shadow-[0_25px_60px_-15px_rgba(0,0,0,0.9)] sm:ring-1 sm:ring-slate-700/60'
-            : 'max-w-4xl sm:rounded-2xl sm:border sm:border-slate-800'
-        }`}
-      >
+      <div className="w-full h-screen sm:h-[94vh] max-w-[440px] flex flex-col bg-slate-950 sm:rounded-[36px] sm:border-[8px] sm:border-slate-800 sm:shadow-[0_25px_60px_-15px_rgba(0,0,0,0.9)] sm:ring-1 sm:ring-slate-700/60 overflow-hidden">
         {!currentUser ? (
           /* Login Screen */
           <LoginScreen
             users={users}
             onLogin={handleLogin}
-            currency={currency}
-            onOpenApkModal={() => setIsApkModalOpen(true)}
           />
         ) : (
           /* Authenticated Screen */
@@ -176,11 +214,8 @@ export default function App() {
             <Header
               currentUser={currentUser}
               onLogout={handleLogout}
-              isPhoneFrame={isPhoneFrame}
-              onTogglePhoneFrame={() => setIsPhoneFrame(!isPhoneFrame)}
               isOnline={isOnline}
               currency={currency}
-              onOpenApkModal={() => setIsApkModalOpen(true)}
             />
 
             {/* Active View Container */}
@@ -194,7 +229,7 @@ export default function App() {
                   onOpenManualModal={() => setIsManualModalOpen(true)}
                 />
               ) : (
-                /* Admin View: Can switch between Registro, Cuentas, Historial, Clientes */
+                /* Admin View: Can switch between Registro, Cuentas, Historial, Clientes, Personal */
                 <>
                   {adminTab === 'registro' && (
                     <VoiceRecorder
@@ -234,14 +269,23 @@ export default function App() {
                       onClearInitialCustomer={() => setSelectedCustomerForHistory(null)}
                     />
                   )}
+
+                  {adminTab === 'equipo' && (
+                    <AdminUserManager
+                      users={users}
+                      currentUser={currentUser}
+                      onSaveUser={handleSaveUser}
+                      onDeleteUser={handleDeleteUser}
+                    />
+                  )}
                 </>
               )}
             </main>
 
             {/* Admin Bottom Navigation Bar (ONLY shown for Admin) */}
             {currentUser.role === 'admin' && (
-              <nav className="bg-slate-900 border-t border-slate-800 px-2 py-1.5 shrink-0">
-                <div className="grid grid-cols-4 gap-1.5">
+              <nav className="bg-slate-900 border-t border-slate-800 px-1.5 py-1.5 shrink-0">
+                <div className="grid grid-cols-5 gap-1">
                   <button
                     onClick={() => setAdminTab('registro')}
                     className={`flex flex-col items-center justify-center py-1.5 rounded-xl transition-all cursor-pointer ${
@@ -250,7 +294,7 @@ export default function App() {
                         : 'text-slate-400 hover:text-slate-200'
                     }`}
                   >
-                    <Mic className="w-5 h-5 mb-0.5" />
+                    <Mic className="w-4 h-4 mb-0.5" />
                     <span className="text-[10px] leading-tight">Registrar</span>
                   </button>
 
@@ -262,7 +306,7 @@ export default function App() {
                         : 'text-slate-400 hover:text-slate-200'
                     }`}
                   >
-                    <BarChart3 className="w-5 h-5 mb-0.5" />
+                    <BarChart3 className="w-4 h-4 mb-0.5" />
                     <span className="text-[10px] leading-tight">Cuentas</span>
                   </button>
 
@@ -274,7 +318,7 @@ export default function App() {
                         : 'text-slate-400 hover:text-slate-200'
                     }`}
                   >
-                    <ListFilter className="w-5 h-5 mb-0.5" />
+                    <ListFilter className="w-4 h-4 mb-0.5" />
                     <span className="text-[10px] leading-tight">Historial</span>
                   </button>
 
@@ -289,8 +333,20 @@ export default function App() {
                         : 'text-slate-400 hover:text-slate-200'
                     }`}
                   >
-                    <Users className="w-5 h-5 mb-0.5" />
+                    <Users className="w-4 h-4 mb-0.5" />
                     <span className="text-[10px] leading-tight">Clientes</span>
+                  </button>
+
+                  <button
+                    onClick={() => setAdminTab('equipo')}
+                    className={`flex flex-col items-center justify-center py-1.5 rounded-xl transition-all cursor-pointer ${
+                      adminTab === 'equipo'
+                        ? 'text-sky-400 bg-sky-950/60 font-bold'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <ShieldCheck className="w-4 h-4 mb-0.5" />
+                    <span className="text-[10px] leading-tight">Personal</span>
                   </button>
                 </div>
               </nav>
@@ -317,12 +373,6 @@ export default function App() {
           onClose={() => setLastSavedTx(null)}
           onUpdateCustomer={handleUpdateTransaction}
           isTechnician={currentUser?.role === 'tecnico'}
-        />
-
-        {/* APK Android Export / Install Modal */}
-        <ApkExportModal
-          isOpen={isApkModalOpen}
-          onClose={() => setIsApkModalOpen(false)}
         />
       </div>
     </div>

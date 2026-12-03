@@ -129,26 +129,15 @@ export const AdminHistory: React.FC<AdminHistoryProps> = ({
                 onClick={handleSyncClick}
                 disabled={isSyncing}
                 className="flex items-center gap-1.5 px-2.5 py-1.5 bg-sky-950/80 hover:bg-sky-900 text-sky-300 text-xs font-semibold rounded-lg border border-sky-800/80 transition-colors disabled:opacity-50 cursor-pointer"
-                title="Sincronizar movimientos con Firebase Cloud"
+                title="Actualizar movimientos en tiempo real"
               >
                 <RefreshCw className={`w-3.5 h-3.5 text-sky-400 ${isSyncing ? 'animate-spin' : ''}`} />
-                <span>{isSyncing ? '...' : 'Sincronizar'}</span>
+                <span>{isSyncing ? '...' : 'Actualizar'}</span>
               </button>
             )}
-            <a
-              href={APP_CONFIG.FIREBASE_CONSOLE_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex items-center gap-1.5 px-2.5 py-1.5 bg-amber-950/80 hover:bg-amber-900 text-amber-300 text-xs font-semibold rounded-lg border border-amber-800/80 transition-colors"
-              title="Abrir consola Firebase en tiempo real"
-            >
-              <Database className="w-3.5 h-3.5 text-amber-400" />
-              <span>Firebase</span>
-              <ExternalLink className="w-2.5 h-2.5 opacity-70" />
-            </a>
             <button
               onClick={handleExportCSV}
-              className="flex items-center gap-1.5 px-2 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold rounded-lg border border-slate-700 transition-colors cursor-pointer"
+              className="flex items-center gap-1.5 px-2.5 py-1.5 bg-emerald-950/80 hover:bg-emerald-900 text-emerald-300 text-xs font-semibold rounded-lg border border-emerald-800/80 transition-colors cursor-pointer"
               title="Descargar reporte en Excel / CSV"
             >
               <Download className="w-3.5 h-3.5 text-emerald-400" />
