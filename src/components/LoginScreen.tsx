@@ -3,7 +3,6 @@ import { User, StoreLocal } from '../types';
 import { normalizeLocalCode } from '../utils/storage';
 import {
   Wrench,
-  ShieldCheck,
   Store,
   PlusCircle,
   KeyRound,
@@ -40,29 +39,26 @@ interface LoginScreenProps {
 }
 
 export const LoginScreen: React.FC<LoginScreenProps> = ({
-  users,
-  activeLocal,
   appBrandName,
   onUpdateAppBrandName,
   onLoginWithCredentials,
-  onConnectLocalByCode,
   onCreateNewLocal,
 }) => {
-  // Primary Mode: 'login' ("Ya tengo una cuenta") or 'register' ("Registrar Nueva Tienda")
+  // Primary Mode: 'login' ("Tengo una cuenta") or 'register' ("Registrar Tienda")
   const [mode, setMode] = useState<'login' | 'register'>('login');
 
   // Editable Welcome Screen Brand Title
   const [isEditingBrand, setIsEditingBrand] = useState(false);
   const [brandInput, setBrandInput] = useState(appBrandName);
 
-  // Login Form ("Tengo una cuenta")
-  const [storeCode, setStoreCode] = useState(activeLocal.code || 'COMPUFAST');
+  // Login Form ("Tengo una cuenta") - 100% BLANK by default so no store or user data is exposed
+  const [storeCode, setStoreCode] = useState('');
   const [usernameInput, setUsernameInput] = useState('');
   const [pinInput, setPinInput] = useState('');
   const [loginLoading, setLoginLoading] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
 
-  // Register Form ("Registrar Nueva Tienda / Taller")
+  // Register Form ("Registrar Nueva Tienda / Taller") - 100% BLANK
   const [newLocalCode, setNewLocalCode] = useState('');
   const [newLocalName, setNewLocalName] = useState('');
   const [newAdminName, setNewAdminName] = useState('');
@@ -71,16 +67,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   const [registerError, setRegisterError] = useState<string | null>(null);
 
   useEffect(() => {
-    setStoreCode(activeLocal.code || 'COMPUFAST');
-  }, [activeLocal.code]);
-
-  useEffect(() => {
     setBrandInput(appBrandName);
   }, [appBrandName]);
-
-  const activeUsers = users.filter((u) => u.active !== false);
-  const isMatchingActiveLocal =
-    normalizeLocalCode(storeCode) === normalizeLocalCode(activeLocal.code);
 
   const handleSaveBrand = (e: React.FormEvent) => {
     e.preventDefault();
@@ -90,25 +78,18 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     triggerHaptic(30);
   };
 
-  const handleVerifyStoreCodeBlur = async () => {
-    const cleaned = normalizeLocalCode(storeCode);
-    if (cleaned && cleaned.length >= 2 && cleaned !== normalizeLocalCode(activeLocal.code)) {
-      await onConnectLocalByCode(cleaned);
-    }
-  };
-
   const handleDirectLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanedStore = normalizeLocalCode(storeCode);
     const cleanedUser = usernameInput.trim();
     const cleanedPin = pinInput.replace(/\D/g, '');
 
-    if (!cleanedStore || cleanedStore.length < 2) {
+    if (!storeCode.trim() || cleanedStore.length < 2) {
       setLoginError('Ingresa el Código de tu Tienda o Local');
       return;
     }
     if (!cleanedUser) {
-      setLoginError('Ingresa tu Nombre de Usuario o selecciona tu perfil');
+      setLoginError('Ingresa tu Usuario');
       return;
     }
     if (cleanedPin.length !== 4) {
@@ -140,7 +121,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     const cleanedAdmin = newAdminName.trim();
     const cleanedPin = newAdminPin.replace(/\D/g, '');
 
-    if (!cleanedCode || cleanedCode.length < 3) {
+    if (!newLocalCode.trim() || cleanedCode.length < 3) {
       setRegisterError('El Código de Tienda debe tener al menos 3 letras o números');
       return;
     }
@@ -197,7 +178,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               type="text"
               value={brandInput}
               onChange={(e) => setBrandInput(e.target.value)}
-              placeholder="Ej: TecniControl 360"
+              placeholder="Nombre del sistema"
               autoFocus
               className="bg-slate-900 text-white text-sm font-bold px-2.5 py-1 rounded-xl border border-sky-500 focus:outline-none text-center w-48"
             />
@@ -231,7 +212,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 setBrandInput(appBrandName || 'TecniControl 360');
                 setIsEditingBrand(true);
               }}
-              className="p-1 text-slate-400 hover:text-sky-400 rounded-lg transition-colors cursor-pointer"
+              className="p-1 text-slate-500 hover:text-sky-400 rounded-lg transition-colors cursor-pointer"
               title="Cambiar nombre de bienvenida"
             >
               <Edit2 className="w-3.5 h-3.5" />
@@ -243,7 +224,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           Gestión Multinegocio: PC · Laptops · Impresoras · Celulares · TV · Ventas
         </p>
 
-        {/* Top Switcher Tabs: "Ya tengo una cuenta" vs "Registrar Tienda" */}
+        {/* Top Switcher Tabs: "Tengo una cuenta" vs "Registrar Tienda" */}
         <div className="grid grid-cols-2 gap-1.5 p-1 mt-3 bg-slate-900 rounded-2xl border border-slate-800">
           <button
             type="button"
@@ -284,121 +265,72 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       {/* Main Content Card */}
       <div className="flex-1 flex flex-col justify-center my-auto py-2">
         {mode === 'login' ? (
-          /* VIEW 1: TENGO UNA CUENTA (Código de Tienda + Usuario + Clave) */
+          /* VIEW 1: TENGO UNA CUENTA (100% Blank & Private: Store Code + Username + PIN) */
           <div className="bg-slate-900/95 border border-slate-800 rounded-3xl p-4 shadow-2xl flex flex-col gap-3">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-2.5">
-              <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-xl bg-sky-950 border border-sky-700/60 flex items-center justify-center text-sky-400">
-                  <KeyRound className="w-4 h-4" />
-                </div>
-                <div>
-                  <h2 className="text-sm font-bold text-white">
-                    Iniciar Sesión en mi Tienda
-                  </h2>
-                  <p className="text-[10px] text-slate-400">
-                    Ingresa tu código de tienda, usuario y clave
-                  </p>
-                </div>
+            <div className="flex items-center gap-2 border-b border-slate-800 pb-2.5">
+              <div className="w-8 h-8 rounded-xl bg-sky-950 border border-sky-700/60 flex items-center justify-center text-sky-400">
+                <KeyRound className="w-4 h-4" />
               </div>
-              {isMatchingActiveLocal && activeLocal.name && (
-                <span className="text-[10px] font-bold text-amber-300 bg-amber-950/70 border border-amber-800/60 px-2 py-0.5 rounded-lg truncate max-w-[125px]">
-                  {activeLocal.name}
-                </span>
-              )}
+              <div>
+                <h2 className="text-sm font-bold text-white">
+                  Iniciar Sesión
+                </h2>
+                <p className="text-[10px] text-slate-400">
+                  Ingresa tu código de tienda, usuario y clave
+                </p>
+              </div>
             </div>
 
-            <form onSubmit={handleDirectLoginSubmit} className="flex flex-col gap-3">
-              {/* 1. Store Code */}
+            <form
+              onSubmit={handleDirectLoginSubmit}
+              autoComplete="off"
+              className="flex flex-col gap-3"
+            >
+              {/* 1. Store Code (Blank) */}
               <div>
-                <label className="text-[10px] font-bold text-amber-400 uppercase tracking-wider flex items-center justify-between mb-1">
-                  <span>1. Código de Tienda / Local</span>
-                  <span className="text-[10px] text-slate-400 font-normal">
-                    Ej: COMPUFAST
-                  </span>
+                <label className="text-[10px] font-bold text-amber-400 uppercase tracking-wider block mb-1">
+                  1. Código de Tienda / Local
                 </label>
                 <div className="relative flex items-center">
                   <Store className="w-4 h-4 text-amber-400 absolute left-3 pointer-events-none" />
                   <input
                     type="text"
                     required
+                    autoComplete="off"
                     value={storeCode}
                     onChange={(e) => {
                       setStoreCode(e.target.value.toUpperCase());
                       setLoginError(null);
                     }}
-                    onBlur={handleVerifyStoreCodeBlur}
-                    placeholder="Código de tu tienda (Ej: COMPUFAST)"
+                    placeholder="Escribe el código de tu tienda"
                     className="w-full bg-slate-950 text-amber-300 font-mono font-black uppercase text-xs pl-9 pr-3 py-2.5 rounded-xl border border-slate-800 focus:outline-none focus:border-sky-500"
                   />
                 </div>
               </div>
 
-              {/* 2. User / Technician Name + Quick Chips */}
+              {/* 2. User / Technician Name (Blank, no exposed user list) */}
               <div>
-                <label className="text-[10px] font-bold text-sky-400 uppercase tracking-wider flex items-center justify-between mb-1">
-                  <span>2. Usuario / Técnico o Admin</span>
-                  {isMatchingActiveLocal && activeUsers.length > 0 && (
-                    <span className="text-[10px] text-slate-400 font-normal">
-                      Toca tu nombre o escríbelo
-                    </span>
-                  )}
+                <label className="text-[10px] font-bold text-sky-400 uppercase tracking-wider block mb-1">
+                  2. Usuario
                 </label>
-
                 <div className="relative flex items-center">
                   <UserCheck className="w-4 h-4 text-sky-400 absolute left-3 pointer-events-none" />
                   <input
                     type="text"
                     required
+                    autoComplete="off"
                     value={usernameInput}
                     onChange={(e) => {
                       setUsernameInput(e.target.value);
                       setLoginError(null);
                     }}
-                    placeholder="Escribe tu usuario o nombre"
+                    placeholder="Escribe tu usuario"
                     className="w-full bg-slate-950 text-white font-semibold text-xs pl-9 pr-3 py-2.5 rounded-xl border border-slate-800 focus:outline-none focus:border-sky-500"
                   />
                 </div>
-
-                {/* Quick User Chips for the Active Store */}
-                {isMatchingActiveLocal && activeUsers.length > 0 && (
-                  <div className="flex items-center gap-1.5 flex-wrap mt-2">
-                    {activeUsers.map((u) => {
-                      const isSelected =
-                        usernameInput.trim().toLowerCase() === u.name.toLowerCase() ||
-                        usernameInput.trim().toLowerCase() === u.username.toLowerCase();
-                      return (
-                        <button
-                          key={u.id}
-                          type="button"
-                          onClick={() => {
-                            triggerHaptic(20);
-                            setUsernameInput(u.name);
-                            setLoginError(null);
-                          }}
-                          className={`px-2.5 py-1 rounded-xl text-[11px] font-bold flex items-center gap-1.5 border transition-all cursor-pointer ${
-                            isSelected
-                              ? 'bg-sky-600 text-white border-sky-400 shadow-sm'
-                              : 'bg-slate-950 text-slate-300 border-slate-800 hover:border-slate-700'
-                          }`}
-                        >
-                          <span
-                            className="w-2 h-2 rounded-full"
-                            style={{ backgroundColor: u.color || '#0284c7' }}
-                          />
-                          <span>{u.name}</span>
-                          {u.role === 'admin' ? (
-                            <ShieldCheck className="w-3 h-3 text-sky-300" />
-                          ) : (
-                            <Wrench className="w-2.5 h-2.5 text-emerald-400" />
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
               </div>
 
-              {/* 3. PIN Password */}
+              {/* 3. PIN Password (Blank) */}
               <div>
                 <label className="text-[10px] font-bold text-emerald-400 uppercase tracking-wider block mb-1">
                   3. Clave PIN (4 dígitos)
@@ -410,6 +342,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                     inputMode="numeric"
                     maxLength={4}
                     required
+                    autoComplete="new-password"
                     value={pinInput}
                     onChange={(e) => {
                       setPinInput(e.target.value.replace(/\D/g, '').slice(0, 4));
@@ -433,7 +366,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 className="w-full py-3 bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white font-black text-xs uppercase tracking-wide rounded-xl shadow-lg shadow-sky-950/60 flex items-center justify-center gap-2 transition-colors cursor-pointer mt-0.5"
               >
                 <LogIn className="w-4 h-4" />
-                <span>{loginLoading ? 'Verificando Cuenta...' : 'Ingresar a mi Tienda'}</span>
+                <span>{loginLoading ? 'Verificando...' : 'Ingresar'}</span>
               </button>
             </form>
 
@@ -449,7 +382,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 className="text-xs font-bold text-amber-400 hover:text-amber-300 inline-flex items-center gap-1.5 cursor-pointer py-1"
               >
                 <PlusCircle className="w-3.5 h-3.5" />
-                <span>¿Eres un nuevo taller o tienda? Regístrate aquí</span>
+                <span>¿Nuevo taller o tienda? Regístrate aquí</span>
               </button>
             </div>
           </div>
@@ -465,12 +398,16 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   Registrar Nueva Tienda / Taller
                 </h2>
                 <p className="text-[10px] text-slate-400">
-                  Crea un código único para manejar tus técnicos y clientes por separado
+                  Crea tu código privado, usuario administrador y clave
                 </p>
               </div>
             </div>
 
-            <form onSubmit={handleRegisterNewLocal} className="flex flex-col gap-2.5">
+            <form
+              onSubmit={handleRegisterNewLocal}
+              autoComplete="off"
+              className="flex flex-col gap-2.5"
+            >
               <div>
                 <label className="text-[10px] font-bold text-amber-400 uppercase block mb-1">
                   1. Crea tu Código de Tienda (Sin espacios)
@@ -478,13 +415,14 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 <input
                   type="text"
                   required
+                  autoComplete="off"
                   value={newLocalCode}
                   onChange={(e) =>
                     setNewLocalCode(
                       e.target.value.toUpperCase().replace(/[^A-Z0-9\-_]/g, '')
                     )
                   }
-                  placeholder="Ej: TECNICENTRO o TALLER-SUR"
+                  placeholder="Escribe un código único para tu tienda"
                   className="w-full bg-slate-950 text-amber-300 font-mono font-black uppercase text-xs px-3 py-2.5 rounded-xl border border-slate-800 focus:outline-none focus:border-amber-500"
                 />
               </div>
@@ -496,9 +434,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 <input
                   type="text"
                   required
+                  autoComplete="off"
                   value={newLocalName}
                   onChange={(e) => setNewLocalName(e.target.value)}
-                  placeholder="Ej: Multimarcas Express / Compufast"
+                  placeholder="Escribe el nombre de tu negocio"
                   className="w-full bg-slate-950 text-white text-xs px-3 py-2.5 rounded-xl border border-slate-800 focus:outline-none focus:border-sky-500 font-semibold"
                 />
               </div>
@@ -511,9 +450,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   <input
                     type="text"
                     required
+                    autoComplete="off"
                     value={newAdminName}
                     onChange={(e) => setNewAdminName(e.target.value)}
-                    placeholder="Ej: Julio"
+                    placeholder="Tu usuario"
                     className="w-full bg-slate-950 text-white text-xs px-3 py-2.5 rounded-xl border border-slate-800 focus:outline-none focus:border-sky-500 font-semibold"
                   />
                 </div>
@@ -522,15 +462,16 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                     4. Clave PIN (4 dígitos)
                   </label>
                   <input
-                    type="text"
+                    type="password"
                     inputMode="numeric"
                     maxLength={4}
                     required
+                    autoComplete="new-password"
                     value={newAdminPin}
                     onChange={(e) =>
                       setNewAdminPin(e.target.value.replace(/\D/g, '').slice(0, 4))
                     }
-                    placeholder="1234"
+                    placeholder="••••"
                     className="w-full bg-slate-950 text-amber-300 font-mono font-black tracking-widest text-xs px-3 py-2.5 rounded-xl border border-slate-800 focus:outline-none focus:border-sky-500"
                   />
                 </div>
@@ -573,7 +514,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       {/* Footer Info */}
       <div className="text-center pt-1 pb-1">
         <p className="text-[10px] text-slate-500">
-          Cada código de tienda mantiene sus técnicos, clientes y caja 100% privados.
+          Acceso privado · Ingresa tus credenciales para acceder a tu tienda.
         </p>
       </div>
     </div>

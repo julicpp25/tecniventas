@@ -1,4 +1,4 @@
-import { n as __commonJSMin } from "./index-Cs5ny9_c.js";
+import { n as __commonJSMin } from "./index-Db-Lxgnj.js";
 // node_modules/html2canvas/dist/html2canvas.js
 var require_html2canvas = /* @__PURE__ */ __commonJSMin(((exports, module, this$1) => {
 	var define;

@@ -805,10 +805,6 @@
     max-width: 85px;
   }
 
-  .max-w-\[125px\] {
-    max-width: 125px;
-  }
-
   .max-w-\[140px\] {
     max-width: 140px;
   }
@@ -1254,10 +1250,6 @@
     .border-rose-800\/80 {
       border-color: color-mix(in oklab, var(--color-rose-800) 80%, transparent);
     }
-  }
-
-  .border-sky-400 {
-    border-color: var(--color-sky-400);
   }
 
   .border-sky-500 {

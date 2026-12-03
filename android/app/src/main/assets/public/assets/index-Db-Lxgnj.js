@@ -67567,7 +67567,7 @@ function le() {
 	}, t.allowFsRead = void 0, t.loadImageFile = t.loadFile;
 }(E.API), function(e) {
 	function r() {
-		return (i.html2canvas ? Promise.resolve(i.html2canvas) : __vitePreload(() => import("./html2canvas-C-RKgkhx.js").then((m) => /* @__PURE__ */ __toESM(m.default)), [])).catch(function(t) {
+		return (i.html2canvas ? Promise.resolve(i.html2canvas) : __vitePreload(() => import("./html2canvas-BdZHgGLz.js").then((m) => /* @__PURE__ */ __toESM(m.default)), [])).catch(function(t) {
 			return Promise.reject(/* @__PURE__ */ new Error("Could not load html2canvas: " + t));
 		}).then(function(t) {
 			return t.default ? t.default : t;
@@ -68734,7 +68734,7 @@ function le() {
 		ignoreAnimation: !0,
 		ignoreDimensions: !0
 	}, d = this;
-	return (i.canvg ? Promise.resolve(i.canvg) : __vitePreload(() => import("./index.es-y4CA1MZS.js"), [])).catch(function(t) {
+	return (i.canvg ? Promise.resolve(i.canvg) : __vitePreload(() => import("./index.es-CVrn7Ioe.js"), [])).catch(function(t) {
 		return Promise.reject(/* @__PURE__ */ new Error("Could not load canvg: " + t));
 	}).then(function(t) {
 		return t.default ? t.default : t;
@@ -72979,11 +72979,11 @@ var ServiceOrderModal = ({ isOpen, onClose, currentUser, currency, storeName = "
 	});
 };
 // src/components/LoginScreen.tsx
-var LoginScreen = ({ users, activeLocal, appBrandName, onUpdateAppBrandName, onLoginWithCredentials, onConnectLocalByCode, onCreateNewLocal }) => {
+var LoginScreen = ({ appBrandName, onUpdateAppBrandName, onLoginWithCredentials, onCreateNewLocal }) => {
 	const [mode, setMode] = (0, import_react.useState)("login");
 	const [isEditingBrand, setIsEditingBrand] = (0, import_react.useState)(false);
 	const [brandInput, setBrandInput] = (0, import_react.useState)(appBrandName);
-	const [storeCode, setStoreCode] = (0, import_react.useState)(activeLocal.code || "COMPUFAST");
+	const [storeCode, setStoreCode] = (0, import_react.useState)("");
 	const [usernameInput, setUsernameInput] = (0, import_react.useState)("");
 	const [pinInput, setPinInput] = (0, import_react.useState)("");
 	const [loginLoading, setLoginLoading] = (0, import_react.useState)(false);
@@ -72995,34 +72995,25 @@ var LoginScreen = ({ users, activeLocal, appBrandName, onUpdateAppBrandName, onL
 	const [registerLoading, setRegisterLoading] = (0, import_react.useState)(false);
 	const [registerError, setRegisterError] = (0, import_react.useState)(null);
 	(0, import_react.useEffect)(() => {
-		setStoreCode(activeLocal.code || "COMPUFAST");
-	}, [activeLocal.code]);
-	(0, import_react.useEffect)(() => {
 		setBrandInput(appBrandName);
 	}, [appBrandName]);
-	const activeUsers = users.filter((u) => u.active !== false);
-	const isMatchingActiveLocal = normalizeLocalCode(storeCode) === normalizeLocalCode(activeLocal.code);
 	const handleSaveBrand = (e) => {
 		e.preventDefault();
 		onUpdateAppBrandName(brandInput.trim() || "TecniControl 360");
 		setIsEditingBrand(false);
 		triggerHaptic(30);
 	};
-	const handleVerifyStoreCodeBlur = async () => {
-		const cleaned = normalizeLocalCode(storeCode);
-		if (cleaned && cleaned.length >= 2 && cleaned !== normalizeLocalCode(activeLocal.code)) await onConnectLocalByCode(cleaned);
-	};
 	const handleDirectLoginSubmit = async (e) => {
 		e.preventDefault();
 		const cleanedStore = normalizeLocalCode(storeCode);
 		const cleanedUser = usernameInput.trim();
 		const cleanedPin = pinInput.replace(/\D/g, "");
-		if (!cleanedStore || cleanedStore.length < 2) {
+		if (!storeCode.trim() || cleanedStore.length < 2) {
 			setLoginError("Ingresa el Código de tu Tienda o Local");
 			return;
 		}
 		if (!cleanedUser) {
-			setLoginError("Ingresa tu Nombre de Usuario o selecciona tu perfil");
+			setLoginError("Ingresa tu Usuario");
 			return;
 		}
 		if (cleanedPin.length !== 4) {
@@ -73049,7 +73040,7 @@ var LoginScreen = ({ users, activeLocal, appBrandName, onUpdateAppBrandName, onL
 		const cleanedName = newLocalName.trim();
 		const cleanedAdmin = newAdminName.trim();
 		const cleanedPin = newAdminPin.replace(/\D/g, "");
-		if (!cleanedCode || cleanedCode.length < 3) {
+		if (!newLocalCode.trim() || cleanedCode.length < 3) {
 			setRegisterError("El Código de Tienda debe tener al menos 3 letras o números");
 			return;
 		}
@@ -73104,7 +73095,7 @@ var LoginScreen = ({ users, activeLocal, appBrandName, onUpdateAppBrandName, onL
 								type: "text",
 								value: brandInput,
 								onChange: (e) => setBrandInput(e.target.value),
-								placeholder: "Ej: TecniControl 360",
+								placeholder: "Nombre del sistema",
 								autoFocus: true,
 								className: "bg-slate-900 text-white text-sm font-bold px-2.5 py-1 rounded-xl border border-sky-500 focus:outline-none text-center w-48"
 							}),
@@ -73136,7 +73127,7 @@ var LoginScreen = ({ users, activeLocal, appBrandName, onUpdateAppBrandName, onL
 								setBrandInput(appBrandName || "TecniControl 360");
 								setIsEditingBrand(true);
 							},
-							className: "p-1 text-slate-400 hover:text-sky-400 rounded-lg transition-colors cursor-pointer",
+							className: "p-1 text-slate-500 hover:text-sky-400 rounded-lg transition-colors cursor-pointer",
 							title: "Cambiar nombre de bienvenida",
 							children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Pen, { className: "w-3.5 h-3.5" })
 						})]
@@ -73175,95 +73166,59 @@ var LoginScreen = ({ users, activeLocal, appBrandName, onUpdateAppBrandName, onL
 					className: "bg-slate-900/95 border border-slate-800 rounded-3xl p-4 shadow-2xl flex flex-col gap-3",
 					children: [
 						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: "flex items-center justify-between border-b border-slate-800 pb-2.5",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-								className: "flex items-center gap-2",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-									className: "w-8 h-8 rounded-xl bg-sky-950 border border-sky-700/60 flex items-center justify-center text-sky-400",
-									children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(KeyRound, { className: "w-4 h-4" })
-								}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", {
-									className: "text-sm font-bold text-white",
-									children: "Iniciar Sesión en mi Tienda"
-								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-									className: "text-[10px] text-slate-400",
-									children: "Ingresa tu código de tienda, usuario y clave"
-								})] })]
-							}), isMatchingActiveLocal && activeLocal.name && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-								className: "text-[10px] font-bold text-amber-300 bg-amber-950/70 border border-amber-800/60 px-2 py-0.5 rounded-lg truncate max-w-[125px]",
-								children: activeLocal.name
-							})]
+							className: "flex items-center gap-2 border-b border-slate-800 pb-2.5",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+								className: "w-8 h-8 rounded-xl bg-sky-950 border border-sky-700/60 flex items-center justify-center text-sky-400",
+								children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(KeyRound, { className: "w-4 h-4" })
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", {
+								className: "text-sm font-bold text-white",
+								children: "Iniciar Sesión"
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+								className: "text-[10px] text-slate-400",
+								children: "Ingresa tu código de tienda, usuario y clave"
+							})] })]
 						}),
 						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("form", {
 							onSubmit: handleDirectLoginSubmit,
+							autoComplete: "off",
 							className: "flex flex-col gap-3",
 							children: [
-								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
-									className: "text-[10px] font-bold text-amber-400 uppercase tracking-wider flex items-center justify-between mb-1",
-									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "1. Código de Tienda / Local" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-										className: "text-[10px] text-slate-400 font-normal",
-										children: "Ej: COMPUFAST"
-									})]
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
+									className: "text-[10px] font-bold text-amber-400 uppercase tracking-wider block mb-1",
+									children: "1. Código de Tienda / Local"
 								}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 									className: "relative flex items-center",
 									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Store, { className: "w-4 h-4 text-amber-400 absolute left-3 pointer-events-none" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
 										type: "text",
 										required: true,
+										autoComplete: "off",
 										value: storeCode,
 										onChange: (e) => {
 											setStoreCode(e.target.value.toUpperCase());
 											setLoginError(null);
 										},
-										onBlur: handleVerifyStoreCodeBlur,
-										placeholder: "Código de tu tienda (Ej: COMPUFAST)",
+										placeholder: "Escribe el código de tu tienda",
 										className: "w-full bg-slate-950 text-amber-300 font-mono font-black uppercase text-xs pl-9 pr-3 py-2.5 rounded-xl border border-slate-800 focus:outline-none focus:border-sky-500"
 									})]
 								})] }),
-								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [
-									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
-										className: "text-[10px] font-bold text-sky-400 uppercase tracking-wider flex items-center justify-between mb-1",
-										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "2. Usuario / Técnico o Admin" }), isMatchingActiveLocal && activeUsers.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-											className: "text-[10px] text-slate-400 font-normal",
-											children: "Toca tu nombre o escríbelo"
-										})]
-									}),
-									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-										className: "relative flex items-center",
-										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(UserCheck, { className: "w-4 h-4 text-sky-400 absolute left-3 pointer-events-none" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-											type: "text",
-											required: true,
-											value: usernameInput,
-											onChange: (e) => {
-												setUsernameInput(e.target.value);
-												setLoginError(null);
-											},
-											placeholder: "Escribe tu usuario o nombre",
-											className: "w-full bg-slate-950 text-white font-semibold text-xs pl-9 pr-3 py-2.5 rounded-xl border border-slate-800 focus:outline-none focus:border-sky-500"
-										})]
-									}),
-									isMatchingActiveLocal && activeUsers.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-										className: "flex items-center gap-1.5 flex-wrap mt-2",
-										children: activeUsers.map((u) => {
-											const isSelected = usernameInput.trim().toLowerCase() === u.name.toLowerCase() || usernameInput.trim().toLowerCase() === u.username.toLowerCase();
-											return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-												type: "button",
-												onClick: () => {
-													triggerHaptic(20);
-													setUsernameInput(u.name);
-													setLoginError(null);
-												},
-												className: `px-2.5 py-1 rounded-xl text-[11px] font-bold flex items-center gap-1.5 border transition-all cursor-pointer ${isSelected ? "bg-sky-600 text-white border-sky-400 shadow-sm" : "bg-slate-950 text-slate-300 border-slate-800 hover:border-slate-700"}`,
-												children: [
-													/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-														className: "w-2 h-2 rounded-full",
-														style: { backgroundColor: u.color || "#0284c7" }
-													}),
-													/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: u.name }),
-													u.role === "admin" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ShieldCheck, { className: "w-3 h-3 text-sky-300" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Wrench, { className: "w-2.5 h-2.5 text-emerald-400" })
-												]
-											}, u.id);
-										})
-									})
-								] }),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
+									className: "text-[10px] font-bold text-sky-400 uppercase tracking-wider block mb-1",
+									children: "2. Usuario"
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "relative flex items-center",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(UserCheck, { className: "w-4 h-4 text-sky-400 absolute left-3 pointer-events-none" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+										type: "text",
+										required: true,
+										autoComplete: "off",
+										value: usernameInput,
+										onChange: (e) => {
+											setUsernameInput(e.target.value);
+											setLoginError(null);
+										},
+										placeholder: "Escribe tu usuario",
+										className: "w-full bg-slate-950 text-white font-semibold text-xs pl-9 pr-3 py-2.5 rounded-xl border border-slate-800 focus:outline-none focus:border-sky-500"
+									})]
+								})] }),
 								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
 									className: "text-[10px] font-bold text-emerald-400 uppercase tracking-wider block mb-1",
 									children: "3. Clave PIN (4 dígitos)"
@@ -73274,6 +73229,7 @@ var LoginScreen = ({ users, activeLocal, appBrandName, onUpdateAppBrandName, onL
 										inputMode: "numeric",
 										maxLength: 4,
 										required: true,
+										autoComplete: "new-password",
 										value: pinInput,
 										onChange: (e) => {
 											setPinInput(e.target.value.replace(/\D/g, "").slice(0, 4));
@@ -73291,7 +73247,7 @@ var LoginScreen = ({ users, activeLocal, appBrandName, onUpdateAppBrandName, onL
 									type: "submit",
 									disabled: loginLoading,
 									className: "w-full py-3 bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white font-black text-xs uppercase tracking-wide rounded-xl shadow-lg shadow-sky-950/60 flex items-center justify-center gap-2 transition-colors cursor-pointer mt-0.5",
-									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(LogIn, { className: "w-4 h-4" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: loginLoading ? "Verificando Cuenta..." : "Ingresar a mi Tienda" })]
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(LogIn, { className: "w-4 h-4" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: loginLoading ? "Verificando..." : "Ingresar" })]
 								})
 							]
 						}),
@@ -73305,7 +73261,7 @@ var LoginScreen = ({ users, activeLocal, appBrandName, onUpdateAppBrandName, onL
 									setRegisterError(null);
 								},
 								className: "text-xs font-bold text-amber-400 hover:text-amber-300 inline-flex items-center gap-1.5 cursor-pointer py-1",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(CirclePlus, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "¿Eres un nuevo taller o tienda? Regístrate aquí" })]
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(CirclePlus, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "¿Nuevo taller o tienda? Regístrate aquí" })]
 							})
 						})
 					]
@@ -73322,11 +73278,12 @@ var LoginScreen = ({ users, activeLocal, appBrandName, onUpdateAppBrandName, onL
 								children: "Registrar Nueva Tienda / Taller"
 							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
 								className: "text-[10px] text-slate-400",
-								children: "Crea un código único para manejar tus técnicos y clientes por separado"
+								children: "Crea tu código privado, usuario administrador y clave"
 							})] })]
 						}),
 						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("form", {
 							onSubmit: handleRegisterNewLocal,
+							autoComplete: "off",
 							className: "flex flex-col gap-2.5",
 							children: [
 								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
@@ -73335,9 +73292,10 @@ var LoginScreen = ({ users, activeLocal, appBrandName, onUpdateAppBrandName, onL
 								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
 									type: "text",
 									required: true,
+									autoComplete: "off",
 									value: newLocalCode,
 									onChange: (e) => setNewLocalCode(e.target.value.toUpperCase().replace(/[^A-Z0-9\-_]/g, "")),
-									placeholder: "Ej: TECNICENTRO o TALLER-SUR",
+									placeholder: "Escribe un código único para tu tienda",
 									className: "w-full bg-slate-950 text-amber-300 font-mono font-black uppercase text-xs px-3 py-2.5 rounded-xl border border-slate-800 focus:outline-none focus:border-amber-500"
 								})] }),
 								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
@@ -73346,9 +73304,10 @@ var LoginScreen = ({ users, activeLocal, appBrandName, onUpdateAppBrandName, onL
 								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
 									type: "text",
 									required: true,
+									autoComplete: "off",
 									value: newLocalName,
 									onChange: (e) => setNewLocalName(e.target.value),
-									placeholder: "Ej: Multimarcas Express / Compufast",
+									placeholder: "Escribe el nombre de tu negocio",
 									className: "w-full bg-slate-950 text-white text-xs px-3 py-2.5 rounded-xl border border-slate-800 focus:outline-none focus:border-sky-500 font-semibold"
 								})] }),
 								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
@@ -73359,21 +73318,23 @@ var LoginScreen = ({ users, activeLocal, appBrandName, onUpdateAppBrandName, onL
 									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
 										type: "text",
 										required: true,
+										autoComplete: "off",
 										value: newAdminName,
 										onChange: (e) => setNewAdminName(e.target.value),
-										placeholder: "Ej: Julio",
+										placeholder: "Tu usuario",
 										className: "w-full bg-slate-950 text-white text-xs px-3 py-2.5 rounded-xl border border-slate-800 focus:outline-none focus:border-sky-500 font-semibold"
 									})] }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
 										className: "text-[10px] font-bold text-emerald-400 uppercase block mb-1",
 										children: "4. Clave PIN (4 dígitos)"
 									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-										type: "text",
+										type: "password",
 										inputMode: "numeric",
 										maxLength: 4,
 										required: true,
+										autoComplete: "new-password",
 										value: newAdminPin,
 										onChange: (e) => setNewAdminPin(e.target.value.replace(/\D/g, "").slice(0, 4)),
-										placeholder: "1234",
+										placeholder: "••••",
 										className: "w-full bg-slate-950 text-amber-300 font-mono font-black tracking-widest text-xs px-3 py-2.5 rounded-xl border border-slate-800 focus:outline-none focus:border-sky-500"
 									})] })]
 								}),
@@ -73409,7 +73370,7 @@ var LoginScreen = ({ users, activeLocal, appBrandName, onUpdateAppBrandName, onL
 				className: "text-center pt-1 pb-1",
 				children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
 					className: "text-[10px] text-slate-500",
-					children: "Cada código de tienda mantiene sus técnicos, clientes y caja 100% privados."
+					children: "Acceso privado · Ingresa tus credenciales para acceder a tu tienda."
 				})
 			})
 		]
