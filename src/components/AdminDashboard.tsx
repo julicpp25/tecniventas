@@ -1,8 +1,8 @@
 import React, { useState, useMemo } from 'react';
 import { Transaction, User } from '../types';
+import { APP_CONFIG } from '../config';
+import { exportTransactionsToCSV } from '../utils/firestoreService';
 import {
-  TrendingUp,
-  TrendingDown,
   Wallet,
   Calendar,
   Users,
@@ -10,8 +10,9 @@ import {
   ArrowDownRight,
   ArrowUpRight,
   ChevronRight,
-  FileSpreadsheet,
+  Database,
   ExternalLink,
+  Download,
 } from 'lucide-react';
 
 interface AdminDashboardProps {
@@ -19,7 +20,6 @@ interface AdminDashboardProps {
   users: User[];
   currency: string;
   onNavigateToHistory: () => void;
-  spreadsheetUrl?: string;
 }
 
 type PeriodFilter = 'semana' | 'mes' | 'hoy' | 'todos';
@@ -29,7 +29,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   users,
   currency,
   onNavigateToHistory,
-  spreadsheetUrl,
 }) => {
   const [period, setPeriod] = useState<PeriodFilter>('semana');
 
@@ -45,8 +44,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       const txDate = new Date(tx.fecha + 'T12:00:00');
 
       if (period === 'semana') {
-        // Last 7 days or current week (Monday to Sunday)
-        const dayOfWeek = now.getDay() || 7; // Monday is 1, Sunday is 7
+        const dayOfWeek = now.getDay() || 7;
         const startOfWeek = new Date(now);
         startOfWeek.setDate(now.getDate() - dayOfWeek + 1);
         startOfWeek.setHours(0, 0, 0, 0);
@@ -55,7 +53,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       }
 
       if (period === 'mes') {
-        // Current month
         return (
           txDate.getFullYear() === now.getFullYear() &&
           txDate.getMonth() === now.getMonth()
@@ -156,7 +153,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
     filteredTransactions.forEach((tx) => {
       const d = new Date(tx.fecha + 'T12:00:00');
-      const dayIndex = (d.getDay() + 6) % 7; // Monday = 0, Sunday = 6
+      const dayIndex = (d.getDay() + 6) % 7;
       if (tx.tipo === 'ingreso') {
         map[dayIndex].ingresos += tx.monto;
       } else {
@@ -176,9 +173,24 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     <div className="flex flex-col h-full bg-slate-950 text-slate-100 overflow-y-auto pb-6">
       {/* Top Bar: Title & Period Switcher */}
       <div className="p-4 border-b border-slate-900 bg-slate-900/40">
-        <div className="mb-3">
-          <h2 className="text-base font-bold text-white tracking-tight">Cuentas y Balance</h2>
-          <p className="text-[11px] text-slate-400">Resumen financiero de la tienda de cómputo</p>
+        <div className="flex items-center justify-between mb-3">
+          <div>
+            <h2 className="text-base font-bold text-white tracking-tight">Cuentas y Balance</h2>
+            <p className="text-[11px] text-slate-400">Resumen financiero en tiempo real (Firebase)</p>
+          </div>
+          <button
+            onClick={() =>
+              exportTransactionsToCSV(
+                filteredTransactions,
+                `cuentas_compufast_${period}_${new Date().toISOString().split('T')[0]}.csv`
+              )
+            }
+            className="flex items-center gap-1.5 px-2.5 py-1.5 bg-emerald-950/80 hover:bg-emerald-900 text-emerald-300 text-xs font-bold rounded-xl border border-emerald-800/80 transition-colors cursor-pointer"
+            title="Descargar reporte en Excel / CSV"
+          >
+            <Download className="w-3.5 h-3.5 text-emerald-400" />
+            <span>Descargar Excel</span>
+          </button>
         </div>
 
         {/* Period Selector Tabs */}
@@ -207,31 +219,29 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       </div>
 
       <div className="p-4 flex flex-col gap-4 max-w-md mx-auto w-full">
-        {/* Google Sheets Real-Time Live Access Card */}
-        {spreadsheetUrl && (
-          <a
-            href={spreadsheetUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="flex items-center justify-between p-3.5 bg-gradient-to-r from-emerald-950/80 via-slate-900 to-slate-900 border border-emerald-700/60 hover:border-emerald-500 rounded-2xl shadow-lg transition-all group cursor-pointer"
-          >
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center shadow-md shadow-emerald-950/60 group-hover:scale-105 transition-transform">
-                <FileSpreadsheet className="w-5 h-5" />
-              </div>
-              <div>
-                <div className="flex items-center gap-1.5">
-                  <h3 className="text-xs font-bold text-white group-hover:text-emerald-300 transition-colors">
-                    Abrir Google Sheet en Tiempo Real
-                  </h3>
-                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                </div>
-                <p className="text-[11px] text-slate-400">Ver todas las filas registradas y cuentas en vivo</p>
-              </div>
+        {/* Firebase Real-Time Cloud Access Card */}
+        <a
+          href={APP_CONFIG.FIREBASE_CONSOLE_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="flex items-center justify-between p-3.5 bg-gradient-to-r from-amber-950/70 via-slate-900 to-slate-900 border border-amber-700/60 hover:border-amber-500 rounded-2xl shadow-lg transition-all group cursor-pointer"
+        >
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-amber-600 text-white flex items-center justify-center shadow-md shadow-amber-950/60 group-hover:scale-105 transition-transform">
+              <Database className="w-5 h-5" />
             </div>
-            <ExternalLink className="w-4 h-4 text-emerald-400 group-hover:translate-x-0.5 transition-transform shrink-0" />
-          </a>
-        )}
+            <div>
+              <div className="flex items-center gap-1.5">
+                <h3 className="text-xs font-bold text-white group-hover:text-amber-300 transition-colors">
+                  Base de Datos Firebase Cloud
+                </h3>
+                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+              </div>
+              <p className="text-[11px] text-slate-400">Ver registros almacenados en la nube de Google</p>
+            </div>
+          </div>
+          <ExternalLink className="w-4 h-4 text-amber-400 group-hover:translate-x-0.5 transition-transform shrink-0" />
+        </a>
 
         {/* Main KPI Cards Grid */}
         <div className="grid grid-cols-2 gap-3">

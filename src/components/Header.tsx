@@ -1,6 +1,7 @@
 import React from 'react';
 import { User } from '../types';
-import { LogOut, Laptop, Smartphone, Monitor, Wifi, WifiOff, FileSpreadsheet, ExternalLink } from 'lucide-react';
+import { APP_CONFIG } from '../config';
+import { LogOut, Laptop, Smartphone, Monitor, Wifi, WifiOff, Database, ExternalLink } from 'lucide-react';
 
 interface HeaderProps {
   currentUser: User;
@@ -10,7 +11,6 @@ interface HeaderProps {
   isOnline: boolean;
   currency: string;
   onOpenApkModal: () => void;
-  spreadsheetUrl?: string;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -21,7 +21,6 @@ export const Header: React.FC<HeaderProps> = ({
   isOnline,
   currency,
   onOpenApkModal,
-  spreadsheetUrl,
 }) => {
   return (
     <header className="bg-slate-900 text-white px-4 py-3 border-b border-slate-800 shrink-0">
@@ -42,7 +41,7 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
         </div>
 
-        {/* Right controls: Online status, Device frame toggle, User badge & Logout */}
+        {/* Right controls: Online status, Firebase Console button, APK, User badge & Logout */}
         <div className="flex items-center gap-2">
           {/* Connection status indicator */}
           <div
@@ -56,17 +55,17 @@ export const Header: React.FC<HeaderProps> = ({
             )}
           </div>
 
-          {/* Google Sheet Live View button (Admin only) */}
-          {currentUser.role === 'admin' && spreadsheetUrl && (
+          {/* Firebase Live Database button (Admin only) */}
+          {currentUser.role === 'admin' && (
             <a
-              href={spreadsheetUrl}
+              href={APP_CONFIG.FIREBASE_CONSOLE_URL}
               target="_blank"
               rel="noopener noreferrer"
-              className="flex items-center gap-1 text-[11px] font-bold text-emerald-300 bg-emerald-950/80 hover:bg-emerald-900 border border-emerald-800/80 px-2 py-1 rounded-lg transition-colors"
-              title="Abrir Google Sheet en tiempo real"
+              className="flex items-center gap-1 text-[11px] font-bold text-amber-300 bg-amber-950/80 hover:bg-amber-900 border border-amber-800/80 px-2 py-1 rounded-lg transition-colors"
+              title="Abrir Base de Datos Firebase en tiempo real"
             >
-              <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-400" />
-              <span className="hidden xs:inline">Sheet</span>
+              <Database className="w-3.5 h-3.5 text-amber-400" />
+              <span className="hidden xs:inline">Firebase</span>
               <ExternalLink className="w-2.5 h-2.5 opacity-70" />
             </a>
           )}

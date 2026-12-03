@@ -2,36 +2,22 @@ import React, { useState, useEffect } from 'react';
 import {
   User,
   Transaction,
-  SheetConfig,
   AdminViewTab,
 } from './types';
-import { APP_CONFIG } from './config';
 import {
   getStoredUsers,
   getStoredTransactions,
   addTransaction,
   updateTransaction,
   deleteTransaction,
-  getSheetConfig,
-  saveSheetConfig,
   getCurrentUser,
   setCurrentUser,
   saveStoredTransactions,
   getCurrency,
-  clearAllTransactions,
-  addDeletedCode,
 } from './utils/storage';
 import {
-  syncTransactionsToSheet,
-  testSheetWebhook,
-  deleteTransactionFromSheet,
-  updateTransactionInSheet,
-  fetchTransactionsFromSheet,
-  clearAllSheetRows,
-  mirrorTransactionsToSheet,
-} from './utils/sheetSync';
-import {
   fetchTransactionsFromFirestore,
+  subscribeToTransactionsFirestore,
   saveTransactionToFirestore,
   deleteTransactionFromFirestore,
 } from './utils/firestoreService';
@@ -41,26 +27,25 @@ import { QuickManualModal } from './components/QuickManualModal';
 import { LoginScreen } from './components/LoginScreen';
 import { AdminDashboard } from './components/AdminDashboard';
 import { AdminHistory } from './components/AdminHistory';
+import { CustomerHistory } from './components/CustomerHistory';
 import { SuccessReceiptModal } from './components/SuccessReceiptModal';
 import { ApkExportModal } from './components/ApkExportModal';
 import {
   Mic,
   BarChart3,
   ListFilter,
+  Users,
 } from 'lucide-react';
 
 export default function App() {
   const [currentUser, setCurrentUserLocal] = useState<User | null>(null);
   const [users, setUsers] = useState<User[]>([]);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
-  const [sheetConfig, setSheetConfig] = useState<SheetConfig>(getSheetConfig());
   const [currency, setCurrencyState] = useState<string>('S/');
-  const [spreadsheetUrl, setSpreadsheetUrl] = useState<string>(
-    sheetConfig.spreadsheetUrl || APP_CONFIG.DEFAULT_SPREADSHEET_URL
-  );
 
   // View state
   const [adminTab, setAdminTab] = useState<AdminViewTab>('registro');
+  const [selectedCustomerForHistory, setSelectedCustomerForHistory] = useState<string | null>(null);
   const [isManualModalOpen, setIsManualModalOpen] = useState(false);
   const [isApkModalOpen, setIsApkModalOpen] = useState(false);
   const [lastSavedTx, setLastSavedTx] = useState<Transaction | null>(null);
@@ -69,24 +54,13 @@ export default function App() {
   const [isPhoneFrame, setIsPhoneFrame] = useState(true);
   const [isOnline, setIsOnline] = useState(true);
 
-  // Load initial data & fetch from Firestore
+  // Load initial data & subscribe to real-time Firebase Firestore updates
   useEffect(() => {
     const loadedUsers = getStoredUsers();
     setUsers(loadedUsers);
 
     const loadedTx = getStoredTransactions();
     setTransactions(loadedTx);
-
-    // Fetch from Firestore immediately for robust cloud sync
-    fetchTransactionsFromFirestore().then((firestoreTxs) => {
-      if (firestoreTxs.length > 0) {
-        setTransactions(firestoreTxs);
-        saveStoredTransactions(firestoreTxs);
-      }
-    });
-
-    const loadedConfig = getSheetConfig();
-    setSheetConfig(loadedConfig);
 
     const activeUser = getCurrentUser();
     if (activeUser) {
@@ -95,67 +69,40 @@ export default function App() {
 
     setCurrencyState(getCurrency());
 
-    // Auto-sync unsynced records on mount
-    const targetUrl = loadedConfig.webhookUrl || APP_CONFIG.GOOGLE_SHEETS_WEBHOOK_URL;
-    const unsynced = loadedTx.filter((t) => !t.sincronizadoSheet);
-    if (unsynced.length > 0 && targetUrl) {
-      syncTransactionsToSheet(targetUrl, unsynced).then((res) => {
-        if (res.success) {
-          setTransactions(getStoredTransactions());
-        }
-      });
-    }
+    // Subscribe to real-time Firestore collection so creations, edits, and deletions reflect immediately across all devices
+    const unsubscribe = subscribeToTransactionsFirestore((firestoreTxs) => {
+      setTransactions(firestoreTxs);
+      saveStoredTransactions(firestoreTxs);
+    });
 
     // Online / Offline listener
     if (typeof window !== 'undefined') {
       setIsOnline(navigator.onLine);
-      const handleOnline = () => {
-        setIsOnline(true);
-        const currentTx = getStoredTransactions();
-        const pending = currentTx.filter((t) => !t.sincronizadoSheet);
-        const url = getSheetConfig().webhookUrl || APP_CONFIG.GOOGLE_SHEETS_WEBHOOK_URL;
-        if (pending.length > 0 && url) {
-          syncTransactionsToSheet(url, pending).then((res) => {
-            if (res.success) {
-              setTransactions(getStoredTransactions());
-            }
-          });
-        }
-      };
+      const handleOnline = () => setIsOnline(true);
       const handleOffline = () => setIsOnline(false);
       window.addEventListener('online', handleOnline);
       window.addEventListener('offline', handleOffline);
 
       return () => {
+        unsubscribe();
         window.removeEventListener('online', handleOnline);
         window.removeEventListener('offline', handleOffline);
       };
     }
-  }, []);
 
-  // Fetch from Firestore automatically when Admin is active
-  useEffect(() => {
-    if (currentUser?.role === 'admin') {
-      fetchTransactionsFromFirestore().then((firestoreTxs) => {
-        if (firestoreTxs.length > 0) {
-          setTransactions(firestoreTxs);
-          saveStoredTransactions(firestoreTxs);
-        }
-      });
-    }
-  }, [currentUser]);
+    return () => {
+      unsubscribe();
+    };
+  }, []);
 
   const handleLogin = (user: User) => {
     setCurrentUser(user);
     setCurrentUserLocal(user);
     setAdminTab('registro');
 
-    // Pull from Firestore on login
     fetchTransactionsFromFirestore().then((firestoreTxs) => {
-      if (firestoreTxs.length > 0) {
-        setTransactions(firestoreTxs);
-        saveStoredTransactions(firestoreTxs);
-      }
+      setTransactions(firestoreTxs);
+      saveStoredTransactions(firestoreTxs);
     });
   };
 
@@ -172,104 +119,36 @@ export default function App() {
     setTransactions(updated);
     setLastSavedTx(newTx);
 
-    // Save to Firestore immediately (reliable cloud persistence)
     await saveTransactionToFirestore(newTx);
-
-    // Sync to Google Sheets in background
-    const targetUrl = sheetConfig.webhookUrl || APP_CONFIG.GOOGLE_SHEETS_WEBHOOK_URL;
-    if (targetUrl) {
-      syncTransactionsToSheet(targetUrl, [newTx]).catch(() => {});
-    }
   };
 
   const handleUpdateTransaction = async (tx: Transaction) => {
     updateTransaction(tx);
-    const updated = getStoredTransactions();
-    setTransactions(updated);
+    setTransactions(getStoredTransactions());
 
-    // Update in Firestore
     await saveTransactionToFirestore(tx);
-
-    const targetUrl = sheetConfig.webhookUrl || APP_CONFIG.GOOGLE_SHEETS_WEBHOOK_URL;
-    if (targetUrl) {
-      updateTransactionInSheet(targetUrl, tx).catch(() => {});
-    }
   };
 
   const handleDeleteTransaction = async (id: string) => {
-    const tx = transactions.find((t) => t.id === id);
+    const tx = transactions.find((t) => t.id === id || t.code === id);
     deleteTransaction(id);
-    if (tx) {
-      addDeletedCode(tx.code);
-    }
-    const updated = getStoredTransactions();
-    setTransactions(updated);
+    setTransactions(getStoredTransactions());
 
     if (tx) {
-      // Delete from Firestore
-      await deleteTransactionFromFirestore(tx.code);
-
-      const targetUrl = sheetConfig.webhookUrl || APP_CONFIG.GOOGLE_SHEETS_WEBHOOK_URL;
-      if (targetUrl) {
-        deleteTransactionFromSheet(targetUrl, tx.code).catch(() => {});
-      }
+      await deleteTransactionFromFirestore(tx);
     }
-  };
-
-  const handleClearSheet = async (): Promise<boolean> => {
-    const targetUrl = sheetConfig.webhookUrl || APP_CONFIG.GOOGLE_SHEETS_WEBHOOK_URL;
-    if (!targetUrl) return false;
-    const ok = await clearAllSheetRows(targetUrl);
-    clearAllTransactions();
-    setTransactions([]);
-    return ok;
-  };
-
-  const handleSaveWebhookUrl = async (url: string): Promise<boolean> => {
-    const res = await testSheetWebhook(url);
-    if (res.ok) {
-      const updatedConfig: SheetConfig = {
-        ...sheetConfig,
-        webhookUrl: url,
-        connected: true,
-        lastSyncTime: new Date().toLocaleTimeString('es-PE'),
-        spreadsheetUrl: res.spreadsheetUrl || spreadsheetUrl,
-      };
-      if (res.spreadsheetUrl) {
-        setSpreadsheetUrl(res.spreadsheetUrl);
-      }
-      saveSheetConfig(updatedConfig);
-      setSheetConfig(updatedConfig);
-
-      // Immediately pull central records
-      const fetchResult = await fetchTransactionsFromSheet(url);
-      if (fetchResult.success && fetchResult.transactions.length > 0) {
-        setTransactions(fetchResult.transactions);
-        saveStoredTransactions(fetchResult.transactions);
-      }
-      return true;
-    }
-    return false;
   };
 
   const handleSyncAll = async (): Promise<string> => {
-    const url = sheetConfig.webhookUrl || APP_CONFIG.GOOGLE_SHEETS_WEBHOOK_URL;
-    const localTxs = getStoredTransactions();
+    const firestoreTxs = await fetchTransactionsFromFirestore();
+    setTransactions(firestoreTxs);
+    saveStoredTransactions(firestoreTxs);
+    return `¡Sincronizado! ${firestoreTxs.length} registro(s) en Firebase Cloud.`;
+  };
 
-    // 1. Save all current app records to Firebase Firestore
-    for (const tx of localTxs) {
-      await saveTransactionToFirestore(tx);
-    }
-
-    // 2. Mirror exact current records to Google Sheets (clears old/duplicate rows and writes clean state)
-    if (url) {
-      await mirrorTransactionsToSheet(url, localTxs);
-    }
-
-    const updated = getStoredTransactions().map((t) => ({ ...t, sincronizadoSheet: true }));
-    saveStoredTransactions(updated);
-    setTransactions(updated);
-    return `¡Sincronizado! ${updated.length} registro(s) exactos en tu Google Sheet y Firebase.`;
+  const handleOpenCustomerProfile = (customerName: string) => {
+    setSelectedCustomerForHistory(customerName);
+    setAdminTab('clientes');
   };
 
   return (
@@ -302,7 +181,6 @@ export default function App() {
               isOnline={isOnline}
               currency={currency}
               onOpenApkModal={() => setIsApkModalOpen(true)}
-              spreadsheetUrl={spreadsheetUrl}
             />
 
             {/* Active View Container */}
@@ -316,7 +194,7 @@ export default function App() {
                   onOpenManualModal={() => setIsManualModalOpen(true)}
                 />
               ) : (
-                /* Admin View: Can switch between Registro, Cuentas, Historial, Sheets */
+                /* Admin View: Can switch between Registro, Cuentas, Historial, Clientes */
                 <>
                   {adminTab === 'registro' && (
                     <VoiceRecorder
@@ -333,7 +211,6 @@ export default function App() {
                       users={users}
                       currency={currency}
                       onNavigateToHistory={() => setAdminTab('historial')}
-                      spreadsheetUrl={spreadsheetUrl}
                     />
                   )}
 
@@ -345,7 +222,16 @@ export default function App() {
                       onUpdateTransaction={handleUpdateTransaction}
                       onDeleteTransaction={handleDeleteTransaction}
                       onSyncAll={handleSyncAll}
-                      spreadsheetUrl={spreadsheetUrl}
+                      onSelectCustomer={handleOpenCustomerProfile}
+                    />
+                  )}
+
+                  {adminTab === 'clientes' && (
+                    <CustomerHistory
+                      transactions={transactions}
+                      currency={currency}
+                      initialCustomer={selectedCustomerForHistory}
+                      onClearInitialCustomer={() => setSelectedCustomerForHistory(null)}
                     />
                   )}
                 </>
@@ -354,8 +240,8 @@ export default function App() {
 
             {/* Admin Bottom Navigation Bar (ONLY shown for Admin) */}
             {currentUser.role === 'admin' && (
-              <nav className="bg-slate-900 border-t border-slate-800 px-3 py-1.5 shrink-0">
-                <div className="grid grid-cols-3 gap-2">
+              <nav className="bg-slate-900 border-t border-slate-800 px-2 py-1.5 shrink-0">
+                <div className="grid grid-cols-4 gap-1.5">
                   <button
                     onClick={() => setAdminTab('registro')}
                     className={`flex flex-col items-center justify-center py-1.5 rounded-xl transition-all cursor-pointer ${
@@ -391,6 +277,21 @@ export default function App() {
                     <ListFilter className="w-5 h-5 mb-0.5" />
                     <span className="text-[10px] leading-tight">Historial</span>
                   </button>
+
+                  <button
+                    onClick={() => {
+                      setSelectedCustomerForHistory(null);
+                      setAdminTab('clientes');
+                    }}
+                    className={`flex flex-col items-center justify-center py-1.5 rounded-xl transition-all cursor-pointer ${
+                      adminTab === 'clientes'
+                        ? 'text-sky-400 bg-sky-950/60 font-bold'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <Users className="w-5 h-5 mb-0.5" />
+                    <span className="text-[10px] leading-tight">Clientes</span>
+                  </button>
                 </div>
               </nav>
             )}
@@ -408,11 +309,13 @@ export default function App() {
           />
         )}
 
-        {/* Success Receipt Toast */}
+        {/* Success Receipt & Optional Customer Capture Modal */}
         <SuccessReceiptModal
           transaction={lastSavedTx}
+          allTransactions={transactions}
           currency={currency}
           onClose={() => setLastSavedTx(null)}
+          onUpdateCustomer={handleUpdateTransaction}
           isTechnician={currentUser?.role === 'tecnico'}
         />
 

@@ -31,22 +31,15 @@ export interface Transaction {
   categoria: TransactionCategory | string;
   metodoPago: PaymentMethod;
   cliente?: string;
+  clienteTelefono?: string;
+  equipoDetalle?: string;
   tecnicoId: string;
   tecnicoNombre: string;
   fecha: string; // YYYY-MM-DD
   hora: string; // HH:mm:ss
   createdAt: string; // ISO string
-  sincronizadoSheet: boolean;
+  sincronizadoSheet?: boolean;
   notas?: string;
-}
-
-export interface SheetConfig {
-  webhookUrl: string;
-  autoSync: boolean;
-  lastSyncTime: string | null;
-  sheetName: string;
-  connected: boolean;
-  spreadsheetUrl?: string;
 }
 
 export interface ParsedVoiceResult {
@@ -59,4 +52,4 @@ export interface ParsedVoiceResult {
   rawTranscript: string;
 }
 
-export type AdminViewTab = 'registro' | 'cuentas' | 'historial';
+export type AdminViewTab = 'registro' | 'cuentas' | 'historial' | 'clientes';

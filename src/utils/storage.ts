@@ -1,9 +1,7 @@
-import { User, Transaction, SheetConfig } from '../types';
-import { APP_CONFIG } from '../config';
+import { User, Transaction } from '../types';
 
 const USERS_KEY = 'compufast_users_v1';
 const TRANSACTIONS_KEY = 'compufast_transactions_v1';
-const SHEET_CONFIG_KEY = 'compufast_sheet_config_v1';
 const CURRENT_USER_KEY = 'compufast_active_user_v1';
 const CURRENCY_KEY = 'compufast_currency_v1';
 
@@ -90,7 +88,6 @@ export function getStoredTransactions(): Transaction[] {
       return [];
     }
     const parsed: Transaction[] = JSON.parse(saved);
-    // Purge any fake seed transactions if they existed from prior versions
     const realTransactions = parsed.filter((t) => !t.id.startsWith('tx_seed_'));
     if (realTransactions.length !== parsed.length) {
       localStorage.setItem(TRANSACTIONS_KEY, JSON.stringify(realTransactions));
@@ -103,7 +100,6 @@ export function getStoredTransactions(): Transaction[] {
 
 export function saveStoredTransactions(txs: Transaction[]): void {
   if (typeof window === 'undefined') return;
-  // Ensure no fake seed data is saved
   const clean = txs.filter((t) => !t.id.startsWith('tx_seed_'));
   localStorage.setItem(TRANSACTIONS_KEY, JSON.stringify(clean));
 }
@@ -121,7 +117,6 @@ export function addTransaction(
   const dateStr = formatDate(now);
   const timeStr = now.toTimeString().split(' ')[0]; // HH:mm:ss
 
-  // Persistent sequential counter + max code check to ensure 100% unique codes
   const seqKey = 'compufast_seq_v1';
   let maxExisting = 100;
   for (const t of current) {
@@ -141,14 +136,16 @@ export function addTransaction(
     localStorage.setItem(seqKey, String(seq));
   }
 
+  const code = `REG-${seq}`;
+
   const newTx: Transaction = {
     ...data,
-    id: `tx_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
-    code: `REG-${seq}`,
+    id: code,
+    code,
     fecha: dateStr,
     hora: timeStr,
     createdAt: now.toISOString(),
-    sincronizadoSheet: false,
+    sincronizadoSheet: true,
   };
 
   const updated = [newTx, ...current];
@@ -158,55 +155,18 @@ export function addTransaction(
 
 export function updateTransaction(tx: Transaction): void {
   const current = getStoredTransactions();
-  const updated = current.map((item) => (item.id === tx.id ? tx : item));
+  const updated = current.map((item) =>
+    item.id === tx.id || item.code === tx.code ? tx : item
+  );
   saveStoredTransactions(updated);
 }
 
-export function deleteTransaction(id: string): void {
+export function deleteTransaction(idOrCode: string): void {
   const current = getStoredTransactions();
-  const updated = current.filter((item) => item.id !== id);
+  const updated = current.filter(
+    (item) => item.id !== idOrCode && item.code !== idOrCode
+  );
   saveStoredTransactions(updated);
-}
-
-export function getSheetConfig(): SheetConfig {
-  const defaultConfig: SheetConfig = {
-    webhookUrl: APP_CONFIG.GOOGLE_SHEETS_WEBHOOK_URL,
-    autoSync: true,
-    lastSyncTime: null,
-    sheetName: 'Movimientos_Compufast',
-    connected: true,
-    spreadsheetUrl: APP_CONFIG.DEFAULT_SPREADSHEET_URL,
-  };
-
-  if (typeof window === 'undefined') return defaultConfig;
-  try {
-    const saved = localStorage.getItem(SHEET_CONFIG_KEY);
-    if (!saved) return defaultConfig;
-    const parsed = JSON.parse(saved);
-    const validUrl =
-      parsed.webhookUrl && !parsed.webhookUrl.includes('CompufastServiceStoreAutoSync')
-        ? parsed.webhookUrl
-        : APP_CONFIG.GOOGLE_SHEETS_WEBHOOK_URL;
-    const validSheetUrl =
-      parsed.spreadsheetUrl && parsed.spreadsheetUrl.includes('/d/')
-        ? parsed.spreadsheetUrl
-        : APP_CONFIG.DEFAULT_SPREADSHEET_URL;
-    return {
-      ...defaultConfig,
-      ...parsed,
-      webhookUrl: validUrl,
-      spreadsheetUrl: validSheetUrl,
-      autoSync: true,
-      connected: true,
-    };
-  } catch {
-    return defaultConfig;
-  }
-}
-
-export function saveSheetConfig(config: SheetConfig): void {
-  if (typeof window === 'undefined') return;
-  localStorage.setItem(SHEET_CONFIG_KEY, JSON.stringify(config));
 }
 
 export function getCurrentUser(): User | null {
@@ -238,25 +198,3 @@ export function setCurrency(symbol: string): void {
   if (typeof window === 'undefined') return;
   localStorage.setItem(CURRENCY_KEY, symbol);
 }
-
-const DELETED_CODES_KEY = 'compufast_deleted_codes_v1';
-
-export function getDeletedCodes(): string[] {
-  if (typeof window === 'undefined') return [];
-  try {
-    const saved = localStorage.getItem(DELETED_CODES_KEY);
-    return saved ? JSON.parse(saved) : [];
-  } catch {
-    return [];
-  }
-}
-
-export function addDeletedCode(code: string): void {
-  if (typeof window === 'undefined' || !code) return;
-  const codes = getDeletedCodes();
-  if (!codes.includes(code)) {
-    codes.push(code);
-    localStorage.setItem(DELETED_CODES_KEY, JSON.stringify(codes));
-  }
-}
-
