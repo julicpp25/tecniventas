@@ -9,11 +9,12 @@ import {
   orderBy,
   onSnapshot,
 } from 'firebase/firestore';
-import { Transaction, User } from '../types';
+import { Transaction, User, ServiceOrder } from '../types';
 import { DEFAULT_USERS } from './storage';
 
 const COLLECTION_NAME = 'transactions';
 const USERS_COLLECTION = 'users';
+const ORDERS_COLLECTION = 'service_orders';
 
 /**
  * Strip undefined fields from any object before sending to Firebase Firestore.
@@ -114,6 +115,92 @@ export async function deleteTransactionFromFirestore(tx: Transaction): Promise<b
 }
 
 // ==========================================
+// SERVICE ORDERS FIRESTORE SYNC (MULTI-DEVICE)
+// ==========================================
+
+export async function fetchServiceOrdersFromFirestore(): Promise<ServiceOrder[]> {
+  try {
+    const q = query(collection(db, ORDERS_COLLECTION), orderBy('createdAt', 'desc'));
+    const snapshot = await getDocs(q);
+    const orders: ServiceOrder[] = [];
+    snapshot.forEach((docSnap) => {
+      const data = docSnap.data() as ServiceOrder;
+      orders.push({
+        ...data,
+        id: data.id || docSnap.id,
+        code: data.code || docSnap.id,
+      });
+    });
+    return orders;
+  } catch (error) {
+    console.error('Error fetching service orders from Firestore:', error);
+    return [];
+  }
+}
+
+export function subscribeToServiceOrdersFirestore(
+  onUpdate: (orders: ServiceOrder[]) => void
+): () => void {
+  const q = query(collection(db, ORDERS_COLLECTION), orderBy('createdAt', 'desc'));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const orders: ServiceOrder[] = [];
+      snapshot.forEach((docSnap) => {
+        const data = docSnap.data() as ServiceOrder;
+        orders.push({
+          ...data,
+          id: data.id || docSnap.id,
+          code: data.code || docSnap.id,
+        });
+      });
+      onUpdate(orders);
+    },
+    (error) => {
+      console.error('Error on Firestore service orders listener:', error);
+    }
+  );
+}
+
+export async function saveServiceOrderToFirestore(order: ServiceOrder): Promise<boolean> {
+  try {
+    const docId = order.id || order.code;
+    const docRef = doc(db, ORDERS_COLLECTION, docId);
+    const cleanPayload = sanitizeForFirestore({
+      ...order,
+      id: docId,
+      cliente: order.cliente || 'Cliente',
+      clienteTelefono: order.clienteTelefono || '',
+      equipoModelo: order.equipoModelo || order.tipoEquipo,
+      accesorios: order.accesorios || 'Sin accesorios',
+      diagnostico: order.diagnostico || 'Por diagnosticar',
+      costoEstimado: Number(order.costoEstimado) || 0,
+      adelanto: Number(order.adelanto) || 0,
+    });
+    await setDoc(docRef, cleanPayload, { merge: true });
+    return true;
+  } catch (error) {
+    console.error('Error saving service order to Firestore:', error);
+    return false;
+  }
+}
+
+export async function deleteServiceOrderFromFirestore(order: ServiceOrder): Promise<boolean> {
+  try {
+    if (order.id) {
+      await deleteDoc(doc(db, ORDERS_COLLECTION, order.id));
+    }
+    if (order.code && order.code !== order.id) {
+      await deleteDoc(doc(db, ORDERS_COLLECTION, order.code));
+    }
+    return true;
+  } catch (error) {
+    console.error('Error deleting service order from Firestore:', error);
+    return false;
+  }
+}
+
+// ==========================================
 // USERS & TECHNICIANS FIRESTORE SYNC
 // ==========================================
 
@@ -129,7 +216,6 @@ export async function fetchUsersFromFirestore(): Promise<User[]> {
       });
     });
 
-    // If cloud users collection is empty, seed with DEFAULT_USERS automatically
     if (users.length === 0) {
       for (const u of DEFAULT_USERS) {
         await saveUserToFirestore(u);
@@ -137,7 +223,6 @@ export async function fetchUsersFromFirestore(): Promise<User[]> {
       return DEFAULT_USERS;
     }
 
-    // Sort: admins first, then by name
     return users.sort((a, b) => {
       if (a.role === 'admin' && b.role !== 'admin') return -1;
       if (a.role !== 'admin' && b.role === 'admin') return 1;

@@ -7,5 +7,8 @@ service cloud.firestore {
     match /users/{document=**} {
       allow read, write: if true;
     }
+    match /service_orders/{document=**} {
+      allow read, write: if true;
+    }
   }
 }

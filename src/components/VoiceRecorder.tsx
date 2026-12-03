@@ -22,6 +22,7 @@ interface VoiceRecorderProps {
   currency: string;
   onSaveTransaction: (data: Omit<Transaction, 'id' | 'code' | 'fecha' | 'hora' | 'createdAt' | 'sincronizadoSheet'>) => void;
   onOpenManualModal: () => void;
+  onOpenServiceOrderModal: () => void;
 }
 
 export const VoiceRecorder: React.FC<VoiceRecorderProps> = ({
@@ -29,6 +30,7 @@ export const VoiceRecorder: React.FC<VoiceRecorderProps> = ({
   currency,
   onSaveTransaction,
   onOpenManualModal,
+  onOpenServiceOrderModal,
 }) => {
   const [isRecording, setIsRecording] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
@@ -558,15 +560,38 @@ export const VoiceRecorder: React.FC<VoiceRecorderProps> = ({
               </div>
             </div>
 
-            {/* Quick manual modal trigger */}
-            <button
-              type="button"
-              onClick={onOpenManualModal}
-              className="mt-4 text-xs font-semibold text-sky-400 hover:text-sky-300 flex items-center gap-1.5 py-2 px-3 rounded-lg hover:bg-slate-900 transition-colors"
-            >
-              <Edit3 className="w-3.5 h-3.5" />
-              <span>¿Prefieres escribir o teclado rápido? Toca aquí</span>
-            </button>
+            {/* Quick manual & Service Order buttons */}
+            <div className="w-full mt-4 grid grid-cols-1 gap-2">
+              <button
+                type="button"
+                onClick={onOpenServiceOrderModal}
+                className="w-full py-3 px-4 bg-gradient-to-r from-amber-500/20 via-amber-500/15 to-slate-900 hover:from-amber-500/30 border border-amber-500/60 rounded-xl text-amber-300 font-bold text-xs flex items-center justify-between shadow-lg transition-all cursor-pointer group"
+              >
+                <div className="flex items-center gap-2.5 text-left">
+                  <div className="w-8 h-8 rounded-lg bg-amber-500 text-slate-950 flex items-center justify-center font-black shadow">
+                    <Mic className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <span className="block text-xs font-bold text-white group-hover:text-amber-200">
+                      Nueva Orden de Ingreso (Dejó Equipo)
+                    </span>
+                    <span className="block text-[10px] text-amber-300/90 font-normal">
+                      Laptop, Impresora o PC · Diagnóstico y Enviar PDF al Cliente
+                    </span>
+                  </div>
+                </div>
+                <Plus className="w-4 h-4 text-amber-400 shrink-0" />
+              </button>
+
+              <button
+                type="button"
+                onClick={onOpenManualModal}
+                className="w-full text-xs font-semibold text-sky-400 hover:text-sky-300 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-slate-900/70 hover:bg-slate-900 border border-slate-800 transition-colors cursor-pointer"
+              >
+                <Edit3 className="w-3.5 h-3.5" />
+                <span>Registro Manual Rápido (Teclado)</span>
+              </button>
+            </div>
           </div>
         )}
       </div>

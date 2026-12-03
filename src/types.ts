@@ -40,6 +40,30 @@ export interface Transaction {
   createdAt: string; // ISO string
   sincronizadoSheet?: boolean;
   notas?: string;
+  ordenCodigo?: string;
+}
+
+export type DeviceType = 'Laptop' | 'Impresora' | 'PC / CPU' | 'Monitor / Otro';
+
+export type ServiceOrderStatus = 'recibido' | 'listo' | 'entregado';
+
+export interface ServiceOrder {
+  id: string;
+  code: string; // e.g. ORD-201
+  cliente: string;
+  clienteTelefono: string;
+  tipoEquipo: DeviceType;
+  equipoModelo: string;
+  accesorios: string;
+  diagnostico: string;
+  costoEstimado: number;
+  adelanto: number;
+  estado: ServiceOrderStatus;
+  tecnicoId: string;
+  tecnicoNombre: string;
+  fecha: string; // YYYY-MM-DD
+  hora: string; // HH:mm:ss
+  createdAt: string; // ISO string
 }
 
 export interface ParsedVoiceResult {
@@ -52,4 +76,4 @@ export interface ParsedVoiceResult {
   rawTranscript: string;
 }
 
-export type AdminViewTab = 'registro' | 'cuentas' | 'historial' | 'clientes' | 'equipo';
+export type AdminViewTab = 'registro' | 'ordenes' | 'cuentas' | 'historial' | 'clientes' | 'equipo';

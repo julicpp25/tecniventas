@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import {
   User,
   Transaction,
+  ServiceOrder,
   AdminViewTab,
 } from './types';
 import {
@@ -11,6 +12,11 @@ import {
   addTransaction,
   updateTransaction,
   deleteTransaction,
+  getStoredServiceOrders,
+  saveStoredServiceOrders,
+  addServiceOrder,
+  updateServiceOrder,
+  deleteServiceOrder,
   getCurrentUser,
   setCurrentUser,
   saveStoredTransactions,
@@ -21,6 +27,10 @@ import {
   subscribeToTransactionsFirestore,
   saveTransactionToFirestore,
   deleteTransactionFromFirestore,
+  fetchServiceOrdersFromFirestore,
+  subscribeToServiceOrdersFirestore,
+  saveServiceOrderToFirestore,
+  deleteServiceOrderFromFirestore,
   subscribeToUsersFirestore,
   saveUserToFirestore,
   deleteUserFromFirestore,
@@ -28,6 +38,7 @@ import {
 import { Header } from './components/Header';
 import { VoiceRecorder } from './components/VoiceRecorder';
 import { QuickManualModal } from './components/QuickManualModal';
+import { ServiceOrderModal } from './components/ServiceOrderModal';
 import { LoginScreen } from './components/LoginScreen';
 import { AdminDashboard } from './components/AdminDashboard';
 import { AdminHistory } from './components/AdminHistory';
@@ -46,22 +57,27 @@ export default function App() {
   const [currentUser, setCurrentUserLocal] = useState<User | null>(null);
   const [users, setUsers] = useState<User[]>([]);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [serviceOrders, setServiceOrders] = useState<ServiceOrder[]>([]);
   const [currency, setCurrencyState] = useState<string>('S/');
 
   // View state
   const [adminTab, setAdminTab] = useState<AdminViewTab>('registro');
   const [selectedCustomerForHistory, setSelectedCustomerForHistory] = useState<string | null>(null);
   const [isManualModalOpen, setIsManualModalOpen] = useState(false);
+  const [isServiceOrderModalOpen, setIsServiceOrderModalOpen] = useState(false);
   const [lastSavedTx, setLastSavedTx] = useState<Transaction | null>(null);
   const [isOnline, setIsOnline] = useState(true);
 
-  // Load initial data & subscribe to real-time Firebase Firestore updates for both transactions and users
+  // Load initial data & subscribe to real-time Firebase Firestore updates for transactions, service orders, and users
   useEffect(() => {
     const loadedUsers = getStoredUsers();
     setUsers(loadedUsers);
 
     const loadedTx = getStoredTransactions();
     setTransactions(loadedTx);
+
+    const loadedOrders = getStoredServiceOrders();
+    setServiceOrders(loadedOrders);
 
     const activeUser = getCurrentUser();
     if (activeUser) {
@@ -70,7 +86,7 @@ export default function App() {
 
     setCurrencyState(getCurrency());
 
-    // Push any local transactions that aren't in Firestore yet so no phone loses data
+    // Push any local transactions that aren't in Firestore yet
     fetchTransactionsFromFirestore().then(async (cloudTxs) => {
       const cloudCodes = new Set(cloudTxs.map((t) => t.code));
       const localNow = getStoredTransactions();
@@ -81,18 +97,34 @@ export default function App() {
       }
     });
 
+    // Push any local service orders that aren't in Firestore yet
+    fetchServiceOrdersFromFirestore().then(async (cloudOrders) => {
+      const cloudCodes = new Set(cloudOrders.map((o) => o.code));
+      const localOrdersNow = getStoredServiceOrders();
+      for (const localOrd of localOrdersNow) {
+        if (!cloudCodes.has(localOrd.code)) {
+          await saveServiceOrderToFirestore(localOrd);
+        }
+      }
+    });
+
     // 1. Real-time subscription to transactions across all phones
     const unsubTransactions = subscribeToTransactionsFirestore((firestoreTxs) => {
       setTransactions(firestoreTxs);
       saveStoredTransactions(firestoreTxs);
     });
 
-    // 2. Real-time subscription to users/technicians across all phones
+    // 2. Real-time subscription to service orders across all phones
+    const unsubOrders = subscribeToServiceOrdersFirestore((firestoreOrders) => {
+      setServiceOrders(firestoreOrders);
+      saveStoredServiceOrders(firestoreOrders);
+    });
+
+    // 3. Real-time subscription to users/technicians across all phones
     const unsubUsers = subscribeToUsersFirestore((firestoreUsers) => {
       setUsers(firestoreUsers);
       saveStoredUsers(firestoreUsers);
 
-      // Update currentUser name/color/role if edited while logged in
       const cur = getCurrentUser();
       if (cur) {
         const updatedSelf = firestoreUsers.find((u) => u.id === cur.id);
@@ -118,6 +150,7 @@ export default function App() {
 
       return () => {
         unsubTransactions();
+        unsubOrders();
         unsubUsers();
         window.removeEventListener('online', handleOnline);
         window.removeEventListener('offline', handleOffline);
@@ -126,6 +159,7 @@ export default function App() {
 
     return () => {
       unsubTransactions();
+      unsubOrders();
       unsubUsers();
     };
   }, []);
@@ -138,6 +172,10 @@ export default function App() {
     fetchTransactionsFromFirestore().then((firestoreTxs) => {
       setTransactions(firestoreTxs);
       saveStoredTransactions(firestoreTxs);
+    });
+    fetchServiceOrdersFromFirestore().then((firestoreOrders) => {
+      setServiceOrders(firestoreOrders);
+      saveStoredServiceOrders(firestoreOrders);
     });
   };
 
@@ -171,6 +209,31 @@ export default function App() {
 
     if (tx) {
       await deleteTransactionFromFirestore(tx);
+    }
+  };
+
+  // Service Orders Handlers
+  const handleSaveServiceOrder = async (
+    data: Omit<ServiceOrder, 'id' | 'code' | 'fecha' | 'hora' | 'createdAt'>
+  ): Promise<ServiceOrder> => {
+    const newOrder = addServiceOrder(data);
+    setServiceOrders(getStoredServiceOrders());
+    await saveServiceOrderToFirestore(newOrder);
+    return newOrder;
+  };
+
+  const handleUpdateServiceOrder = async (order: ServiceOrder) => {
+    updateServiceOrder(order);
+    setServiceOrders(getStoredServiceOrders());
+    await saveServiceOrderToFirestore(order);
+  };
+
+  const handleDeleteServiceOrder = async (idOrCode: string) => {
+    const target = serviceOrders.find((o) => o.id === idOrCode || o.code === idOrCode);
+    deleteServiceOrder(idOrCode);
+    setServiceOrders(getStoredServiceOrders());
+    if (target) {
+      await deleteServiceOrderFromFirestore(target);
     }
   };
 
@@ -221,15 +284,16 @@ export default function App() {
             {/* Active View Container */}
             <main className="flex-1 overflow-hidden relative flex flex-col">
               {currentUser.role === 'tecnico' ? (
-                /* Technician View: STRICTLY Voice / Registration ONLY! */
+                /* Technician View: Voice / Registration + Service Order Intake */
                 <VoiceRecorder
                   currentUser={currentUser}
                   currency={currency}
                   onSaveTransaction={handleSaveTransaction}
                   onOpenManualModal={() => setIsManualModalOpen(true)}
+                  onOpenServiceOrderModal={() => setIsServiceOrderModalOpen(true)}
                 />
               ) : (
-                /* Admin View: Can switch between Registro, Cuentas, Historial, Clientes, Personal */
+                /* Admin View: Can switch between Registro, Cuentas, Historial, Clientes/Órdenes, Personal */
                 <>
                   {adminTab === 'registro' && (
                     <VoiceRecorder
@@ -237,6 +301,7 @@ export default function App() {
                       currency={currency}
                       onSaveTransaction={handleSaveTransaction}
                       onOpenManualModal={() => setIsManualModalOpen(true)}
+                      onOpenServiceOrderModal={() => setIsServiceOrderModalOpen(true)}
                     />
                   )}
 
@@ -264,9 +329,13 @@ export default function App() {
                   {adminTab === 'clientes' && (
                     <CustomerHistory
                       transactions={transactions}
+                      serviceOrders={serviceOrders}
                       currency={currency}
                       initialCustomer={selectedCustomerForHistory}
                       onClearInitialCustomer={() => setSelectedCustomerForHistory(null)}
+                      onUpdateOrder={handleUpdateServiceOrder}
+                      onDeleteOrder={handleDeleteServiceOrder}
+                      onOpenNewOrderModal={() => setIsServiceOrderModalOpen(true)}
                     />
                   )}
 
@@ -362,6 +431,19 @@ export default function App() {
             isOpen={isManualModalOpen}
             onClose={() => setIsManualModalOpen(false)}
             onSave={handleSaveTransaction}
+          />
+        )}
+
+        {/* Service Order Intake + PDF Modal */}
+        {currentUser && (
+          <ServiceOrderModal
+            isOpen={isServiceOrderModalOpen}
+            onClose={() => setIsServiceOrderModalOpen(false)}
+            currentUser={currentUser}
+            currency={currency}
+            allTransactions={transactions}
+            allOrders={serviceOrders}
+            onSaveOrder={handleSaveServiceOrder}
           />
         )}
 

@@ -1,0 +1,648 @@
+import React, { useState, useRef, useMemo } from 'react';
+import {
+  User,
+  Transaction,
+  ServiceOrder,
+  DeviceType,
+} from '../types';
+import {
+  downloadServiceOrderPDF,
+  shareServiceOrderPDF,
+  openServiceOrderWhatsApp,
+  MANDATORY_LEGAL_TEXT,
+} from '../utils/orderPdfGenerator';
+import {
+  playMicStartSound,
+  playMicStopSound,
+  playSuccessSound,
+  triggerHaptic,
+} from '../utils/audioFeedback';
+import {
+  Mic,
+  Square,
+  Laptop,
+  Printer,
+  Cpu,
+  Monitor,
+  UserCheck,
+  Phone,
+  Wrench,
+  FileText,
+  Share2,
+  MessageCircle,
+  CheckCircle2,
+  X,
+  Plus,
+  Sparkles,
+} from 'lucide-react';
+
+interface ServiceOrderModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  currentUser: User;
+  currency: string;
+  allTransactions: Transaction[];
+  allOrders: ServiceOrder[];
+  onSaveOrder: (
+    data: Omit<ServiceOrder, 'id' | 'code' | 'fecha' | 'hora' | 'createdAt'>
+  ) => Promise<ServiceOrder>;
+}
+
+const DEVICE_TYPES: { type: DeviceType; label: string; icon: React.ReactNode }[] = [
+  { type: 'Laptop', label: 'Laptop', icon: <Laptop className="w-4 h-4" /> },
+  { type: 'Impresora', label: 'Impresora', icon: <Printer className="w-4 h-4" /> },
+  { type: 'PC / CPU', label: 'PC / CPU', icon: <Cpu className="w-4 h-4" /> },
+  { type: 'Monitor / Otro', label: 'Otro', icon: <Monitor className="w-4 h-4" /> },
+];
+
+const QUICK_ACCESSORIES = [
+  'Con cargador',
+  'Sin cargador',
+  'Con cable poder',
+  'Con bolso/funda',
+  'Solo equipo',
+];
+
+export const ServiceOrderModal: React.FC<ServiceOrderModalProps> = ({
+  isOpen,
+  onClose,
+  currentUser,
+  currency,
+  allTransactions,
+  allOrders,
+  onSaveOrder,
+}) => {
+  const [tipoEquipo, setTipoEquipo] = useState<DeviceType>('Laptop');
+  const [equipoModelo, setEquipoModelo] = useState('');
+  const [accesorios, setAccesorios] = useState('Con cargador');
+  const [diagnostico, setDiagnostico] = useState('');
+  const [cliente, setCliente] = useState('');
+  const [clienteTelefono, setClienteTelefono] = useState('');
+  const [costoEstimado, setCostoEstimado] = useState('');
+  const [adelanto, setAdelanto] = useState('');
+
+  // Voice recording state for quick intake dictation
+  const [isListening, setIsListening] = useState(false);
+  const [voiceHint, setVoiceHint] = useState<string | null>(null);
+  const recognitionRef = useRef<any>(null);
+
+  // Saved order receipt view inside modal
+  const [createdOrder, setCreatedOrder] = useState<ServiceOrder | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  // Known customers from both transactions and previous service orders
+  const knownCustomers = useMemo(() => {
+    const map = new Map<string, { name: string; phone: string; device: string }>();
+
+    for (const o of allOrders) {
+      const name = (o.cliente || '').trim();
+      if (name && !map.has(name.toLowerCase())) {
+        map.set(name.toLowerCase(), {
+          name,
+          phone: o.clienteTelefono || '',
+          device: o.equipoModelo || '',
+        });
+      }
+    }
+    for (const t of allTransactions) {
+      const name = (t.cliente || '').trim();
+      if (name && !map.has(name.toLowerCase())) {
+        map.set(name.toLowerCase(), {
+          name,
+          phone: t.clienteTelefono || '',
+          device: t.equipoDetalle || '',
+        });
+      }
+    }
+    return Array.from(map.values());
+  }, [allTransactions, allOrders]);
+
+  const matchingCustomers = useMemo(() => {
+    const q = cliente.trim().toLowerCase();
+    if (!q || q.length < 1) return knownCustomers.slice(0, 4);
+    return knownCustomers
+      .filter(
+        (c) =>
+          (c.name.toLowerCase().includes(q) || c.phone.includes(q)) &&
+          c.name.toLowerCase() !== q
+      )
+      .slice(0, 4);
+  }, [cliente, knownCustomers]);
+
+  const [showCustomerDropdown, setShowCustomerDropdown] = useState(false);
+
+  if (!isOpen) return null;
+
+  // Smart voice parser for Service Order dictation
+  const parseVoiceOrderText = (text: string) => {
+    const lower = text.toLowerCase();
+
+    // 1. Detect equipment type
+    if (lower.includes('impresora') || lower.includes('epson') || lower.includes('canon') || lower.includes('brother')) {
+      setTipoEquipo('Impresora');
+    } else if (lower.includes('pc') || lower.includes('cpu') || lower.includes('computadora')) {
+      setTipoEquipo('PC / CPU');
+    } else if (lower.includes('monitor') || lower.includes('pantalla')) {
+      setTipoEquipo('Monitor / Otro');
+    } else if (lower.includes('laptop') || lower.includes('portátil') || lower.includes('notebook')) {
+      setTipoEquipo('Laptop');
+    }
+
+    // 2. Detect accessories
+    if (lower.includes('sin cargador')) {
+      setAccesorios('Sin cargador');
+    } else if (lower.includes('con cargador') || lower.includes('cargador')) {
+      setAccesorios('Con cargador');
+    } else if (lower.includes('cable')) {
+      setAccesorios('Con cable poder');
+    }
+
+    // 3. Detect 9-digit phone number if dictated
+    const phoneMatch = text.match(/\b(9\d{8}|\d{3}\s?\d{3}\s?\d{3})\b/);
+    if (phoneMatch) {
+      setClienteTelefono(phoneMatch[0].replace(/\s+/g, ''));
+    }
+
+    // 4. Detect customer name after "cliente"
+    const clientMatch = text.match(/cliente\s+([a-záéíóúñ]+(?:\s+[a-záéíóúñ]+)?)/i);
+    if (clientMatch && clientMatch[1]) {
+      const detectedName = clientMatch[1].trim();
+      setCliente(detectedName);
+      // Check if existing customer has phone
+      const existing = knownCustomers.find(
+        (c) => c.name.toLowerCase() === detectedName.toLowerCase()
+      );
+      if (existing && existing.phone && !phoneMatch) {
+        setClienteTelefono(existing.phone);
+      }
+    }
+
+    // 5. Fill diagnostic / model details with dictated transcript
+    if (!equipoModelo) {
+      const modelMatch = text.match(/(?:laptop|impresora|pc|cpu|equipo)\s+([a-z0-9\s\-]+?)(?:,|que|no|falla|para|con|sin|cliente|$)/i);
+      if (modelMatch && modelMatch[1]) {
+        setEquipoModelo(modelMatch[1].trim());
+      }
+    }
+
+    setDiagnostico((prev) => (prev ? `${prev}. ${text}` : text));
+  };
+
+  const toggleVoiceDictation = () => {
+    if (isListening) {
+      if (recognitionRef.current) {
+        try {
+          recognitionRef.current.stop();
+        } catch {}
+      }
+      setIsListening(false);
+      playMicStopSound();
+      return;
+    }
+
+    const SpeechRecognition =
+      (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SpeechRecognition) {
+      setVoiceHint('Tu navegador no soporta dictado directo. Escribe los datos abajo.');
+      return;
+    }
+
+    try {
+      const recognition = new SpeechRecognition();
+      recognition.lang = 'es-PE';
+      recognition.continuous = false;
+      recognition.interimResults = false;
+
+      recognition.onstart = () => {
+        setIsListening(true);
+        setVoiceHint('Escuchando... Dicta equipo, falla y cliente');
+        playMicStartSound();
+        triggerHaptic(50);
+      };
+
+      recognition.onresult = (event: any) => {
+        const transcript = event.results[0][0].transcript;
+        setVoiceHint(`Dictado: "${transcript}"`);
+        parseVoiceOrderText(transcript);
+      };
+
+      recognition.onerror = () => {
+        setIsListening(false);
+        setVoiceHint('No se escuchó claro. Intenta de nuevo o escribe abajo.');
+      };
+
+      recognition.onend = () => {
+        setIsListening(false);
+      };
+
+      recognitionRef.current = recognition;
+      recognition.start();
+    } catch {
+      setIsListening(false);
+    }
+  };
+
+  const handleResetAndClose = () => {
+    setCreatedOrder(null);
+    setEquipoModelo('');
+    setDiagnostico('');
+    setCliente('');
+    setClienteTelefono('');
+    setCostoEstimado('');
+    setAdelanto('');
+    setErrorMsg(null);
+    setVoiceHint(null);
+    onClose();
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!cliente.trim()) {
+      setErrorMsg('Ingresa o selecciona el nombre del cliente');
+      triggerHaptic(60);
+      return;
+    }
+    if (!diagnostico.trim() && !equipoModelo.trim()) {
+      setErrorMsg('Indica el modelo del equipo o la falla/diagnóstico');
+      triggerHaptic(60);
+      return;
+    }
+
+    setErrorMsg(null);
+    playSuccessSound();
+    triggerHaptic(70);
+
+    const saved = await onSaveOrder({
+      cliente: cliente.trim(),
+      clienteTelefono: clienteTelefono.trim(),
+      tipoEquipo,
+      equipoModelo: equipoModelo.trim() || tipoEquipo,
+      accesorios: accesorios.trim() || 'Sin accesorios',
+      diagnostico: diagnostico.trim() || 'Revisión y diagnóstico en taller',
+      costoEstimado: parseFloat(costoEstimado) || 0,
+      adelanto: parseFloat(adelanto) || 0,
+      estado: 'recibido',
+      tecnicoId: currentUser.id,
+      tecnicoNombre: currentUser.name,
+    });
+
+    setCreatedOrder(saved);
+  };
+
+  // STEP 2: Success screen with PDF download/share and WhatsApp button
+  if (createdOrder) {
+    return (
+      <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-3 overflow-y-auto animate-in fade-in duration-150">
+        <div className="bg-slate-900 border border-slate-800 rounded-3xl p-5 max-w-sm w-full shadow-2xl my-auto flex flex-col gap-3">
+          <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+            <div className="flex items-center gap-2.5">
+              <div className="w-10 h-10 rounded-xl bg-emerald-950 border border-emerald-700/80 flex items-center justify-center text-emerald-400">
+                <CheckCircle2 className="w-6 h-6" />
+              </div>
+              <div>
+                <h3 className="text-sm font-bold text-white">
+                  ¡Orden {createdOrder.code} Generada!
+                </h3>
+                <p className="text-[11px] text-emerald-400 font-semibold">
+                  Guardada en Firebase en tiempo real
+                </p>
+              </div>
+            </div>
+            <button
+              onClick={handleResetAndClose}
+              className="p-1 text-slate-400 hover:text-white"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+
+          {/* Order Summary Card */}
+          <div className="bg-slate-950 border border-slate-800 rounded-2xl p-3.5 text-xs flex flex-col gap-1.5">
+            <div className="flex items-center justify-between text-[11px] text-slate-400">
+              <span className="font-mono font-bold text-sky-400">{createdOrder.code}</span>
+              <span>{createdOrder.fecha} · {createdOrder.hora}</span>
+            </div>
+            <p className="text-slate-200 font-bold">
+              👤 Cliente: <span className="text-white">{createdOrder.cliente}</span>
+              {createdOrder.clienteTelefono ? ` (${createdOrder.clienteTelefono})` : ''}
+            </p>
+            <p className="text-sky-300 font-semibold">
+              💻 Equipo: {createdOrder.tipoEquipo} - {createdOrder.equipoModelo}
+            </p>
+            <p className="text-slate-400 text-[11px]">
+              🔌 Accesorios: {createdOrder.accesorios}
+            </p>
+            <p className="text-slate-200 bg-slate-900/90 p-2 rounded-xl border border-slate-800 mt-1">
+              🔍 <strong>Diagnóstico / Falla:</strong> {createdOrder.diagnostico}
+            </p>
+            {(createdOrder.costoEstimado > 0 || createdOrder.adelanto > 0) && (
+              <div className="flex items-center justify-between pt-1.5 border-t border-slate-800 text-[11px]">
+                <span>Presupuesto: <strong>{currency} {createdOrder.costoEstimado.toFixed(2)}</strong></span>
+                <span>Adelanto: <strong>{currency} {createdOrder.adelanto.toFixed(2)}</strong></span>
+              </div>
+            )}
+          </div>
+
+          {/* Preview of Mandatory Legal Clause included in PDF */}
+          <div className="bg-rose-950/30 border border-rose-800/60 rounded-xl p-2.5 text-[10px] text-rose-200/90 leading-snug">
+            <strong className="text-rose-300 block mb-0.5">Cláusula incluida en el PDF:</strong>
+            {MANDATORY_LEGAL_TEXT}
+          </div>
+
+          {/* Primary Actions: Share/Download PDF & Send WhatsApp */}
+          <div className="flex flex-col gap-2 mt-1">
+            <button
+              type="button"
+              onClick={() => shareServiceOrderPDF(createdOrder, currency)}
+              className="w-full py-3 bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-2 shadow-lg shadow-sky-950/60 transition-colors cursor-pointer"
+            >
+              <Share2 className="w-4 h-4" />
+              <span>Enviar / Compartir PDF de Orden al Cliente</span>
+            </button>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => downloadServiceOrderPDF(createdOrder, currency)}
+                className="py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 border border-slate-700 transition-colors cursor-pointer"
+              >
+                <FileText className="w-3.5 h-3.5 text-sky-400" />
+                <span>Descargar PDF</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => openServiceOrderWhatsApp(createdOrder, currency)}
+                className="py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 shadow-md transition-colors cursor-pointer"
+              >
+                <MessageCircle className="w-3.5 h-3.5" />
+                <span>WhatsApp Texto</span>
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleResetAndClose}
+              className="w-full py-2 text-xs text-slate-400 hover:text-white font-semibold mt-1 cursor-pointer"
+            >
+              Cerrar y Volver
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // STEP 1: Creation Form (Voice + Quick Select)
+  return (
+    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-3">
+      <div className="bg-slate-900 border border-slate-800 w-full max-w-md rounded-t-3xl sm:rounded-2xl p-4 sm:p-5 shadow-2xl max-h-[93vh] overflow-y-auto animate-in slide-in-from-bottom duration-200">
+        {/* Header */}
+        <div className="flex items-center justify-between pb-3 border-b border-slate-800">
+          <div>
+            <h3 className="text-base font-bold text-white flex items-center gap-1.5">
+              <Wrench className="w-4 h-4 text-amber-400" />
+              <span>Nueva Orden de Ingreso (Taller)</span>
+            </h3>
+            <p className="text-[11px] text-slate-400">
+              Recepción de Laptop, Impresora o PC con orden PDF
+            </p>
+          </div>
+          <button
+            onClick={handleResetAndClose}
+            className="p-1.5 text-slate-400 hover:text-white bg-slate-800 rounded-lg transition-colors cursor-pointer"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Voice Dictation Bar */}
+        <div className="mt-3 bg-slate-950 border border-slate-800 rounded-2xl p-3 flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <span className="text-xs font-bold text-amber-300 flex items-center gap-1">
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>Dictar Orden por Voz</span>
+            </span>
+            <p className="text-[11px] text-slate-400 truncate mt-0.5">
+              {voiceHint || 'Ej: "Dejó laptop HP no enciende con cargador cliente Juan"'}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={toggleVoiceDictation}
+            className={`px-3.5 py-2.5 rounded-xl font-bold text-xs flex items-center gap-1.5 shrink-0 shadow-md transition-all cursor-pointer ${
+              isListening
+                ? 'bg-rose-600 text-white animate-pulse'
+                : 'bg-amber-500 hover:bg-amber-400 text-slate-950'
+            }`}
+          >
+            {isListening ? (
+              <>
+                <Square className="w-3.5 h-3.5 fill-current" />
+                <span>Parar</span>
+              </>
+            ) : (
+              <>
+                <Mic className="w-4 h-4" />
+                <span>Dictar</span>
+              </>
+            )}
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="mt-3.5 flex flex-col gap-3">
+          {/* 1. Customer Selection or New Customer */}
+          <div className="bg-slate-950/70 border border-slate-800/90 rounded-2xl p-3 flex flex-col gap-2">
+            <label className="text-[11px] font-bold text-sky-400 uppercase tracking-wider flex items-center gap-1.5">
+              <UserCheck className="w-3.5 h-3.5" />
+              <span>1. Seleccionar o Agregar Cliente</span>
+            </label>
+
+            <div className="relative">
+              <input
+                type="text"
+                required
+                value={cliente}
+                onFocus={() => setShowCustomerDropdown(true)}
+                onBlur={() => setTimeout(() => setShowCustomerDropdown(false), 180)}
+                onChange={(e) => {
+                  setCliente(e.target.value);
+                  setShowCustomerDropdown(true);
+                }}
+                placeholder="Nombre del cliente (escribe o selecciona)"
+                className="w-full bg-slate-900 text-white text-xs px-3 py-2 rounded-xl border border-slate-800 focus:outline-none focus:border-sky-500 font-medium"
+              />
+
+              {showCustomerDropdown && matchingCustomers.length > 0 && (
+                <div className="absolute left-0 right-0 top-full mt-1 z-20 bg-slate-900 border border-slate-700 rounded-xl overflow-hidden shadow-2xl">
+                  <div className="px-2.5 py-1 bg-slate-950 text-[10px] font-bold text-slate-400 uppercase">
+                    Clientes Registrados (Toca para autocompletar)
+                  </div>
+                  {matchingCustomers.map((c) => (
+                    <button
+                      key={c.name}
+                      type="button"
+                      onMouseDown={() => {
+                        setCliente(c.name);
+                        if (c.phone) setClienteTelefono(c.phone);
+                        if (c.device && !equipoModelo) setEquipoModelo(c.device);
+                        setShowCustomerDropdown(false);
+                      }}
+                      className="w-full text-left px-3 py-2 text-xs text-slate-200 hover:bg-sky-950/90 flex items-center justify-between border-b border-slate-800 last:border-0 cursor-pointer"
+                    >
+                      <span className="font-bold text-sky-300">{c.name}</span>
+                      <span className="text-[10px] text-emerald-400">{c.phone || c.device}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="relative">
+              <Phone className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-2.5" />
+              <input
+                type="tel"
+                value={clienteTelefono}
+                onChange={(e) => setClienteTelefono(e.target.value)}
+                placeholder="Celular / WhatsApp del cliente (ej: 987654321)"
+                className="w-full bg-slate-900 text-white text-xs pl-8 pr-3 py-2 rounded-xl border border-slate-800 focus:outline-none focus:border-sky-500 font-medium"
+              />
+            </div>
+          </div>
+
+          {/* 2. Equipment Type & Model */}
+          <div className="bg-slate-950/70 border border-slate-800/90 rounded-2xl p-3 flex flex-col gap-2.5">
+            <label className="text-[11px] font-bold text-amber-400 uppercase tracking-wider block">
+              2. Equipo que Deja en Taller
+            </label>
+
+            <div className="grid grid-cols-4 gap-1.5">
+              {DEVICE_TYPES.map((dt) => (
+                <button
+                  key={dt.type}
+                  type="button"
+                  onClick={() => {
+                    setTipoEquipo(dt.type);
+                    triggerHaptic(20);
+                  }}
+                  className={`py-2 px-1.5 rounded-xl text-[11px] font-bold border flex flex-col items-center justify-center gap-1 transition-all cursor-pointer ${
+                    tipoEquipo === dt.type
+                      ? 'bg-amber-500 text-slate-950 border-amber-400 shadow'
+                      : 'bg-slate-900 text-slate-400 border-slate-800 hover:text-slate-200'
+                  }`}
+                >
+                  {dt.icon}
+                  <span>{dt.label}</span>
+                </button>
+              ))}
+            </div>
+
+            <input
+              type="text"
+              value={equipoModelo}
+              onChange={(e) => setEquipoModelo(e.target.value)}
+              placeholder={`Marca / Modelo (ej: ${
+                tipoEquipo === 'Impresora'
+                  ? 'Epson L3250 / Canon G3110'
+                  : tipoEquipo === 'PC / CPU'
+                  ? 'PC Gamer Core i5 / Case Halion'
+                  : 'Laptop HP Victus / Lenovo IdeaPad'
+              })`}
+              className="w-full bg-slate-900 text-white text-xs px-3 py-2 rounded-xl border border-slate-800 focus:outline-none focus:border-sky-500 font-medium"
+            />
+
+            {/* Quick Accessories Chips */}
+            <div>
+              <span className="text-[10px] font-bold text-slate-400 block mb-1">
+                Accesorios que deja:
+              </span>
+              <div className="flex flex-wrap gap-1.5 mb-1.5">
+                {QUICK_ACCESSORIES.map((acc) => (
+                  <button
+                    key={acc}
+                    type="button"
+                    onClick={() => setAccesorios(acc)}
+                    className={`text-[10px] px-2 py-1 rounded-lg border font-semibold transition-colors cursor-pointer ${
+                      accesorios === acc
+                        ? 'bg-sky-600 text-white border-sky-500'
+                        : 'bg-slate-900 text-slate-400 border-slate-800'
+                    }`}
+                  >
+                    {acc}
+                  </button>
+                ))}
+              </div>
+              <input
+                type="text"
+                value={accesorios}
+                onChange={(e) => setAccesorios(e.target.value)}
+                placeholder="Detalle de accesorios (ej: Con cargador original y bolso)"
+                className="w-full bg-slate-900 text-slate-200 text-xs px-3 py-1.5 rounded-xl border border-slate-800 focus:outline-none focus:border-sky-500"
+              />
+            </div>
+          </div>
+
+          {/* 3. Diagnosis & Estimated Cost */}
+          <div className="bg-slate-950/70 border border-slate-800/90 rounded-2xl p-3 flex flex-col gap-2">
+            <label className="text-[11px] font-bold text-emerald-400 uppercase tracking-wider block">
+              3. Falla Reportada / Diagnóstico
+            </label>
+
+            <textarea
+              rows={2}
+              required
+              value={diagnostico}
+              onChange={(e) => setDiagnostico(e.target.value)}
+              placeholder="Ej: No enciende, pantalla parpadea, atasco de papel, mantenimiento y formateo..."
+              className="w-full bg-slate-900 text-white text-xs px-3 py-2 rounded-xl border border-slate-800 focus:outline-none focus:border-sky-500 font-medium resize-none"
+            />
+
+            <div className="grid grid-cols-2 gap-2 pt-1">
+              <div>
+                <label className="text-[10px] font-semibold text-slate-400 block mb-1">
+                  Presupuesto Estimado ({currency})
+                </label>
+                <input
+                  type="number"
+                  step="any"
+                  value={costoEstimado}
+                  onChange={(e) => setCostoEstimado(e.target.value)}
+                  placeholder="0.00 (Opcional)"
+                  className="w-full bg-slate-900 text-white text-xs font-bold px-3 py-1.5 rounded-xl border border-slate-800 focus:outline-none focus:border-sky-500"
+                />
+              </div>
+              <div>
+                <label className="text-[10px] font-semibold text-slate-400 block mb-1">
+                  Adelanto dejado ({currency})
+                </label>
+                <input
+                  type="number"
+                  step="any"
+                  value={adelanto}
+                  onChange={(e) => setAdelanto(e.target.value)}
+                  placeholder="0.00 (Opcional)"
+                  className="w-full bg-slate-900 text-white text-xs font-bold px-3 py-1.5 rounded-xl border border-slate-800 focus:outline-none focus:border-sky-500"
+                />
+              </div>
+            </div>
+          </div>
+
+          {errorMsg && (
+            <div className="bg-rose-950/90 border border-rose-800 text-rose-300 text-xs py-2 px-3 rounded-xl text-center font-medium">
+              {errorMsg}
+            </div>
+          )}
+
+          {/* Save & Generate PDF Button */}
+          <button
+            type="submit"
+            className="w-full py-3.5 bg-gradient-to-r from-amber-500 to-amber-400 hover:from-amber-400 hover:to-amber-300 text-slate-950 font-black text-xs uppercase tracking-wider rounded-xl flex items-center justify-center gap-2 shadow-xl cursor-pointer"
+          >
+            <Plus className="w-4 h-4 stroke-[3]" />
+            <span>Guardar y Generar Orden PDF</span>
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+};
