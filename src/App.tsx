@@ -335,6 +335,7 @@ export default function App() {
                       onClearInitialCustomer={() => setSelectedCustomerForHistory(null)}
                       onUpdateOrder={handleUpdateServiceOrder}
                       onDeleteOrder={handleDeleteServiceOrder}
+                      onUpdateTransaction={handleUpdateTransaction}
                       onOpenNewOrderModal={() => setIsServiceOrderModalOpen(true)}
                     />
                   )}
@@ -444,6 +445,7 @@ export default function App() {
             allTransactions={transactions}
             allOrders={serviceOrders}
             onSaveOrder={handleSaveServiceOrder}
+            onUpdateOrder={handleUpdateServiceOrder}
           />
         )}
 

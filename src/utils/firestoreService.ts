@@ -290,11 +290,12 @@ export async function deleteUserFromFirestore(userId: string): Promise<boolean> 
 }
 
 /**
- * Export transactions to CSV file with UTF-8 BOM for Excel
+ * Export transactions to CSV file with UTF-8 BOM for Excel, including Ingresos/Egresos/Neto summary
  */
 export function exportTransactionsToCSV(
   transactions: Transaction[],
-  filename = 'movimientos_compufast.csv'
+  filename = 'movimientos_compufast.csv',
+  dateRangeLabel?: string
 ) {
   const headers = [
     'Código',
@@ -317,6 +318,14 @@ export function exportTransactionsToCSV(
     return `"${str}"`;
   };
 
+  let totalIngresos = 0;
+  let totalEgresos = 0;
+  for (const tx of transactions) {
+    if (tx.tipo === 'ingreso') totalIngresos += tx.monto;
+    else totalEgresos += tx.monto;
+  }
+  const saldoNeto = totalIngresos - totalEgresos;
+
   const csvRows = [
     headers.join(','),
     ...transactions.map((tx) =>
@@ -327,7 +336,7 @@ export function exportTransactionsToCSV(
         escapeCSV(tx.tipo.toUpperCase()),
         escapeCSV(tx.concepto),
         escapeCSV(tx.categoria),
-        tx.monto.toFixed(2),
+        (tx.tipo === 'egreso' ? -tx.monto : tx.monto).toFixed(2),
         escapeCSV(tx.metodoPago),
         escapeCSV(tx.tecnicoNombre),
         escapeCSV(tx.cliente || ''),
@@ -335,6 +344,34 @@ export function exportTransactionsToCSV(
         escapeCSV(tx.equipoDetalle || ''),
       ].join(',')
     ),
+    '',
+    [
+      escapeCSV('RESUMEN DE CUENTAS'),
+      escapeCSV(dateRangeLabel || 'Periodo Seleccionado'),
+      '""',
+      escapeCSV('TOTAL INGRESOS (+)'),
+      '""',
+      '""',
+      totalIngresos.toFixed(2),
+    ].join(','),
+    [
+      '""',
+      '""',
+      '""',
+      escapeCSV('TOTAL EGRESOS (-)'),
+      '""',
+      '""',
+      (-totalEgresos).toFixed(2),
+    ].join(','),
+    [
+      '""',
+      '""',
+      '""',
+      escapeCSV('SALDO NETO / GANANCIA'),
+      '""',
+      '""',
+      saldoNeto.toFixed(2),
+    ].join(','),
   ];
 
   const csvString = '\uFEFF' + csvRows.join('\r\n');
@@ -348,3 +385,4 @@ export function exportTransactionsToCSV(
   document.body.removeChild(link);
   URL.revokeObjectURL(url);
 }
+

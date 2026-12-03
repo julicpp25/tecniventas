@@ -41455,9 +41455,9 @@ async function deleteUserFromFirestore(userId) {
 	}
 }
 /**
-* Export transactions to CSV file with UTF-8 BOM for Excel
+* Export transactions to CSV file with UTF-8 BOM for Excel, including Ingresos/Egresos/Neto summary
 */
-function exportTransactionsToCSV(transactions, filename = "movimientos_compufast.csv") {
+function exportTransactionsToCSV(transactions, filename = "movimientos_compufast.csv", dateRangeLabel) {
 	const headers = [
 		"Código",
 		"Fecha",
@@ -41476,20 +41476,56 @@ function exportTransactionsToCSV(transactions, filename = "movimientos_compufast
 		if (val === null || val === void 0) return "\"\"";
 		return `"${String(val).replace(/"/g, "\"\"")}"`;
 	};
-	const csvString = "﻿" + [headers.join(","), ...transactions.map((tx) => [
-		escapeCSV(tx.code),
-		escapeCSV(tx.fecha),
-		escapeCSV(tx.hora),
-		escapeCSV(tx.tipo.toUpperCase()),
-		escapeCSV(tx.concepto),
-		escapeCSV(tx.categoria),
-		tx.monto.toFixed(2),
-		escapeCSV(tx.metodoPago),
-		escapeCSV(tx.tecnicoNombre),
-		escapeCSV(tx.cliente || ""),
-		escapeCSV(tx.clienteTelefono || ""),
-		escapeCSV(tx.equipoDetalle || "")
-	].join(","))].join("\r\n");
+	let totalIngresos = 0;
+	let totalEgresos = 0;
+	for (const tx of transactions) if (tx.tipo === "ingreso") totalIngresos += tx.monto;
+	else totalEgresos += tx.monto;
+	const saldoNeto = totalIngresos - totalEgresos;
+	const csvString = "﻿" + [
+		headers.join(","),
+		...transactions.map((tx) => [
+			escapeCSV(tx.code),
+			escapeCSV(tx.fecha),
+			escapeCSV(tx.hora),
+			escapeCSV(tx.tipo.toUpperCase()),
+			escapeCSV(tx.concepto),
+			escapeCSV(tx.categoria),
+			(tx.tipo === "egreso" ? -tx.monto : tx.monto).toFixed(2),
+			escapeCSV(tx.metodoPago),
+			escapeCSV(tx.tecnicoNombre),
+			escapeCSV(tx.cliente || ""),
+			escapeCSV(tx.clienteTelefono || ""),
+			escapeCSV(tx.equipoDetalle || "")
+		].join(",")),
+		"",
+		[
+			escapeCSV("RESUMEN DE CUENTAS"),
+			escapeCSV(dateRangeLabel || "Periodo Seleccionado"),
+			"\"\"",
+			escapeCSV("TOTAL INGRESOS (+)"),
+			"\"\"",
+			"\"\"",
+			totalIngresos.toFixed(2)
+		].join(","),
+		[
+			"\"\"",
+			"\"\"",
+			"\"\"",
+			escapeCSV("TOTAL EGRESOS (-)"),
+			"\"\"",
+			"\"\"",
+			(-totalEgresos).toFixed(2)
+		].join(","),
+		[
+			"\"\"",
+			"\"\"",
+			"\"\"",
+			escapeCSV("SALDO NETO / GANANCIA"),
+			"\"\"",
+			"\"\"",
+			saldoNeto.toFixed(2)
+		].join(",")
+	].join("\r\n");
 	const blob = new Blob([csvString], { type: "text/csv;charset=utf-8;" });
 	const url = URL.createObjectURL(blob);
 	const link = document.createElement("a");
@@ -63073,7 +63109,7 @@ function le() {
 	}, t.allowFsRead = void 0, t.loadImageFile = t.loadFile;
 }(E.API), function(e) {
 	function r() {
-		return (i.html2canvas ? Promise.resolve(i.html2canvas) : __vitePreload(() => import("./html2canvas-Dxa6yFRt.js").then((m) => /* @__PURE__ */ __toESM(m.default)), [])).catch(function(t) {
+		return (i.html2canvas ? Promise.resolve(i.html2canvas) : __vitePreload(() => import("./html2canvas-CL_rDcJZ.js").then((m) => /* @__PURE__ */ __toESM(m.default)), [])).catch(function(t) {
 			return Promise.reject(/* @__PURE__ */ new Error("Could not load html2canvas: " + t));
 		}).then(function(t) {
 			return t.default ? t.default : t;
@@ -64240,7 +64276,7 @@ function le() {
 		ignoreAnimation: !0,
 		ignoreDimensions: !0
 	}, d = this;
-	return (i.canvg ? Promise.resolve(i.canvg) : __vitePreload(() => import("./index.es-BV8VG2CJ.js"), [])).catch(function(t) {
+	return (i.canvg ? Promise.resolve(i.canvg) : __vitePreload(() => import("./index.es-r_6mw2iS.js"), [])).catch(function(t) {
 		return Promise.reject(/* @__PURE__ */ new Error("Could not load canvg: " + t));
 	}).then(function(t) {
 		return t.default ? t.default : t;
@@ -67544,43 +67580,232 @@ function generateServiceOrderPDFDoc(order, currency = "S/") {
 	doc.text(legalLines, 14, y + 4.5);
 	return doc;
 }
-function downloadServiceOrderPDF(order, currency = "S/") {
-	const doc = generateServiceOrderPDFDoc(order, currency);
+function getOrderPDFFileName(order) {
 	const cleanClient = (order.cliente || "Cliente").replace(/[^a-zA-Z0-9]/g, "_");
-	doc.save(`Orden_${order.code}_${cleanClient}.pdf`);
+	return `Orden_${order.code}_${cleanClient}.pdf`;
 }
-async function shareServiceOrderPDF(order, currency = "S/") {
-	const doc = generateServiceOrderPDFDoc(order, currency);
-	const cleanClient = (order.cliente || "Cliente").replace(/[^a-zA-Z0-9]/g, "_");
-	const fileName = `Orden_${order.code}_${cleanClient}.pdf`;
-	const pdfBlob = doc.output("blob");
-	const file = new File([pdfBlob], fileName, { type: "application/pdf" });
-	if (typeof navigator !== "undefined" && navigator.canShare && navigator.canShare({ files: [file] })) try {
-		await navigator.share({
-			title: `Orden de Ingreso ${order.code} - Compufast`,
-			text: buildServiceOrderWhatsAppText(order, currency),
-			files: [file]
-		});
-		return true;
-	} catch {}
-	doc.save(fileName);
-	return false;
+function downloadServiceOrderPDF(order, currency = "S/") {
+	generateServiceOrderPDFDoc(order, currency).save(getOrderPDFFileName(order));
 }
 function buildServiceOrderWhatsAppText(order, currency = "S/") {
 	const costo = Number(order.costoEstimado) || 0;
 	const adelanto = Number(order.adelanto) || 0;
 	const saldo = Math.max(0, costo - adelanto);
-	return `📋 *COMPUFAST - ORDEN DE INGRESO ${order.code}*\n📅 *Fecha:* ${order.fecha} · ${order.hora}\n👤 *Cliente:* ${order.cliente}\n💻 *Equipo Recibido:* ${order.tipoEquipo} - ${order.equipoModelo}\n🔌 *Accesorios:* ${order.accesorios || "Sin accesorios"}\n🔍 *Falla / Diagnóstico:* ${order.diagnostico}\n💰 *Presupuesto:* ${costo > 0 ? `${currency} ${costo.toFixed(2)}` : "Por confirmar"}` + (adelanto > 0 ? ` (Adelanto: ${currency} ${adelanto.toFixed(2)} | Saldo: ${currency} ${saldo.toFixed(2)})` : "") + `\n👷 *Recibido por:* ${order.tecnicoNombre}\n\n⚠️ *${MANDATORY_LEGAL_TEXT}*`;
+	return `📋 *COMPUFAST - ORDEN DE INGRESO ${order.code}*\n📅 *Fecha:* ${order.fecha} · ${order.hora}\n👤 *Cliente:* ${order.cliente}\n` + (order.clienteTelefono ? `📱 *Celular:* ${order.clienteTelefono}\n` : "") + `💻 *Equipo Recibido:* ${order.tipoEquipo} - ${order.equipoModelo}\n🔌 *Accesorios:* ${order.accesorios || "Sin accesorios"}\n🔍 *Falla / Diagnóstico:* ${order.diagnostico}\n💰 *Presupuesto:* ${costo > 0 ? `${currency} ${costo.toFixed(2)}` : "Por confirmar"}` + (adelanto > 0 ? ` (Adelanto: ${currency} ${adelanto.toFixed(2)} | Saldo: ${currency} ${saldo.toFixed(2)})` : "") + `\n👷 *Recibido por:* ${order.tecnicoNombre}\n\n⚠️ *${MANDATORY_LEGAL_TEXT}*`;
 }
-function openServiceOrderWhatsApp(order, currency = "S/") {
+function buildServiceOrderWhatsAppUrl(order, currency = "S/") {
 	const cleanPhone = (order.clienteTelefono || "").replace(/\D/g, "");
 	const phoneWithCountry = cleanPhone.length === 9 ? `51${cleanPhone}` : cleanPhone;
 	const text = buildServiceOrderWhatsAppText(order, currency);
-	const waUrl = phoneWithCountry ? `https://wa.me/${phoneWithCountry}?text=${encodeURIComponent(text)}` : `https://wa.me/?text=${encodeURIComponent(text)}`;
-	window.open(waUrl, "_blank", "noopener,noreferrer");
+	return phoneWithCountry ? `https://wa.me/${phoneWithCountry}?text=${encodeURIComponent(text)}` : `https://wa.me/?text=${encodeURIComponent(text)}`;
+}
+function openExternalLinkSafely(url) {
+	const a = document.createElement("a");
+	a.href = url;
+	a.target = "_blank";
+	a.rel = "noopener noreferrer";
+	document.body.appendChild(a);
+	a.click();
+	document.body.removeChild(a);
+}
+function openServiceOrderWhatsApp(order, currency = "S/") {
+	openExternalLinkSafely(buildServiceOrderWhatsAppUrl(order, currency));
+}
+/**
+* Unblocked Send PDF to Client:
+* 1. Tries native Web Share API with PDF file if available on Android/iOS browser.
+* 2. If blocked by iframe/WebView or on PC, automatically downloads the PDF file AND opens the customer's WhatsApp chat with the order details ready to send.
+*/
+async function shareServiceOrderPDF(order, currency = "S/") {
+	const doc = generateServiceOrderPDFDoc(order, currency);
+	const fileName = getOrderPDFFileName(order);
+	try {
+		const pdfBlob = doc.output("blob");
+		const file = new File([pdfBlob], fileName, { type: "application/pdf" });
+		if (typeof navigator !== "undefined" && typeof navigator.share === "function" && typeof navigator.canShare === "function" && navigator.canShare({ files: [file] })) {
+			await navigator.share({
+				title: `Orden de Ingreso ${order.code} - Compufast`,
+				text: buildServiceOrderWhatsAppText(order, currency),
+				files: [file]
+			});
+			return "shared";
+		}
+	} catch (err) {
+		if (err && err.name === "AbortError") return "shared";
+	}
+	doc.save(fileName);
+	openServiceOrderWhatsApp(order, currency);
+	return "downloaded_and_whatsapp";
+}
+function downloadTransactionsReportPDF(transactions, options = {}) {
+	const currency = options.currency || "S/";
+	const doc = new E({
+		orientation: "portrait",
+		unit: "mm",
+		format: "a4"
+	});
+	const pageWidth = doc.internal.pageSize.getWidth();
+	const pageHeight = doc.internal.pageSize.getHeight();
+	const margin = 12;
+	const contentWidth = pageWidth - 24;
+	let y = 12;
+	let totalIngresos = 0;
+	let totalEgresos = 0;
+	const byMethod = {};
+	for (const tx of transactions) {
+		const method = tx.metodoPago || "Efectivo";
+		if (!byMethod[method]) byMethod[method] = {
+			ingresos: 0,
+			egresos: 0
+		};
+		if (tx.tipo === "ingreso") {
+			totalIngresos += tx.monto;
+			byMethod[method].ingresos += tx.monto;
+		} else {
+			totalEgresos += tx.monto;
+			byMethod[method].egresos += tx.monto;
+		}
+	}
+	const saldoNeto = totalIngresos - totalEgresos;
+	doc.setFillColor(15, 23, 42);
+	doc.roundedRect(margin, y, contentWidth, 24, 3, 3, "F");
+	doc.setTextColor(56, 189, 248);
+	doc.setFont("helvetica", "bold");
+	doc.setFontSize(16);
+	doc.text("COMPUFAST", 18, y + 9);
+	doc.setTextColor(255, 255, 255);
+	doc.setFontSize(11);
+	doc.text("REPORTE CONTABLE DE INGRESOS Y EGRESOS", 18, y + 16);
+	doc.setFont("helvetica", "normal");
+	doc.setFontSize(8.5);
+	doc.setTextColor(203, 213, 225);
+	const periodLabel = options.dateFrom || options.dateTo ? `Periodo: ${options.dateFrom || "Inicio"} al ${options.dateTo || "Hoy"}` : "Periodo: Historial Completo";
+	doc.text(periodLabel, 18, y + 21.5);
+	const nowStr = (/* @__PURE__ */ new Date()).toLocaleString("es-PE");
+	doc.text(`Emitido: ${nowStr}`, pageWidth - margin - 6, y + 9, { align: "right" });
+	doc.text(`Personal: ${options.techName || "Todos"}`, pageWidth - margin - 6, y + 15.5, { align: "right" });
+	doc.text(`Movimientos: ${transactions.length}`, pageWidth - margin - 6, y + 21.5, { align: "right" });
+	y += 29;
+	const boxWidth = (contentWidth - 6) / 3;
+	doc.setFillColor(236, 253, 245);
+	doc.setDrawColor(16, 185, 129);
+	doc.roundedRect(margin, y, boxWidth, 18, 2, 2, "FD");
+	doc.setFont("helvetica", "bold");
+	doc.setFontSize(8);
+	doc.setTextColor(6, 95, 70);
+	doc.text("TOTAL INGRESOS (+)", 16, y + 6);
+	doc.setFontSize(12);
+	doc.text(`${currency} ${totalIngresos.toFixed(2)}`, 16, y + 14);
+	const box2X = margin + boxWidth + 3;
+	doc.setFillColor(254, 242, 242);
+	doc.setDrawColor(244, 63, 94);
+	doc.roundedRect(box2X, y, boxWidth, 18, 2, 2, "FD");
+	doc.setFontSize(8);
+	doc.setTextColor(159, 18, 57);
+	doc.text("TOTAL EGRESOS / GASTOS (-)", box2X + 4, y + 6);
+	doc.setFontSize(12);
+	doc.text(`${currency} ${totalEgresos.toFixed(2)}`, box2X + 4, y + 14);
+	const box3X = margin + (boxWidth + 3) * 2;
+	doc.setFillColor(240, 249, 255);
+	doc.setDrawColor(2, 132, 199);
+	doc.roundedRect(box3X, y, boxWidth, 18, 2, 2, "FD");
+	doc.setFontSize(8);
+	doc.setTextColor(7, 89, 133);
+	doc.text("GANANCIA / SALDO NETO", box3X + 4, y + 6);
+	doc.setFontSize(12);
+	doc.text(`${saldoNeto >= 0 ? "" : "-"}${currency} ${Math.abs(saldoNeto).toFixed(2)}`, box3X + 4, y + 14);
+	y += 23;
+	const methodKeys = Object.keys(byMethod);
+	if (methodKeys.length > 0) {
+		doc.setFillColor(248, 250, 252);
+		doc.setDrawColor(226, 232, 240);
+		doc.roundedRect(margin, y, contentWidth, 10, 1.5, 1.5, "FD");
+		doc.setFont("helvetica", "bold");
+		doc.setFontSize(7.5);
+		doc.setTextColor(51, 65, 85);
+		const methodSummaries = methodKeys.map((m) => {
+			const net = byMethod[m].ingresos - byMethod[m].egresos;
+			return `${m}: +${currency}${byMethod[m].ingresos.toFixed(2)} / -${currency}${byMethod[m].egresos.toFixed(2)} (Neto: ${currency}${net.toFixed(2)})`;
+		});
+		const summaryLine = doc.splitTextToSize(`Desglose por Medio de Pago:  ${methodSummaries.join("   |   ")}`, contentWidth - 6);
+		doc.text(summaryLine[0], 15, y + 6.3);
+		y += 14;
+	}
+	const drawTableHeader = (topY) => {
+		doc.setFillColor(30, 41, 59);
+		doc.rect(margin, topY, contentWidth, 8, "F");
+		doc.setTextColor(255, 255, 255);
+		doc.setFont("helvetica", "bold");
+		doc.setFontSize(7.5);
+		doc.text("CODIGO", 14, topY + 5.3);
+		doc.text("FECHA / HORA", 32, topY + 5.3);
+		doc.text("CONCEPTO / CLIENTE / EQUIPO", 57, topY + 5.3);
+		doc.text("METODO", 134, topY + 5.3);
+		doc.text("PERSONAL", 156, topY + 5.3);
+		doc.text("MONTO", pageWidth - margin - 2, topY + 5.3, { align: "right" });
+		return topY + 8;
+	};
+	y = drawTableHeader(y);
+	doc.setFont("helvetica", "normal");
+	doc.setFontSize(7.5);
+	transactions.forEach((tx, index) => {
+		const clientExtra = [
+			tx.cliente ? `Cliente: ${tx.cliente}` : "",
+			tx.clienteTelefono ? `(${tx.clienteTelefono})` : "",
+			tx.equipoDetalle ? `[${tx.equipoDetalle}]` : ""
+		].filter(Boolean).join(" ");
+		const fullConcept = clientExtra ? `${tx.concepto} — ${clientExtra}` : tx.concepto;
+		const conceptLines = doc.splitTextToSize(fullConcept, 74);
+		const rowHeight = Math.max(7.5, conceptLines.length * 3.8 + 3);
+		if (y + rowHeight > pageHeight - 18) {
+			doc.addPage();
+			y = 14;
+			y = drawTableHeader(y);
+			doc.setFont("helvetica", "normal");
+			doc.setFontSize(7.5);
+		}
+		if (index % 2 === 0) {
+			doc.setFillColor(248, 250, 252);
+			doc.rect(margin, y, contentWidth, rowHeight, "F");
+		}
+		doc.setDrawColor(226, 232, 240);
+		doc.line(margin, y + rowHeight, pageWidth - margin, y + rowHeight);
+		doc.setTextColor(30, 41, 59);
+		doc.setFont("helvetica", "bold");
+		doc.text(tx.code, 14, y + 4.8);
+		doc.setFont("helvetica", "normal");
+		doc.text(`${tx.fecha} ${tx.hora}`, 32, y + 4.8);
+		doc.text(conceptLines, 57, y + 4.8);
+		doc.text(tx.metodoPago, 134, y + 4.8);
+		doc.text((tx.tecnicoNombre || "").slice(0, 14), 156, y + 4.8);
+		doc.setFont("helvetica", "bold");
+		if (tx.tipo === "ingreso") {
+			doc.setTextColor(5, 150, 105);
+			doc.text(`+${currency} ${tx.monto.toFixed(2)}`, pageWidth - margin - 2, y + 4.8, { align: "right" });
+		} else {
+			doc.setTextColor(225, 29, 72);
+			doc.text(`-${currency} ${tx.monto.toFixed(2)}`, pageWidth - margin - 2, y + 4.8, { align: "right" });
+		}
+		y += rowHeight;
+	});
+	if (y + 14 > pageHeight - 15) {
+		doc.addPage();
+		y = 15;
+	}
+	y += 3;
+	doc.setFillColor(15, 23, 42);
+	doc.roundedRect(margin, y, contentWidth, 10, 1.5, 1.5, "F");
+	doc.setTextColor(255, 255, 255);
+	doc.setFont("helvetica", "bold");
+	doc.setFontSize(8.5);
+	doc.text(`RESUMEN FINAL (${transactions.length} mov.):   INGRESOS: +${currency} ${totalIngresos.toFixed(2)}   |   EGRESOS: -${currency} ${totalEgresos.toFixed(2)}`, 16, y + 6.3);
+	doc.setTextColor(56, 189, 248);
+	doc.text(`NETO: ${currency} ${saldoNeto.toFixed(2)}`, pageWidth - margin - 4, y + 6.3, { align: "right" });
+	const fileTag = options.dateFrom || options.dateTo ? `${options.dateFrom || "inicio"}_a_${options.dateTo || "hoy"}` : (/* @__PURE__ */ new Date()).toISOString().split("T")[0];
+	doc.save(`Reporte_Cuentas_Compufast_${fileTag}.pdf`);
 }
 // src/components/ServiceOrderModal.tsx
-var DEVICE_TYPES = [
+var DEVICE_TYPES$1 = [
 	{
 		type: "Laptop",
 		label: "Laptop",
@@ -67609,7 +67834,7 @@ var QUICK_ACCESSORIES = [
 	"Con bolso/funda",
 	"Solo equipo"
 ];
-var ServiceOrderModal = ({ isOpen, onClose, currentUser, currency, allTransactions, allOrders, onSaveOrder }) => {
+var ServiceOrderModal = ({ isOpen, onClose, currentUser, currency, allTransactions, allOrders, onSaveOrder, onUpdateOrder }) => {
 	const [tipoEquipo, setTipoEquipo] = (0, import_react.useState)("Laptop");
 	const [equipoModelo, setEquipoModelo] = (0, import_react.useState)("");
 	const [accesorios, setAccesorios] = (0, import_react.useState)("Con cargador");
@@ -67622,6 +67847,8 @@ var ServiceOrderModal = ({ isOpen, onClose, currentUser, currency, allTransactio
 	const [voiceHint, setVoiceHint] = (0, import_react.useState)(null);
 	const recognitionRef = (0, import_react.useRef)(null);
 	const [createdOrder, setCreatedOrder] = (0, import_react.useState)(null);
+	const [isEditingCreated, setIsEditingCreated] = (0, import_react.useState)(false);
+	const [feedbackMsg, setFeedbackMsg] = (0, import_react.useState)(null);
 	const [errorMsg, setErrorMsg] = (0, import_react.useState)(null);
 	const knownCustomers = (0, import_react.useMemo)(() => {
 		const map = /* @__PURE__ */ new Map();
@@ -67719,6 +67946,7 @@ var ServiceOrderModal = ({ isOpen, onClose, currentUser, currency, allTransactio
 	};
 	const handleResetAndClose = () => {
 		setCreatedOrder(null);
+		setIsEditingCreated(false);
 		setEquipoModelo("");
 		setDiagnostico("");
 		setCliente("");
@@ -67726,8 +67954,22 @@ var ServiceOrderModal = ({ isOpen, onClose, currentUser, currency, allTransactio
 		setCostoEstimado("");
 		setAdelanto("");
 		setErrorMsg(null);
+		setFeedbackMsg(null);
 		setVoiceHint(null);
 		onClose();
+	};
+	const handleStartEditCreatedOrder = () => {
+		if (!createdOrder) return;
+		setCliente(createdOrder.cliente);
+		setClienteTelefono(createdOrder.clienteTelefono || "");
+		setTipoEquipo(createdOrder.tipoEquipo);
+		setEquipoModelo(createdOrder.equipoModelo);
+		setAccesorios(createdOrder.accesorios);
+		setDiagnostico(createdOrder.diagnostico);
+		setCostoEstimado(createdOrder.costoEstimado ? String(createdOrder.costoEstimado) : "");
+		setAdelanto(createdOrder.adelanto ? String(createdOrder.adelanto) : "");
+		setIsEditingCreated(true);
+		setFeedbackMsg(null);
 	};
 	const handleSubmit = async (e) => {
 		e.preventDefault();
@@ -67744,6 +67986,24 @@ var ServiceOrderModal = ({ isOpen, onClose, currentUser, currency, allTransactio
 		setErrorMsg(null);
 		playSuccessSound();
 		triggerHaptic(70);
+		if (createdOrder && isEditingCreated) {
+			const updatedOrder = {
+				...createdOrder,
+				cliente: cliente.trim(),
+				clienteTelefono: clienteTelefono.trim(),
+				tipoEquipo,
+				equipoModelo: equipoModelo.trim() || tipoEquipo,
+				accesorios: accesorios.trim() || "Sin accesorios",
+				diagnostico: diagnostico.trim() || "Revisión y diagnóstico en taller",
+				costoEstimado: parseFloat(costoEstimado) || 0,
+				adelanto: parseFloat(adelanto) || 0
+			};
+			if (onUpdateOrder) await onUpdateOrder(updatedOrder);
+			setCreatedOrder(updatedOrder);
+			setIsEditingCreated(false);
+			setFeedbackMsg("¡Datos corregidos y actualizados en el PDF!");
+			return;
+		}
 		const saved = await onSaveOrder({
 			cliente: cliente.trim(),
 			clienteTelefono: clienteTelefono.trim(),
@@ -67759,137 +68019,168 @@ var ServiceOrderModal = ({ isOpen, onClose, currentUser, currency, allTransactio
 		});
 		setCreatedOrder(saved);
 	};
-	if (createdOrder) return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-		className: "fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-3 overflow-y-auto animate-in fade-in duration-150",
-		children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-			className: "bg-slate-900 border border-slate-800 rounded-3xl p-5 max-w-sm w-full shadow-2xl my-auto flex flex-col gap-3",
-			children: [
-				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-					className: "flex items-center justify-between border-b border-slate-800 pb-3",
-					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "flex items-center gap-2.5",
-						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-							className: "w-10 h-10 rounded-xl bg-emerald-950 border border-emerald-700/80 flex items-center justify-center text-emerald-400",
-							children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(CircleCheck, { className: "w-6 h-6" })
-						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("h3", {
-							className: "text-sm font-bold text-white",
-							children: [
-								"¡Orden ",
-								createdOrder.code,
-								" Generada!"
-							]
-						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-							className: "text-[11px] text-emerald-400 font-semibold",
-							children: "Guardada en Firebase en tiempo real"
-						})] })]
-					}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-						onClick: handleResetAndClose,
-						className: "p-1 text-slate-400 hover:text-white",
-						children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(X$1, { className: "w-5 h-5" })
-					})]
-				}),
-				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-					className: "bg-slate-950 border border-slate-800 rounded-2xl p-3.5 text-xs flex flex-col gap-1.5",
-					children: [
-						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: "flex items-center justify-between text-[11px] text-slate-400",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-								className: "font-mono font-bold text-sky-400",
-								children: createdOrder.code
-							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: [
-								createdOrder.fecha,
-								" · ",
-								createdOrder.hora
-							] })]
-						}),
-						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
-							className: "text-slate-200 font-bold",
-							children: [
-								"👤 Cliente: ",
-								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-									className: "text-white",
-									children: createdOrder.cliente
-								}),
-								createdOrder.clienteTelefono ? ` (${createdOrder.clienteTelefono})` : ""
-							]
-						}),
-						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
-							className: "text-sky-300 font-semibold",
-							children: [
-								"💻 Equipo: ",
-								createdOrder.tipoEquipo,
-								" - ",
-								createdOrder.equipoModelo
-							]
-						}),
-						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
-							className: "text-slate-400 text-[11px]",
-							children: ["🔌 Accesorios: ", createdOrder.accesorios]
-						}),
-						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
-							className: "text-slate-200 bg-slate-900/90 p-2 rounded-xl border border-slate-800 mt-1",
-							children: [
-								"🔍 ",
-								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: "Diagnóstico / Falla:" }),
-								" ",
-								createdOrder.diagnostico
-							]
-						}),
-						(createdOrder.costoEstimado > 0 || createdOrder.adelanto > 0) && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: "flex items-center justify-between pt-1.5 border-t border-slate-800 text-[11px]",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: ["Presupuesto: ", /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("strong", { children: [
-								currency,
-								" ",
-								createdOrder.costoEstimado.toFixed(2)
-							] })] }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: ["Adelanto: ", /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("strong", { children: [
-								currency,
-								" ",
-								createdOrder.adelanto.toFixed(2)
-							] })] })]
-						})
-					]
-				}),
-				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-					className: "bg-rose-950/30 border border-rose-800/60 rounded-xl p-2.5 text-[10px] text-rose-200/90 leading-snug",
-					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", {
-						className: "text-rose-300 block mb-0.5",
-						children: "Cláusula incluida en el PDF:"
-					}), MANDATORY_LEGAL_TEXT]
-				}),
-				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-					className: "flex flex-col gap-2 mt-1",
-					children: [
-						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-							type: "button",
-							onClick: () => shareServiceOrderPDF(createdOrder, currency),
-							className: "w-full py-3 bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-2 shadow-lg shadow-sky-950/60 transition-colors cursor-pointer",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Share2, { className: "w-4 h-4" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Enviar / Compartir PDF de Orden al Cliente" })]
-						}),
-						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: "grid grid-cols-2 gap-2",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-								type: "button",
-								onClick: () => downloadServiceOrderPDF(createdOrder, currency),
-								className: "py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 border border-slate-700 transition-colors cursor-pointer",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(FileText, { className: "w-3.5 h-3.5 text-sky-400" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Descargar PDF" })]
-							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-								type: "button",
-								onClick: () => openServiceOrderWhatsApp(createdOrder, currency),
-								className: "py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 shadow-md transition-colors cursor-pointer",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(MessageCircle, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "WhatsApp Texto" })]
-							})]
-						}),
-						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-							type: "button",
+	if (createdOrder && !isEditingCreated) {
+		const waUrl = buildServiceOrderWhatsAppUrl(createdOrder, currency);
+		return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+			className: "fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-3 overflow-y-auto animate-in fade-in duration-150",
+			children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+				className: "bg-slate-900 border border-slate-800 rounded-3xl p-5 max-w-sm w-full shadow-2xl my-auto flex flex-col gap-3",
+				children: [
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "flex items-center justify-between border-b border-slate-800 pb-3",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "flex items-center gap-2.5",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+								className: "w-10 h-10 rounded-xl bg-emerald-950 border border-emerald-700/80 flex items-center justify-center text-emerald-400",
+								children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(CircleCheck, { className: "w-6 h-6" })
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("h3", {
+								className: "text-sm font-bold text-white",
+								children: [
+									"¡Orden ",
+									createdOrder.code,
+									" Lista!"
+								]
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+								className: "text-[11px] text-emerald-400 font-semibold",
+								children: "Guardada en Firebase en tiempo real"
+							})] })]
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 							onClick: handleResetAndClose,
-							className: "w-full py-2 text-xs text-slate-400 hover:text-white font-semibold mt-1 cursor-pointer",
-							children: "Cerrar y Volver"
-						})
-					]
-				})
-			]
-		})
-	});
+							className: "p-1 text-slate-400 hover:text-white cursor-pointer",
+							children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(X$1, { className: "w-5 h-5" })
+						})]
+					}),
+					feedbackMsg && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+						className: "bg-emerald-950/90 border border-emerald-700 text-emerald-300 text-xs py-2 px-3 rounded-xl text-center font-bold",
+						children: feedbackMsg
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "bg-slate-950 border border-slate-800 rounded-2xl p-3.5 text-xs flex flex-col gap-1.5",
+						children: [
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "flex items-center justify-between text-[11px] text-slate-400",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+									className: "font-mono font-bold text-sky-400",
+									children: createdOrder.code
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+									type: "button",
+									onClick: handleStartEditCreatedOrder,
+									className: "flex items-center gap-1 px-2 py-0.5 bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 rounded-lg font-bold text-[11px] transition-colors cursor-pointer",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Pen, { className: "w-3 h-3" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Editar Datos / Celular" })]
+								})]
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+								className: "text-slate-200 font-bold",
+								children: [
+									"👤 Cliente: ",
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+										className: "text-white",
+										children: createdOrder.cliente
+									}),
+									createdOrder.clienteTelefono ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+										className: "text-emerald-400",
+										children: [
+											" (",
+											createdOrder.clienteTelefono,
+											")"
+										]
+									}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+										className: "text-rose-400 text-[11px]",
+										children: " (Sin celular)"
+									})
+								]
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+								className: "text-sky-300 font-semibold",
+								children: [
+									"💻 Equipo: ",
+									createdOrder.tipoEquipo,
+									" - ",
+									createdOrder.equipoModelo
+								]
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+								className: "text-slate-400 text-[11px]",
+								children: ["🔌 Accesorios: ", createdOrder.accesorios]
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+								className: "text-slate-200 bg-slate-900/90 p-2 rounded-xl border border-slate-800 mt-1",
+								children: [
+									"🔍 ",
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: "Diagnóstico / Falla:" }),
+									" ",
+									createdOrder.diagnostico
+								]
+							}),
+							(createdOrder.costoEstimado > 0 || createdOrder.adelanto > 0) && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "flex items-center justify-between pt-1.5 border-t border-slate-800 text-[11px]",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: ["Presupuesto: ", /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("strong", { children: [
+									currency,
+									" ",
+									createdOrder.costoEstimado.toFixed(2)
+								] })] }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: ["Adelanto: ", /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("strong", { children: [
+									currency,
+									" ",
+									createdOrder.adelanto.toFixed(2)
+								] })] })]
+							})
+						]
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "bg-rose-950/30 border border-rose-800/60 rounded-xl p-2.5 text-[10px] text-rose-200/90 leading-snug",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", {
+							className: "text-rose-300 block mb-0.5",
+							children: "Cláusula incluida en el PDF:"
+						}), MANDATORY_LEGAL_TEXT]
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "flex flex-col gap-2 mt-1",
+						children: [
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("a", {
+								href: waUrl,
+								target: "_blank",
+								rel: "noopener noreferrer",
+								onClick: () => {
+									triggerHaptic(50);
+									downloadServiceOrderPDF(createdOrder, currency);
+									setFeedbackMsg("¡PDF descargado y WhatsApp abierto! Adjunta el PDF descargado en el chat.");
+								},
+								className: "w-full py-3 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-2 shadow-lg shadow-emerald-950/60 transition-colors cursor-pointer no-underline",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(MessageCircle, { className: "w-4 h-4" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Enviar por WhatsApp + Descargar PDF" })]
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "grid grid-cols-2 gap-2",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+									type: "button",
+									onClick: async () => {
+										triggerHaptic(40);
+										if (await shareServiceOrderPDF(createdOrder, currency) === "downloaded_and_whatsapp") setFeedbackMsg("PDF descargado y WhatsApp abierto.");
+									},
+									className: "py-2.5 bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 transition-colors cursor-pointer",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Share2, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Compartir PDF" })]
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+									type: "button",
+									onClick: () => {
+										triggerHaptic(40);
+										downloadServiceOrderPDF(createdOrder, currency);
+										setFeedbackMsg("¡Archivo PDF descargado en tu dispositivo!");
+									},
+									className: "py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 border border-slate-700 transition-colors cursor-pointer",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(FileText, { className: "w-3.5 h-3.5 text-sky-400" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Solo Bajar PDF" })]
+								})]
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+								type: "button",
+								onClick: handleResetAndClose,
+								className: "w-full py-2 text-xs text-slate-400 hover:text-white font-semibold mt-1 cursor-pointer",
+								children: "Cerrar y Volver"
+							})
+						]
+					})
+				]
+			})
+		});
+	}
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 		className: "fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-3",
 		children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
@@ -67899,12 +68190,15 @@ var ServiceOrderModal = ({ isOpen, onClose, currentUser, currency, allTransactio
 					className: "flex items-center justify-between pb-3 border-b border-slate-800",
 					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("h3", {
 						className: "text-base font-bold text-white flex items-center gap-1.5",
-						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Wrench, { className: "w-4 h-4 text-amber-400" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Nueva Orden de Ingreso (Taller)" })]
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Wrench, { className: "w-4 h-4 text-amber-400" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: isEditingCreated && createdOrder ? `Editar Orden ${createdOrder.code}` : "Nueva Orden de Ingreso (Taller)" })]
 					}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
 						className: "text-[11px] text-slate-400",
-						children: "Recepción de Laptop, Impresora o PC con orden PDF"
+						children: isEditingCreated ? "Corrige el celular, nombre del cliente o detalles del equipo" : "Recepción de Laptop, Impresora o PC con orden PDF"
 					})] }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-						onClick: handleResetAndClose,
+						onClick: () => {
+							if (isEditingCreated) setIsEditingCreated(false);
+							else handleResetAndClose();
+						},
 						className: "p-1.5 text-slate-400 hover:text-white bg-slate-800 rounded-lg transition-colors cursor-pointer",
 						children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(X$1, { className: "w-5 h-5" })
 					})]
@@ -67997,7 +68291,7 @@ var ServiceOrderModal = ({ isOpen, onClose, currentUser, currency, allTransactio
 								}),
 								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 									className: "grid grid-cols-4 gap-1.5",
-									children: DEVICE_TYPES.map((dt) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+									children: DEVICE_TYPES$1.map((dt) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 										type: "button",
 										onClick: () => {
 											setTipoEquipo(dt.type);
@@ -68094,7 +68388,7 @@ var ServiceOrderModal = ({ isOpen, onClose, currentUser, currency, allTransactio
 						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 							type: "submit",
 							className: "w-full py-3.5 bg-gradient-to-r from-amber-500 to-amber-400 hover:from-amber-400 hover:to-amber-300 text-slate-950 font-black text-xs uppercase tracking-wider rounded-xl flex items-center justify-center gap-2 shadow-xl cursor-pointer",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Plus, { className: "w-4 h-4 stroke-[3]" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Guardar y Generar Orden PDF" })]
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Plus, { className: "w-4 h-4 stroke-[3]" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: isEditingCreated ? "Guardar Cambios y Actualizar PDF" : "Guardar y Generar Orden PDF" })]
 						})
 					]
 				})
@@ -68694,16 +68988,46 @@ var AdminDashboard = ({ transactions, users, currency, onNavigateToHistory }) =>
 	});
 };
 // src/components/AdminHistory.tsx
+function getLocalISODate(d = /* @__PURE__ */ new Date()) {
+	return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
 var AdminHistory = ({ transactions, users, currency, onUpdateTransaction, onDeleteTransaction, onSyncAll, onSelectCustomer }) => {
 	const [searchTerm, setSearchTerm] = (0, import_react.useState)("");
 	const [filterType, setFilterType] = (0, import_react.useState)("all");
 	const [selectedTech, setSelectedTech] = (0, import_react.useState)("all");
+	const [dateFrom, setDateFrom] = (0, import_react.useState)("");
+	const [dateTo, setDateTo] = (0, import_react.useState)("");
+	const [activePreset, setActivePreset] = (0, import_react.useState)("all");
 	const [editingTx, setEditingTx] = (0, import_react.useState)(null);
 	const [deletingId, setDeletingId] = (0, import_react.useState)(null);
 	const [isSyncing, setIsSyncing] = (0, import_react.useState)(false);
 	const [syncStatusMsg, setSyncStatusMsg] = (0, import_react.useState)(null);
+	const applyDatePreset = (preset) => {
+		triggerHaptic(25);
+		setActivePreset(preset);
+		const today = /* @__PURE__ */ new Date();
+		const todayStr = getLocalISODate(today);
+		if (preset === "all") {
+			setDateFrom("");
+			setDateTo("");
+		} else if (preset === "today") {
+			setDateFrom(todayStr);
+			setDateTo(todayStr);
+		} else if (preset === "week") {
+			const weekAgo = new Date(today);
+			weekAgo.setDate(today.getDate() - 6);
+			setDateFrom(getLocalISODate(weekAgo));
+			setDateTo(todayStr);
+		} else if (preset === "month") {
+			const firstOfMonth = new Date(today.getFullYear(), today.getMonth(), 1);
+			setDateFrom(getLocalISODate(firstOfMonth));
+			setDateTo(todayStr);
+		}
+	};
 	const filteredList = (0, import_react.useMemo)(() => {
 		return transactions.filter((tx) => {
+			if (dateFrom && tx.fecha < dateFrom) return false;
+			if (dateTo && tx.fecha > dateTo) return false;
 			if (filterType !== "all" && tx.tipo !== filterType) return false;
 			if (selectedTech !== "all" && tx.tecnicoId !== selectedTech) return false;
 			if (searchTerm.trim()) {
@@ -68721,13 +69045,51 @@ var AdminHistory = ({ transactions, users, currency, onUpdateTransaction, onDele
 		});
 	}, [
 		transactions,
+		dateFrom,
+		dateTo,
 		filterType,
 		selectedTech,
 		searchTerm
 	]);
+	const periodSummary = (0, import_react.useMemo)(() => {
+		let ingresos = 0;
+		let egresos = 0;
+		for (const tx of filteredList) if (tx.tipo === "ingreso") ingresos += tx.monto;
+		else egresos += tx.monto;
+		return {
+			ingresos,
+			egresos,
+			neto: ingresos - egresos
+		};
+	}, [filteredList]);
+	const dateRangeLabel = (0, import_react.useMemo)(() => {
+		if (dateFrom && dateTo) return dateFrom === dateTo ? `Día ${dateFrom}` : `Del ${dateFrom} al ${dateTo}`;
+		if (dateFrom) return `Desde ${dateFrom}`;
+		if (dateTo) return `Hasta ${dateTo}`;
+		return "Todo el Historial";
+	}, [dateFrom, dateTo]);
+	const selectedTechName = (0, import_react.useMemo)(() => {
+		if (selectedTech === "all") return "Todos los técnicos";
+		return users.find((u) => u.id === selectedTech)?.name || "Técnico";
+	}, [selectedTech, users]);
 	const handleExportCSV = () => {
 		triggerHaptic(40);
-		exportTransactionsToCSV(filteredList, `reporte_compufast_${(/* @__PURE__ */ new Date()).toISOString().split("T")[0]}.csv`);
+		const fileTag = dateFrom || dateTo ? `${dateFrom || "inicio"}_a_${dateTo || "hoy"}` : getLocalISODate();
+		exportTransactionsToCSV(filteredList, `Reporte_Excel_Compufast_${fileTag}.csv`, dateRangeLabel);
+		setSyncStatusMsg(`¡Reporte Excel descargado (${filteredList.length} movimientos)!`);
+		setTimeout(() => setSyncStatusMsg(null), 3500);
+	};
+	const handleExportPDF = () => {
+		triggerHaptic(40);
+		downloadTransactionsReportPDF(filteredList, {
+			dateFrom,
+			dateTo,
+			techName: selectedTechName,
+			filterType,
+			currency
+		});
+		setSyncStatusMsg(`¡Reporte PDF Contable descargado (${filteredList.length} movimientos)!`);
+		setTimeout(() => setSyncStatusMsg(null), 3500);
 	};
 	const handleConfirmDelete = () => {
 		if (deletingId) {
@@ -68758,40 +69120,172 @@ var AdminHistory = ({ transactions, users, currency, onUpdateTransaction, onDele
 		className: "flex flex-col h-full bg-slate-950 text-slate-100 overflow-y-auto pb-6",
 		children: [
 			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-				className: "p-4 border-b border-slate-900 bg-slate-900/40 sticky top-0 z-10 backdrop-blur-md",
+				className: "p-4 border-b border-slate-900 bg-slate-900/40",
 				children: [
 					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "flex items-center justify-between mb-3",
+						className: "flex items-center justify-between gap-2 mb-3",
 						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", {
 							className: "text-base font-bold text-white tracking-tight",
-							children: "Historial de Registros"
+							children: "Historial y Reporte de Cuentas"
 						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
 							className: "text-[11px] text-slate-400",
 							children: [
 								filteredList.length,
 								" de ",
 								transactions.length,
-								" movimientos en Firebase"
+								" movimientos (",
+								dateRangeLabel,
+								")"
 							]
-						})] }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: "flex items-center gap-1.5",
-							children: [onSyncAll && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-								onClick: handleSyncClick,
-								disabled: isSyncing,
-								className: "flex items-center gap-1.5 px-2.5 py-1.5 bg-sky-950/80 hover:bg-sky-900 text-sky-300 text-xs font-semibold rounded-lg border border-sky-800/80 transition-colors disabled:opacity-50 cursor-pointer",
-								title: "Actualizar movimientos en tiempo real",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(RefreshCw, { className: `w-3.5 h-3.5 text-sky-400 ${isSyncing ? "animate-spin" : ""}` }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: isSyncing ? "..." : "Actualizar" })]
-							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-								onClick: handleExportCSV,
-								className: "flex items-center gap-1.5 px-2.5 py-1.5 bg-emerald-950/80 hover:bg-emerald-900 text-emerald-300 text-xs font-semibold rounded-lg border border-emerald-800/80 transition-colors cursor-pointer",
-								title: "Descargar reporte en Excel / CSV",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Download, { className: "w-3.5 h-3.5 text-emerald-400" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Excel" })]
-							})]
+						})] }), onSyncAll && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+							onClick: handleSyncClick,
+							disabled: isSyncing,
+							className: "flex items-center gap-1 px-2.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-sky-300 text-[11px] font-semibold rounded-xl border border-slate-800 transition-colors disabled:opacity-50 cursor-pointer shrink-0",
+							title: "Actualizar movimientos en tiempo real",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(RefreshCw, { className: `w-3.5 h-3.5 text-sky-400 ${isSyncing ? "animate-spin" : ""}` }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: isSyncing ? "..." : "Actualizar" })]
 						})]
 					}),
 					syncStatusMsg && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "mb-2 py-1.5 px-3 rounded-xl bg-emerald-950/90 border border-emerald-800/80 text-emerald-300 text-xs font-medium flex items-center justify-between animate-in fade-in",
+						className: "mb-2.5 py-1.5 px-3 rounded-xl bg-emerald-950/90 border border-emerald-800/80 text-emerald-300 text-xs font-medium flex items-center justify-between animate-in fade-in",
 						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: syncStatusMsg }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Check, { className: "w-3.5 h-3.5 text-emerald-400 shrink-0" })]
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "bg-slate-900/90 border border-slate-800 rounded-2xl p-3 mb-2.5 flex flex-col gap-2",
+						children: [
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "flex items-center justify-between",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+									className: "text-[11px] font-bold text-sky-400 uppercase tracking-wider flex items-center gap-1.5",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Calendar, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Seleccionar Fechas para Sacar Cuenta" })]
+								}), (dateFrom || dateTo) && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+									type: "button",
+									onClick: () => applyDatePreset("all"),
+									className: "text-[10px] font-bold text-slate-400 hover:text-white underline cursor-pointer",
+									children: "Ver todo"
+								})]
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "grid grid-cols-4 gap-1.5",
+								children: [
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+										type: "button",
+										onClick: () => applyDatePreset("today"),
+										className: `py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${activePreset === "today" ? "bg-sky-600 text-white border-sky-500" : "bg-slate-950 text-slate-400 border-slate-800 hover:text-slate-200"}`,
+										children: "Hoy"
+									}),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+										type: "button",
+										onClick: () => applyDatePreset("week"),
+										className: `py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${activePreset === "week" ? "bg-sky-600 text-white border-sky-500" : "bg-slate-950 text-slate-400 border-slate-800 hover:text-slate-200"}`,
+										children: "7 Días"
+									}),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+										type: "button",
+										onClick: () => applyDatePreset("month"),
+										className: `py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${activePreset === "month" ? "bg-sky-600 text-white border-sky-500" : "bg-slate-950 text-slate-400 border-slate-800 hover:text-slate-200"}`,
+										children: "Este Mes"
+									}),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+										type: "button",
+										onClick: () => applyDatePreset("all"),
+										className: `py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${activePreset === "all" ? "bg-sky-600 text-white border-sky-500" : "bg-slate-950 text-slate-400 border-slate-800 hover:text-slate-200"}`,
+										children: "Todo"
+									})
+								]
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "grid grid-cols-2 gap-2",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
+									className: "text-[10px] font-semibold text-slate-400 block mb-0.5",
+									children: "Desde fecha:"
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+									type: "date",
+									value: dateFrom,
+									onChange: (e) => {
+										setDateFrom(e.target.value);
+										setActivePreset("custom");
+									},
+									className: "w-full bg-slate-950 text-white text-xs px-2.5 py-1.5 rounded-xl border border-slate-800 focus:outline-none focus:border-sky-500 font-medium"
+								})] }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
+									className: "text-[10px] font-semibold text-slate-400 block mb-0.5",
+									children: "Hasta fecha:"
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+									type: "date",
+									value: dateTo,
+									onChange: (e) => {
+										setDateTo(e.target.value);
+										setActivePreset("custom");
+									},
+									className: "w-full bg-slate-950 text-white text-xs px-2.5 py-1.5 rounded-xl border border-slate-800 focus:outline-none focus:border-sky-500 font-medium"
+								})] })]
+							})
+						]
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "bg-slate-900 border border-slate-800 rounded-2xl p-3 mb-2.5",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "grid grid-cols-3 gap-2 mb-2.5",
+							children: [
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "bg-emerald-950/40 border border-emerald-800/60 rounded-xl p-2",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+										className: "text-[9px] font-bold uppercase text-emerald-400 block",
+										children: "Ingresos (+)"
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+										className: "text-xs sm:text-sm font-black text-emerald-300",
+										children: [
+											currency,
+											" ",
+											periodSummary.ingresos.toFixed(2)
+										]
+									})]
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "bg-rose-950/40 border border-rose-800/60 rounded-xl p-2",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+										className: "text-[9px] font-bold uppercase text-rose-400 block",
+										children: "Egresos (-)"
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+										className: "text-xs sm:text-sm font-black text-rose-300",
+										children: [
+											currency,
+											" ",
+											periodSummary.egresos.toFixed(2)
+										]
+									})]
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "bg-sky-950/50 border border-sky-700/70 rounded-xl p-2",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+										className: "text-[9px] font-bold uppercase text-sky-300 block",
+										children: "Saldo Neto"
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+										className: `text-xs sm:text-sm font-black ${periodSummary.neto >= 0 ? "text-white" : "text-rose-400"}`,
+										children: [
+											periodSummary.neto < 0 ? "-" : "",
+											currency,
+											" ",
+											Math.abs(periodSummary.neto).toFixed(2)
+										]
+									})]
+								})
+							]
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "grid grid-cols-2 gap-2",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+								type: "button",
+								onClick: handleExportCSV,
+								disabled: filteredList.length === 0,
+								className: "py-2 px-3 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white text-xs font-bold rounded-xl flex items-center justify-center gap-1.5 shadow transition-colors cursor-pointer",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Download, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Exportar Excel" })]
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+								type: "button",
+								onClick: handleExportPDF,
+								disabled: filteredList.length === 0,
+								className: "py-2 px-3 bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-white text-xs font-bold rounded-xl flex items-center justify-center gap-1.5 shadow transition-colors cursor-pointer",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(FileText, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Exportar PDF" })]
+							})]
+						})]
 					}),
 					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 						className: "relative mb-2.5",
@@ -68816,17 +69310,17 @@ var AdminHistory = ({ transactions, users, currency, onUpdateTransaction, onDele
 						children: [
 							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 								onClick: () => setFilterType("all"),
-								className: `px-2.5 py-1 rounded-lg font-semibold shrink-0 transition-colors ${filterType === "all" ? "bg-sky-600 text-white" : "bg-slate-900 text-slate-400 hover:text-slate-200 border border-slate-800"}`,
+								className: `px-2.5 py-1 rounded-lg font-semibold shrink-0 transition-colors cursor-pointer ${filterType === "all" ? "bg-sky-600 text-white" : "bg-slate-900 text-slate-400 hover:text-slate-200 border border-slate-800"}`,
 								children: "Todos"
 							}),
 							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 								onClick: () => setFilterType("ingreso"),
-								className: `px-2.5 py-1 rounded-lg font-semibold shrink-0 transition-colors flex items-center gap-1 ${filterType === "ingreso" ? "bg-emerald-600 text-white" : "bg-slate-900 text-slate-400 hover:text-slate-200 border border-slate-800"}`,
+								className: `px-2.5 py-1 rounded-lg font-semibold shrink-0 transition-colors flex items-center gap-1 cursor-pointer ${filterType === "ingreso" ? "bg-emerald-600 text-white" : "bg-slate-900 text-slate-400 hover:text-slate-200 border border-slate-800"}`,
 								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ArrowDownRight, { className: "w-3 h-3 text-emerald-400" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Ingresos" })]
 							}),
 							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 								onClick: () => setFilterType("egreso"),
-								className: `px-2.5 py-1 rounded-lg font-semibold shrink-0 transition-colors flex items-center gap-1 ${filterType === "egreso" ? "bg-rose-600 text-white" : "bg-slate-900 text-slate-400 hover:text-slate-200 border border-slate-800"}`,
+								className: `px-2.5 py-1 rounded-lg font-semibold shrink-0 transition-colors flex items-center gap-1 cursor-pointer ${filterType === "egreso" ? "bg-rose-600 text-white" : "bg-slate-900 text-slate-400 hover:text-slate-200 border border-slate-800"}`,
 								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ArrowUpRight, { className: "w-3 h-3 text-rose-400" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Egresos" })]
 							}),
 							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("select", {
@@ -68851,7 +69345,7 @@ var AdminHistory = ({ transactions, users, currency, onUpdateTransaction, onDele
 					className: "text-center py-12 text-slate-500",
 					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Funnel, { className: "w-8 h-8 mx-auto mb-2 text-slate-600" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
 						className: "text-xs font-semibold",
-						children: "No se encontraron movimientos con los filtros seleccionados."
+						children: "No hay movimientos en las fechas o filtros seleccionados."
 					})]
 				}) : filteredList.map((tx) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 					className: "bg-slate-900/90 border border-slate-800 rounded-xl p-3 flex flex-col gap-2 hover:border-slate-700 transition-colors",
@@ -68935,11 +69429,11 @@ var AdminHistory = ({ transactions, users, currency, onUpdateTransaction, onDele
 								})]
 							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 								className: "flex items-center gap-1",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 									onClick: () => setEditingTx(tx),
-									className: "p-1 text-slate-400 hover:text-sky-400 hover:bg-slate-800 rounded transition-colors cursor-pointer",
-									title: "Editar movimiento o agregar cliente",
-									children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Pen, { className: "w-3.5 h-3.5" })
+									className: "px-2 py-0.5 text-sky-300 hover:text-white bg-slate-800 hover:bg-slate-700 rounded-lg transition-colors flex items-center gap-1 text-[10px] font-bold cursor-pointer",
+									title: "Editar movimiento o datos del cliente",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Pen, { className: "w-3 h-3" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Editar" })]
 								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 									onClick: () => setDeletingId(tx.id || tx.code),
 									className: "p-1 text-slate-400 hover:text-rose-400 hover:bg-rose-950/40 rounded transition-colors cursor-pointer",
@@ -68997,24 +69491,38 @@ var AdminHistory = ({ transactions, users, currency, onUpdateTransaction, onDele
 						onSubmit: handleSaveEdit,
 						className: "flex flex-col gap-2.5",
 						children: [
-							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
-								className: "text-[11px] font-medium text-slate-400 block mb-1",
-								children: [
-									"Monto (",
-									currency,
-									")"
-								]
-							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-								type: "number",
-								step: "any",
-								required: true,
-								value: editingTx.monto,
-								onChange: (e) => setEditingTx({
-									...editingTx,
-									monto: parseFloat(e.target.value) || 0
-								}),
-								className: "w-full bg-slate-950 text-white border border-slate-800 rounded-xl px-3 py-1.5 text-sm font-bold focus:outline-none focus:border-sky-500"
-							})] }),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "grid grid-cols-2 gap-2",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+									className: "text-[11px] font-medium text-slate-400 block mb-1",
+									children: [
+										"Monto (",
+										currency,
+										")"
+									]
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+									type: "number",
+									step: "any",
+									required: true,
+									value: editingTx.monto,
+									onChange: (e) => setEditingTx({
+										...editingTx,
+										monto: parseFloat(e.target.value) || 0
+									}),
+									className: "w-full bg-slate-950 text-white border border-slate-800 rounded-xl px-3 py-1.5 text-sm font-bold focus:outline-none focus:border-sky-500"
+								})] }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
+									className: "text-[11px] font-medium text-slate-400 block mb-1",
+									children: "Fecha"
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+									type: "date",
+									value: editingTx.fecha,
+									onChange: (e) => setEditingTx({
+										...editingTx,
+										fecha: e.target.value || editingTx.fecha
+									}),
+									className: "w-full bg-slate-950 text-white border border-slate-800 rounded-xl px-2.5 py-1.5 text-xs font-medium focus:outline-none focus:border-sky-500"
+								})] })]
+							}),
 							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
 								className: "text-[11px] font-medium text-slate-400 block mb-1",
 								children: "Concepto / Servicio"
@@ -69144,10 +69652,23 @@ var AdminHistory = ({ transactions, users, currency, onUpdateTransaction, onDele
 	});
 };
 // src/components/CustomerHistory.tsx
-var CustomerHistory = ({ transactions, serviceOrders, currency, initialCustomer, onClearInitialCustomer, onUpdateOrder, onDeleteOrder, onOpenNewOrderModal }) => {
+var DEVICE_TYPES = [
+	"Laptop",
+	"Impresora",
+	"PC / CPU",
+	"Monitor / Otro"
+];
+var CustomerHistory = ({ transactions, serviceOrders, currency, initialCustomer, onClearInitialCustomer, onUpdateOrder, onDeleteOrder, onUpdateTransaction, onOpenNewOrderModal }) => {
 	const [subTab, setSubTab] = (0, import_react.useState)("clientes");
 	const [searchTerm, setSearchTerm] = (0, import_react.useState)("");
 	const [selectedKey, setSelectedKey] = (0, import_react.useState)(initialCustomer ? initialCustomer.trim().toLowerCase() : null);
+	const [editingOrder, setEditingOrder] = (0, import_react.useState)(null);
+	const [editingCustomerProfile, setEditingCustomerProfile] = (0, import_react.useState)(null);
+	const [statusNotice, setStatusNotice] = (0, import_react.useState)(null);
+	const showTempNotice = (msg) => {
+		setStatusNotice(msg);
+		setTimeout(() => setStatusNotice(null), 3500);
+	};
 	const customerProfiles = (0, import_react.useMemo)(() => {
 		const map = /* @__PURE__ */ new Map();
 		for (const tx of transactions) {
@@ -69222,487 +69743,876 @@ var CustomerHistory = ({ transactions, serviceOrders, currency, initialCustomer,
 		if (!selectedKey) return null;
 		return customerProfiles.find((c) => c.key === selectedKey || c.name.toLowerCase() === selectedKey) || null;
 	}, [customerProfiles, selectedKey]);
-	const handleOpenWhatsApp = (cust, tx) => {
-		const cleanPhone = cust.phone.replace(/\D/g, "");
+	const buildCustomerWhatsAppUrl = (cust, tx) => {
+		const cleanPhone = (cust.phone || "").replace(/\D/g, "");
 		const phoneWithCountry = cleanPhone.length === 9 ? `51${cleanPhone}` : cleanPhone;
 		const text = tx ? `Hola *${cust.name}*, te escribimos de *Compufast* respecto a tu servicio *${tx.code}* (${tx.concepto}) del ${tx.fecha}.` : `Hola *${cust.name}*, te saludamos de *Compufast* Servicio y Venta de Cómputo.`;
-		const waUrl = phoneWithCountry ? `https://wa.me/${phoneWithCountry}?text=${encodeURIComponent(text)}` : `https://wa.me/?text=${encodeURIComponent(text)}`;
-		window.open(waUrl, "_blank", "noopener,noreferrer");
+		return phoneWithCountry ? `https://wa.me/${phoneWithCountry}?text=${encodeURIComponent(text)}` : `https://wa.me/?text=${encodeURIComponent(text)}`;
 	};
 	const cycleOrderStatus = async (order) => {
 		if (!onUpdateOrder) return;
+		triggerHaptic(30);
 		const nextStatus = order.estado === "recibido" ? "listo" : order.estado === "listo" ? "entregado" : "recibido";
 		await onUpdateOrder({
 			...order,
 			estado: nextStatus
 		});
 	};
+	const handleSaveOrderEdit = async (e) => {
+		e.preventDefault();
+		if (!editingOrder || !onUpdateOrder) return;
+		triggerHaptic(50);
+		await onUpdateOrder({
+			...editingOrder,
+			cliente: editingOrder.cliente.trim() || "Cliente",
+			clienteTelefono: (editingOrder.clienteTelefono || "").trim(),
+			equipoModelo: editingOrder.equipoModelo.trim() || editingOrder.tipoEquipo,
+			accesorios: editingOrder.accesorios.trim() || "Sin accesorios",
+			diagnostico: editingOrder.diagnostico.trim() || "Por diagnosticar",
+			costoEstimado: Number(editingOrder.costoEstimado) || 0,
+			adelanto: Number(editingOrder.adelanto) || 0
+		});
+		setEditingOrder(null);
+		showTempNotice("¡Orden y datos del cliente actualizados en Firebase!");
+	};
+	const handleSaveCustomerProfileEdit = async (e) => {
+		e.preventDefault();
+		if (!editingCustomerProfile) return;
+		const { originalProfile, newName, newPhone } = editingCustomerProfile;
+		const cleanName = newName.trim() || originalProfile.name;
+		const cleanPhone = newPhone.trim();
+		triggerHaptic(50);
+		if (onUpdateOrder) for (const ord of originalProfile.orders) await onUpdateOrder({
+			...ord,
+			cliente: cleanName,
+			clienteTelefono: cleanPhone
+		});
+		if (onUpdateTransaction) for (const tx of originalProfile.records) await onUpdateTransaction({
+			...tx,
+			cliente: cleanName,
+			clienteTelefono: cleanPhone
+		});
+		setSelectedKey(cleanName.toLowerCase());
+		setEditingCustomerProfile(null);
+		showTempNotice("¡Datos del cliente actualizados en todo su historial!");
+	};
+	const renderEditOrderModal = () => {
+		if (!editingOrder) return null;
+		return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+			className: "fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 overflow-y-auto",
+			children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+				className: "bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 max-w-sm w-full shadow-2xl my-auto",
+				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "flex items-center justify-between pb-2.5 border-b border-slate-800 mb-3",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("h3", {
+						className: "text-sm font-bold text-white flex items-center gap-1.5",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Pen, { className: "w-3.5 h-3.5 text-amber-400" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: ["Editar Orden ", editingOrder.code] })]
+					}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+						className: "text-[11px] text-slate-400",
+						children: "Corrige datos del cliente, celular, equipo o diagnóstico"
+					})] }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+						type: "button",
+						onClick: () => setEditingOrder(null),
+						className: "text-slate-400 hover:text-white p-1 cursor-pointer",
+						children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(X$1, { className: "w-4 h-4" })
+					})]
+				}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("form", {
+					onSubmit: handleSaveOrderEdit,
+					className: "flex flex-col gap-2.5",
+					children: [
+						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "grid grid-cols-2 gap-2",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
+								className: "text-[10px] font-bold text-sky-400 uppercase block mb-1",
+								children: "Nombre del Cliente"
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+								type: "text",
+								required: true,
+								value: editingOrder.cliente,
+								onChange: (e) => setEditingOrder({
+									...editingOrder,
+									cliente: e.target.value
+								}),
+								className: "w-full bg-slate-950 text-white border border-slate-800 rounded-xl px-2.5 py-1.5 text-xs font-semibold focus:outline-none focus:border-sky-500"
+							})] }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
+								className: "text-[10px] font-bold text-emerald-400 uppercase block mb-1",
+								children: "Celular / WhatsApp"
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+								type: "tel",
+								value: editingOrder.clienteTelefono || "",
+								onChange: (e) => setEditingOrder({
+									...editingOrder,
+									clienteTelefono: e.target.value
+								}),
+								placeholder: "Ej: 987654321",
+								className: "w-full bg-slate-950 text-white border border-slate-800 rounded-xl px-2.5 py-1.5 text-xs font-semibold focus:outline-none focus:border-sky-500"
+							})] })]
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "grid grid-cols-2 gap-2",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
+								className: "text-[10px] font-bold text-slate-400 uppercase block mb-1",
+								children: "Tipo de Equipo"
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("select", {
+								value: editingOrder.tipoEquipo,
+								onChange: (e) => setEditingOrder({
+									...editingOrder,
+									tipoEquipo: e.target.value
+								}),
+								className: "w-full bg-slate-950 text-white border border-slate-800 rounded-xl px-2.5 py-1.5 text-xs focus:outline-none focus:border-sky-500",
+								children: DEVICE_TYPES.map((dt) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", {
+									value: dt,
+									children: dt
+								}, dt))
+							})] }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
+								className: "text-[10px] font-bold text-slate-400 uppercase block mb-1",
+								children: "Estado de Orden"
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("select", {
+								value: editingOrder.estado,
+								onChange: (e) => setEditingOrder({
+									...editingOrder,
+									estado: e.target.value
+								}),
+								className: "w-full bg-slate-950 text-white border border-slate-800 rounded-xl px-2.5 py-1.5 text-xs focus:outline-none focus:border-sky-500",
+								children: [
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", {
+										value: "recibido",
+										children: "RECIBIDO"
+									}),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", {
+										value: "listo",
+										children: "LISTO"
+									}),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", {
+										value: "entregado",
+										children: "ENTREGADO"
+									})
+								]
+							})] })]
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
+							className: "text-[10px] font-bold text-slate-400 uppercase block mb-1",
+							children: "Marca / Modelo / Serie"
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+							type: "text",
+							value: editingOrder.equipoModelo,
+							onChange: (e) => setEditingOrder({
+								...editingOrder,
+								equipoModelo: e.target.value
+							}),
+							className: "w-full bg-slate-950 text-white border border-slate-800 rounded-xl px-2.5 py-1.5 text-xs focus:outline-none focus:border-sky-500"
+						})] }),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
+							className: "text-[10px] font-bold text-slate-400 uppercase block mb-1",
+							children: "Accesorios que deja"
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+							type: "text",
+							value: editingOrder.accesorios,
+							onChange: (e) => setEditingOrder({
+								...editingOrder,
+								accesorios: e.target.value
+							}),
+							className: "w-full bg-slate-950 text-white border border-slate-800 rounded-xl px-2.5 py-1.5 text-xs focus:outline-none focus:border-sky-500"
+						})] }),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
+							className: "text-[10px] font-bold text-slate-400 uppercase block mb-1",
+							children: "Falla Reportada / Diagnóstico"
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("textarea", {
+							rows: 2,
+							required: true,
+							value: editingOrder.diagnostico,
+							onChange: (e) => setEditingOrder({
+								...editingOrder,
+								diagnostico: e.target.value
+							}),
+							className: "w-full bg-slate-950 text-white border border-slate-800 rounded-xl px-2.5 py-1.5 text-xs focus:outline-none focus:border-sky-500 resize-none"
+						})] }),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "grid grid-cols-2 gap-2",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+								className: "text-[10px] font-bold text-slate-400 uppercase block mb-1",
+								children: [
+									"Presupuesto (",
+									currency,
+									")"
+								]
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+								type: "number",
+								step: "any",
+								value: editingOrder.costoEstimado,
+								onChange: (e) => setEditingOrder({
+									...editingOrder,
+									costoEstimado: parseFloat(e.target.value) || 0
+								}),
+								className: "w-full bg-slate-950 text-white border border-slate-800 rounded-xl px-2.5 py-1.5 text-xs font-bold focus:outline-none focus:border-sky-500"
+							})] }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+								className: "text-[10px] font-bold text-slate-400 uppercase block mb-1",
+								children: [
+									"Adelanto (",
+									currency,
+									")"
+								]
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+								type: "number",
+								step: "any",
+								value: editingOrder.adelanto,
+								onChange: (e) => setEditingOrder({
+									...editingOrder,
+									adelanto: parseFloat(e.target.value) || 0
+								}),
+								className: "w-full bg-slate-950 text-white border border-slate-800 rounded-xl px-2.5 py-1.5 text-xs font-bold focus:outline-none focus:border-sky-500"
+							})] })]
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "flex items-center justify-end gap-2 mt-2 pt-2 border-t border-slate-800",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+								type: "button",
+								onClick: () => setEditingOrder(null),
+								className: "px-3 py-1.5 text-xs text-slate-400 hover:text-white cursor-pointer",
+								children: "Cancelar"
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+								type: "submit",
+								className: "px-4 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black rounded-xl cursor-pointer",
+								children: "Guardar Cambios"
+							})]
+						})
+					]
+				})]
+			})
+		});
+	};
+	const renderEditCustomerModal = () => {
+		if (!editingCustomerProfile) return null;
+		return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+			className: "fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4",
+			children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+				className: "bg-slate-900 border border-slate-800 rounded-2xl p-5 max-w-xs w-full shadow-2xl",
+				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "flex items-center justify-between pb-2 border-b border-slate-800 mb-3",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("h3", {
+						className: "text-sm font-bold text-white flex items-center gap-1.5",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Pen, { className: "w-3.5 h-3.5 text-sky-400" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Editar Datos del Cliente" })]
+					}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+						type: "button",
+						onClick: () => setEditingCustomerProfile(null),
+						className: "text-slate-400 hover:text-white cursor-pointer",
+						children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(X$1, { className: "w-4 h-4" })
+					})]
+				}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("form", {
+					onSubmit: handleSaveCustomerProfileEdit,
+					className: "flex flex-col gap-3",
+					children: [
+						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
+							className: "text-[11px] font-bold text-slate-400 block mb-1",
+							children: "Nombre del Cliente"
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+							type: "text",
+							required: true,
+							value: editingCustomerProfile.newName,
+							onChange: (e) => setEditingCustomerProfile({
+								...editingCustomerProfile,
+								newName: e.target.value
+							}),
+							className: "w-full bg-slate-950 text-white border border-slate-800 rounded-xl px-3 py-2 text-xs font-bold focus:outline-none focus:border-sky-500"
+						})] }),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
+							className: "text-[11px] font-bold text-slate-400 block mb-1",
+							children: "Celular / WhatsApp"
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+							type: "tel",
+							value: editingCustomerProfile.newPhone,
+							onChange: (e) => setEditingCustomerProfile({
+								...editingCustomerProfile,
+								newPhone: e.target.value
+							}),
+							placeholder: "Ej: 987654321",
+							className: "w-full bg-slate-950 text-white border border-slate-800 rounded-xl px-3 py-2 text-xs font-bold focus:outline-none focus:border-sky-500"
+						})] }),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "flex items-center justify-end gap-2 mt-1",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+								type: "button",
+								onClick: () => setEditingCustomerProfile(null),
+								className: "px-3 py-1.5 text-xs text-slate-400 hover:text-white cursor-pointer",
+								children: "Cancelar"
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+								type: "submit",
+								className: "px-4 py-2 bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold rounded-xl cursor-pointer",
+								children: "Actualizar Cliente"
+							})]
+						})
+					]
+				})]
+			})
+		});
+	};
 	if (activeCustomer) return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 		className: "flex flex-col h-full bg-slate-950 text-slate-100 overflow-y-auto pb-6",
-		children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-			className: "p-4 border-b border-slate-900 bg-slate-900/60 sticky top-0 z-10 backdrop-blur-md",
-			children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-				onClick: () => {
-					setSelectedKey(null);
-					if (onClearInitialCustomer) onClearInitialCustomer();
-				},
-				className: "flex items-center gap-1.5 text-xs font-bold text-sky-400 hover:text-sky-300 mb-2 cursor-pointer",
-				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ArrowLeft, { className: "w-4 h-4" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Volver al Directorio" })]
-			}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-				className: "flex items-start justify-between gap-2",
-				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", {
-					className: "text-base font-bold text-white leading-tight",
-					children: activeCustomer.name
-				}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-					className: "flex flex-wrap items-center gap-2 mt-1 text-xs text-slate-400",
-					children: [activeCustomer.phone && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-						className: "flex items-center gap-1 text-emerald-400 font-medium",
-						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Phone, { className: "w-3 h-3" }), activeCustomer.phone]
-					}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: [
-						"· ",
-						activeCustomer.visitCount,
-						" registro(s)"
-					] })]
-				})] }), activeCustomer.phone && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-					onClick: () => handleOpenWhatsApp(activeCustomer),
-					className: "flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl shadow-md transition-colors cursor-pointer shrink-0",
-					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(MessageCircle, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "WhatsApp" })]
-				})]
-			})]
-		}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-			className: "p-4 flex flex-col gap-3 max-w-md mx-auto w-full",
-			children: [
-				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-					className: "grid grid-cols-2 gap-2.5",
-					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "bg-slate-900 border border-slate-800 rounded-2xl p-3",
-						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-							className: "text-[10px] font-bold uppercase text-slate-400 block",
-							children: "Total Pagado"
-						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
-							className: "text-lg font-black text-emerald-400 mt-0.5",
-							children: [
-								currency,
-								" ",
-								activeCustomer.totalSpent.toFixed(2)
-							]
+		children: [
+			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+				className: "p-4 border-b border-slate-900 bg-slate-900/60 sticky top-0 z-10 backdrop-blur-md",
+				children: [
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+						onClick: () => {
+							setSelectedKey(null);
+							if (onClearInitialCustomer) onClearInitialCustomer();
+						},
+						className: "flex items-center gap-1.5 text-xs font-bold text-sky-400 hover:text-sky-300 mb-2 cursor-pointer",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ArrowLeft, { className: "w-4 h-4" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Volver al Directorio" })]
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "flex items-start justify-between gap-2",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "flex items-center gap-2",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", {
+								className: "text-base font-bold text-white leading-tight",
+								children: activeCustomer.name
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+								type: "button",
+								onClick: () => setEditingCustomerProfile({
+									originalProfile: activeCustomer,
+									newName: activeCustomer.name,
+									newPhone: activeCustomer.phone || ""
+								}),
+								className: "px-2 py-0.5 bg-slate-800 hover:bg-slate-700 text-sky-300 border border-slate-700 rounded-lg text-[10px] font-bold flex items-center gap-1 cursor-pointer",
+								title: "Corregir nombre o celular del cliente",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Pen, { className: "w-3 h-3" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Editar Cliente" })]
+							})]
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "flex flex-wrap items-center gap-2 mt-1 text-xs text-slate-400",
+							children: [activeCustomer.phone ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+								className: "flex items-center gap-1 text-emerald-400 font-medium",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Phone, { className: "w-3 h-3" }), activeCustomer.phone]
+							}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+								className: "text-rose-400 text-[11px]",
+								children: "Sin celular registrado"
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: [
+								"· ",
+								activeCustomer.visitCount,
+								" registro(s)"
+							] })]
+						})] }), activeCustomer.phone && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("a", {
+							href: buildCustomerWhatsAppUrl(activeCustomer),
+							target: "_blank",
+							rel: "noopener noreferrer",
+							className: "flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl shadow-md transition-colors cursor-pointer shrink-0 no-underline",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(MessageCircle, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "WhatsApp" })]
 						})]
-					}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "bg-slate-900 border border-slate-800 rounded-2xl p-3",
-						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-							className: "text-[10px] font-bold uppercase text-slate-400 block",
-							children: "Última Visita"
-						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
-							className: "text-sm font-bold text-slate-200 mt-1 flex items-center gap-1.5",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Calendar, { className: "w-3.5 h-3.5 text-sky-400" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: activeCustomer.lastVisit })]
+					}),
+					statusNotice && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "mt-2 py-1.5 px-3 rounded-xl bg-emerald-950/90 border border-emerald-800 text-emerald-300 text-xs font-semibold flex items-center justify-between",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: statusNotice }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Check, { className: "w-3.5 h-3.5 text-emerald-400" })]
+					})
+				]
+			}),
+			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+				className: "p-4 flex flex-col gap-3 max-w-md mx-auto w-full",
+				children: [
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "grid grid-cols-2 gap-2.5",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "bg-slate-900 border border-slate-800 rounded-2xl p-3",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+								className: "text-[10px] font-bold uppercase text-slate-400 block",
+								children: "Total Pagado"
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+								className: "text-lg font-black text-emerald-400 mt-0.5",
+								children: [
+									currency,
+									" ",
+									activeCustomer.totalSpent.toFixed(2)
+								]
+							})]
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "bg-slate-900 border border-slate-800 rounded-2xl p-3",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+								className: "text-[10px] font-bold uppercase text-slate-400 block",
+								children: "Última Visita"
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+								className: "text-sm font-bold text-slate-200 mt-1 flex items-center gap-1.5",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Calendar, { className: "w-3.5 h-3.5 text-sky-400" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: activeCustomer.lastVisit })]
+							})]
 						})]
-					})]
-				}),
-				activeCustomer.devices.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-					className: "bg-slate-900/90 border border-slate-800 rounded-2xl p-3",
-					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-						className: "text-[10px] font-bold uppercase text-slate-400 flex items-center gap-1.5 mb-1.5",
-						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Laptop, { className: "w-3.5 h-3.5 text-sky-400" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Equipos del Cliente" })]
+					}),
+					activeCustomer.devices.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "bg-slate-900/90 border border-slate-800 rounded-2xl p-3",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+							className: "text-[10px] font-bold uppercase text-slate-400 flex items-center gap-1.5 mb-1.5",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Laptop, { className: "w-3.5 h-3.5 text-sky-400" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Equipos del Cliente" })]
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+							className: "flex flex-wrap gap-1.5",
+							children: activeCustomer.devices.map((dev) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+								className: "text-xs font-semibold text-sky-300 bg-sky-950/70 border border-sky-800/70 px-2.5 py-1 rounded-lg",
+								children: dev
+							}, dev))
+						})]
+					}),
+					activeCustomer.orders.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("h3", {
+						className: "text-xs font-bold uppercase tracking-wider text-amber-400 mt-1 flex items-center gap-1.5",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ClipboardList, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: [
+							"Órdenes de Ingreso en Taller (",
+							activeCustomer.orders.length,
+							")"
+						] })]
 					}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-						className: "flex flex-wrap gap-1.5",
-						children: activeCustomer.devices.map((dev) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-							className: "text-xs font-semibold text-sky-300 bg-sky-950/70 border border-sky-800/70 px-2.5 py-1 rounded-lg",
-							children: dev
-						}, dev))
-					})]
-				}),
-				activeCustomer.orders.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("h3", {
-					className: "text-xs font-bold uppercase tracking-wider text-amber-400 mt-1 flex items-center gap-1.5",
-					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ClipboardList, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: [
-						"Órdenes de Ingreso en Taller (",
-						activeCustomer.orders.length,
-						")"
-					] })]
-				}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-					className: "flex flex-col gap-2.5",
-					children: activeCustomer.orders.map((ord) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "bg-slate-900 border border-amber-800/60 rounded-2xl p-3.5 flex flex-col gap-2",
-						children: [
-							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-								className: "flex items-center justify-between text-[11px]",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-									className: "flex items-center gap-2",
-									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-										className: "font-mono font-bold text-amber-300 bg-amber-950/80 px-2 py-0.5 rounded border border-amber-800",
-										children: ord.code
-									}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-										className: "text-slate-400",
+						className: "flex flex-col gap-2.5",
+						children: activeCustomer.orders.map((ord) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "bg-slate-900 border border-amber-800/60 rounded-2xl p-3.5 flex flex-col gap-2",
+							children: [
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "flex items-center justify-between text-[11px]",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										className: "flex items-center gap-2",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+											className: "font-mono font-bold text-amber-300 bg-amber-950/80 px-2 py-0.5 rounded border border-amber-800",
+											children: ord.code
+										}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+											className: "text-slate-400",
+											children: [
+												ord.fecha,
+												" · ",
+												ord.hora
+											]
+										})]
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										className: "flex items-center gap-1.5",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+											type: "button",
+											onClick: () => cycleOrderStatus(ord),
+											className: `text-[10px] font-bold px-2 py-0.5 rounded-full border cursor-pointer ${ord.estado === "entregado" ? "bg-emerald-950 text-emerald-300 border-emerald-700" : ord.estado === "listo" ? "bg-sky-950 text-sky-300 border-sky-700" : "bg-amber-950 text-amber-300 border-amber-700"}`,
+											children: ord.estado.toUpperCase()
+										}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+											type: "button",
+											onClick: () => setEditingOrder(ord),
+											className: "px-2 py-0.5 bg-slate-800 hover:bg-slate-700 text-amber-300 border border-slate-700 rounded-lg text-[10px] font-bold flex items-center gap-1 cursor-pointer",
+											title: "Editar orden o datos del cliente",
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Pen, { className: "w-3 h-3" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Editar" })]
+										})]
+									})]
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [
+									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("h4", {
+										className: "text-xs font-bold text-white",
 										children: [
-											ord.fecha,
+											ord.tipoEquipo,
+											": ",
+											ord.equipoModelo
+										]
+									}),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+										className: "text-[11px] text-slate-400",
+										children: ["Accesorios: ", ord.accesorios]
+									}),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+										className: "text-xs text-slate-200 mt-1 bg-slate-950 p-2 rounded-xl border border-slate-800",
+										children: ["Diagnóstico: ", ord.diagnostico]
+									})
+								] }),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "flex items-center justify-between pt-1.5 border-t border-slate-800/80 gap-1.5",
+									children: [
+										/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("a", {
+											href: buildServiceOrderWhatsAppUrl(ord, currency),
+											target: "_blank",
+											rel: "noopener noreferrer",
+											onClick: () => {
+												triggerHaptic(40);
+												downloadServiceOrderPDF(ord, currency);
+												showTempNotice("PDF descargado y WhatsApp del cliente abierto.");
+											},
+											className: "flex-1 py-1.5 px-2.5 bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold rounded-xl flex items-center justify-center gap-1 cursor-pointer no-underline",
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(MessageCircle, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "WhatsApp + PDF" })]
+										}),
+										/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+											type: "button",
+											onClick: () => shareServiceOrderPDF(ord, currency),
+											className: "py-1.5 px-2.5 bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-bold rounded-xl flex items-center gap-1 cursor-pointer",
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Share2, { className: "w-3 h-3" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Compartir" })]
+										}),
+										/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+											type: "button",
+											onClick: () => downloadServiceOrderPDF(ord, currency),
+											className: "py-1.5 px-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-bold rounded-xl flex items-center gap-1 cursor-pointer",
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(FileText, { className: "w-3 h-3 text-sky-400" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "PDF" })]
+										})
+									]
+								})
+							]
+						}, ord.id || ord.code))
+					})] }),
+					activeCustomer.records.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("h3", {
+						className: "text-xs font-bold uppercase tracking-wider text-slate-400 mt-1 flex items-center gap-1.5",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Wrench, { className: "w-3.5 h-3.5 text-sky-400" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: [
+							"Servicios Cobrados y Compras (",
+							activeCustomer.records.length,
+							")"
+						] })]
+					}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+						className: "flex flex-col gap-2.5",
+						children: activeCustomer.records.map((tx) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "bg-slate-900 border border-slate-800 rounded-2xl p-3.5 flex flex-col gap-2",
+							children: [
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "flex items-center justify-between text-[11px] text-slate-400",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										className: "flex items-center gap-2",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+											className: "font-mono font-bold text-sky-400 bg-slate-950 px-1.5 py-0.5 rounded border border-slate-800",
+											children: tx.code
+										}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: [
+											tx.fecha,
 											" · ",
-											ord.hora
+											tx.hora
+										] })]
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+										className: "text-xs font-black text-emerald-400",
+										children: [
+											currency,
+											" ",
+											tx.monto.toFixed(2)
 										]
 									})]
-								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-									type: "button",
-									onClick: () => cycleOrderStatus(ord),
-									className: `text-[10px] font-bold px-2 py-0.5 rounded-full border cursor-pointer ${ord.estado === "entregado" ? "bg-emerald-950 text-emerald-300 border-emerald-700" : ord.estado === "listo" ? "bg-sky-950 text-sky-300 border-sky-700" : "bg-amber-950 text-amber-300 border-amber-700"}`,
-									children: ord.estado.toUpperCase()
-								})]
-							}),
-							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [
-								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("h4", {
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h4", {
 									className: "text-xs font-bold text-white",
-									children: [
-										ord.tipoEquipo,
-										": ",
-										ord.equipoModelo
-									]
-								}),
-								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
-									className: "text-[11px] text-slate-400",
-									children: ["Accesorios: ", ord.accesorios]
-								}),
-								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
-									className: "text-xs text-slate-200 mt-1 bg-slate-950 p-2 rounded-xl border border-slate-800",
-									children: ["Diagnóstico: ", ord.diagnostico]
+									children: tx.concepto
+								}), tx.equipoDetalle && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+									className: "text-[11px] text-amber-300 font-medium mt-0.5 flex items-center gap-1",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Laptop, { className: "w-3 h-3" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: ["Equipo: ", tx.equipoDetalle] })]
+								})] }),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "flex items-center justify-between pt-1.5 border-t border-slate-800/70 text-[11px] text-slate-400",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: [
+										"Por: ",
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", {
+											className: "text-slate-200",
+											children: tx.tecnicoNombre
+										}),
+										" (",
+										tx.metodoPago,
+										")"
+									] }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("a", {
+										href: buildCustomerWhatsAppUrl(activeCustomer, tx),
+										target: "_blank",
+										rel: "noopener noreferrer",
+										className: "text-emerald-400 hover:text-emerald-300 font-bold flex items-center gap-1 cursor-pointer no-underline",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(MessageCircle, { className: "w-3 h-3" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "WhatsApp" })]
+									})]
 								})
-							] }),
-							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-								className: "flex items-center justify-between pt-1.5 border-t border-slate-800/80 gap-2",
+							]
+						}, tx.id || tx.code))
+					})] })
+				]
+			}),
+			renderEditOrderModal(),
+			renderEditCustomerModal()
+		]
+	});
+	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+		className: "flex flex-col h-full bg-slate-950 text-slate-100 overflow-y-auto pb-6",
+		children: [
+			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+				className: "p-4 border-b border-slate-900 bg-slate-900/40 sticky top-0 z-10 backdrop-blur-md",
+				children: [
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "flex items-center justify-between mb-2.5",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", {
+							className: "text-base font-bold text-white tracking-tight",
+							children: "Clientes y Órdenes de Ingreso"
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+							className: "text-[11px] text-slate-400",
+							children: [
+								customerProfiles.length,
+								" clientes · ",
+								serviceOrders.length,
+								" órdenes de taller"
+							]
+						})] }), onOpenNewOrderModal && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+							onClick: onOpenNewOrderModal,
+							className: "px-3 py-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black rounded-xl shadow-md transition-colors cursor-pointer",
+							children: "+ Orden PDF"
+						})]
+					}),
+					statusNotice && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "mb-2 py-1.5 px-3 rounded-xl bg-emerald-950/90 border border-emerald-800 text-emerald-300 text-xs font-semibold flex items-center justify-between",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: statusNotice }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Check, { className: "w-3.5 h-3.5 text-emerald-400" })]
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "grid grid-cols-2 gap-1.5 p-1 bg-slate-900 rounded-xl border border-slate-800 mb-2.5",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+							type: "button",
+							onClick: () => setSubTab("clientes"),
+							className: `py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer ${subTab === "clientes" ? "bg-sky-600 text-white shadow" : "text-slate-400 hover:text-slate-200"}`,
+							children: [
+								"Expediente Clientes (",
+								customerProfiles.length,
+								")"
+							]
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+							type: "button",
+							onClick: () => setSubTab("ordenes"),
+							className: `py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer ${subTab === "ordenes" ? "bg-amber-500 text-slate-950 shadow" : "text-slate-400 hover:text-slate-200"}`,
+							children: [
+								"Órdenes PDF (",
+								serviceOrders.length,
+								")"
+							]
+						})]
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "relative",
+						children: [
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+								type: "text",
+								value: searchTerm,
+								onChange: (e) => setSearchTerm(e.target.value),
+								placeholder: "Buscar por cliente, celular, orden ORD-201, laptop...",
+								className: "w-full bg-slate-950 text-slate-100 text-xs pl-8 pr-3 py-2 rounded-xl border border-slate-800 focus:outline-none focus:border-sky-500 font-medium"
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Search, { className: "w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-2.5" }),
+							searchTerm && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+								onClick: () => setSearchTerm(""),
+								className: "absolute right-2.5 top-2 text-slate-500 hover:text-slate-300",
+								children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(X$1, { className: "w-4 h-4" })
+							})
+						]
+					})
+				]
+			}),
+			/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+				className: "p-4 flex flex-col gap-2.5 max-w-md mx-auto w-full",
+				children: subTab === "clientes" ? filteredCustomers.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "text-center py-12 px-4 bg-slate-900/40 border border-slate-800/80 rounded-2xl",
+					children: [
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)(UserCheck, { className: "w-9 h-9 mx-auto mb-2 text-sky-400 opacity-80" }),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+							className: "text-xs font-bold text-slate-200",
+							children: "No hay clientes registrados todavía"
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+							className: "text-[11px] text-slate-400 mt-1",
+							children: "Al crear una Orden de Ingreso o al finalizar una venta, agrega el nombre del cliente para ver aquí todo su historial."
+						})
+					]
+				}) : filteredCustomers.map((cust) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "w-full bg-slate-900/90 hover:bg-slate-900 border border-slate-800 hover:border-sky-700/70 rounded-2xl p-3.5 transition-all flex items-center justify-between gap-2 group",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+						type: "button",
+						onClick: () => setSelectedKey(cust.key),
+						className: "flex items-start gap-3 min-w-0 flex-1 text-left cursor-pointer",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+							className: "w-10 h-10 rounded-xl bg-sky-950 border border-sky-800/70 text-sky-400 flex items-center justify-center font-black text-sm shrink-0",
+							children: cust.name.charAt(0).toUpperCase()
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "min-w-0",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "flex items-center gap-1.5 flex-wrap",
+								children: [
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", {
+										className: "text-xs font-bold text-white truncate group-hover:text-sky-300 transition-colors",
+										children: cust.name
+									}),
+									cust.orderCount > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+										className: "text-[10px] font-bold text-amber-300 bg-amber-950/80 border border-amber-800/60 px-1.5 py-0.5 rounded",
+										children: [cust.orderCount, " orden(es)"]
+									}),
+									cust.visitCount > 1 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+										className: "text-[10px] font-bold text-sky-300 bg-sky-950/80 border border-sky-800/60 px-1.5 py-0.5 rounded flex items-center gap-0.5",
+										children: [
+											/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Sparkles, { className: "w-2.5 h-2.5" }),
+											cust.visitCount,
+											" visitas"
+										]
+									})
+								]
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "flex flex-wrap items-center gap-2 mt-1 text-[11px] text-slate-400",
+								children: [cust.phone ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+									className: "text-emerald-400 font-medium",
+									children: cust.phone
+								}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+									className: "text-slate-500",
+									children: "Sin celular"
+								}), cust.devices.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+									className: "text-slate-300 truncate max-w-[160px]",
+									children: ["· ", cust.devices[0]]
+								})]
+							})]
+						})]
+					}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "text-right shrink-0 flex items-center gap-1.5",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+							type: "button",
+							onClick: () => setEditingCustomerProfile({
+								originalProfile: cust,
+								newName: cust.name,
+								newPhone: cust.phone || ""
+							}),
+							className: "p-1.5 text-slate-400 hover:text-sky-400 bg-slate-950 border border-slate-800 rounded-lg cursor-pointer",
+							title: "Editar nombre o celular del cliente",
+							children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Pen, { className: "w-3.5 h-3.5" })
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+							type: "button",
+							onClick: () => setSelectedKey(cust.key),
+							className: "flex items-center gap-1 cursor-pointer text-right",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+								className: "text-xs font-black text-emerald-400 block",
+								children: [
+									currency,
+									" ",
+									cust.totalSpent.toFixed(2)
+								]
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+								className: "text-[10px] text-slate-400 block",
+								children: cust.lastVisit
+							})] }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ChevronRight, { className: "w-4 h-4 text-slate-500 group-hover:text-sky-400" })]
+						})]
+					})]
+				}, cust.key)) : filteredOrders.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "text-center py-12 px-4 bg-slate-900/40 border border-slate-800/80 rounded-2xl",
+					children: [
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ClipboardList, { className: "w-9 h-9 mx-auto mb-2 text-amber-400 opacity-80" }),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+							className: "text-xs font-bold text-slate-200",
+							children: "No hay órdenes de ingreso registradas"
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+							className: "text-[11px] text-slate-400 mt-1",
+							children: "Usa el botón \"+ Orden PDF\" o desde la pantalla Registrar para recepcionar laptops, impresoras o PCs."
+						})
+					]
+				}) : filteredOrders.map((ord) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "bg-slate-900 border border-slate-800 rounded-2xl p-3.5 flex flex-col gap-2",
+					children: [
+						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "flex items-center justify-between text-[11px]",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "flex items-center gap-2",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+									className: "font-mono font-bold text-amber-300 bg-slate-950 px-2 py-0.5 rounded border border-amber-800/80",
+									children: ord.code
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+									className: "text-slate-400",
+									children: [
+										ord.fecha,
+										" · ",
+										ord.hora
+									]
+								})]
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "flex items-center gap-1",
 								children: [
 									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 										type: "button",
-										onClick: () => shareServiceOrderPDF(ord, currency),
-										className: "flex-1 py-1.5 px-2.5 bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-bold rounded-xl flex items-center justify-center gap-1 cursor-pointer",
-										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Share2, { className: "w-3 h-3" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Enviar PDF" })]
+										onClick: () => cycleOrderStatus(ord),
+										className: `text-[10px] font-bold px-2 py-0.5 rounded-full border flex items-center gap-1 cursor-pointer ${ord.estado === "entregado" ? "bg-emerald-950 text-emerald-300 border-emerald-700" : ord.estado === "listo" ? "bg-sky-950 text-sky-300 border-sky-700" : "bg-amber-950 text-amber-300 border-amber-700"}`,
+										title: "Toca para cambiar estado (Recibido -> Listo -> Entregado)",
+										children: [ord.estado === "entregado" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(CircleCheck, { className: "w-3 h-3" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Clock, { className: "w-3 h-3" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: ord.estado.toUpperCase() })]
 									}),
 									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 										type: "button",
-										onClick: () => downloadServiceOrderPDF(ord, currency),
-										className: "py-1.5 px-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-bold rounded-xl flex items-center gap-1 cursor-pointer",
-										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(FileText, { className: "w-3 h-3 text-sky-400" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "PDF" })]
+										onClick: () => setEditingOrder(ord),
+										className: "px-2 py-0.5 bg-slate-800 hover:bg-slate-700 text-amber-300 border border-slate-700 rounded-lg text-[10px] font-bold flex items-center gap-1 cursor-pointer",
+										title: "Editar cliente, celular, equipo o diagnóstico",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Pen, { className: "w-3 h-3" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Editar" })]
 									}),
-									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+									onDeleteOrder && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 										type: "button",
-										onClick: () => openServiceOrderWhatsApp(ord, currency),
-										className: "py-1.5 px-2.5 bg-emerald-700 hover:bg-emerald-600 text-white text-[11px] font-bold rounded-xl flex items-center gap-1 cursor-pointer",
-										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(MessageCircle, { className: "w-3 h-3" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "WA" })]
+										onClick: () => onDeleteOrder(ord.id || ord.code),
+										className: "p-1 text-slate-500 hover:text-rose-400 cursor-pointer",
+										title: "Eliminar orden",
+										children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Trash2, { className: "w-3.5 h-3.5" })
 									})
 								]
-							})
-						]
-					}, ord.id || ord.code))
-				})] }),
-				activeCustomer.records.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("h3", {
-					className: "text-xs font-bold uppercase tracking-wider text-slate-400 mt-1 flex items-center gap-1.5",
-					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Wrench, { className: "w-3.5 h-3.5 text-sky-400" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: [
-						"Servicios Cobrados y Compras (",
-						activeCustomer.records.length,
-						")"
-					] })]
-				}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-					className: "flex flex-col gap-2.5",
-					children: activeCustomer.records.map((tx) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "bg-slate-900 border border-slate-800 rounded-2xl p-3.5 flex flex-col gap-2",
-						children: [
+							})]
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [
 							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-								className: "flex items-center justify-between text-[11px] text-slate-400",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-									className: "flex items-center gap-2",
-									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-										className: "font-mono font-bold text-sky-400 bg-slate-950 px-1.5 py-0.5 rounded border border-slate-800",
-										children: tx.code
-									}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: [
-										tx.fecha,
-										" · ",
-										tx.hora
-									] })]
-								}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+								className: "flex items-center justify-between",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("h4", {
+									className: "text-xs font-bold text-white",
+									children: [
+										"👤 ",
+										ord.cliente,
+										" ",
+										ord.clienteTelefono ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+											className: "text-emerald-400",
+											children: [
+												"(",
+												ord.clienteTelefono,
+												")"
+											]
+										}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+											className: "text-rose-400 text-[10px]",
+											children: "(Sin celular)"
+										})
+									]
+								}), ord.costoEstimado > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
 									className: "text-xs font-black text-emerald-400",
 									children: [
 										currency,
 										" ",
-										tx.monto.toFixed(2)
+										ord.costoEstimado.toFixed(2)
 									]
 								})]
 							}),
-							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h4", {
-								className: "text-xs font-bold text-white",
-								children: tx.concepto
-							}), tx.equipoDetalle && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
-								className: "text-[11px] text-amber-300 font-medium mt-0.5 flex items-center gap-1",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Laptop, { className: "w-3 h-3" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: ["Equipo: ", tx.equipoDetalle] })]
-							})] }),
-							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-								className: "flex items-center justify-between pt-1.5 border-t border-slate-800/70 text-[11px] text-slate-400",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: [
-									"Por: ",
-									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", {
-										className: "text-slate-200",
-										children: tx.tecnicoNombre
-									}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+								className: "text-xs font-semibold text-sky-300 mt-0.5",
+								children: [
+									"💻 ",
+									ord.tipoEquipo,
+									": ",
+									ord.equipoModelo,
 									" (",
-									tx.metodoPago,
+									ord.accesorios,
 									")"
-								] }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-									onClick: () => handleOpenWhatsApp(activeCustomer, tx),
-									className: "text-emerald-400 hover:text-emerald-300 font-bold flex items-center gap-1 cursor-pointer",
-									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(MessageCircle, { className: "w-3 h-3" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "WhatsApp" })]
-								})]
+								]
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+								className: "text-[11px] text-slate-300 bg-slate-950/90 p-2 rounded-xl border border-slate-800 mt-1",
+								children: [
+									"🔍 ",
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: "Diagnóstico:" }),
+									" ",
+									ord.diagnostico
+								]
 							})
-						]
-					}, tx.id || tx.code))
-				})] })
-			]
-		})]
-	});
-	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-		className: "flex flex-col h-full bg-slate-950 text-slate-100 overflow-y-auto pb-6",
-		children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-			className: "p-4 border-b border-slate-900 bg-slate-900/40 sticky top-0 z-10 backdrop-blur-md",
-			children: [
-				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-					className: "flex items-center justify-between mb-2.5",
-					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", {
-						className: "text-base font-bold text-white tracking-tight",
-						children: "Clientes y Órdenes de Ingreso"
-					}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
-						className: "text-[11px] text-slate-400",
-						children: [
-							customerProfiles.length,
-							" clientes · ",
-							serviceOrders.length,
-							" órdenes de taller"
-						]
-					})] }), onOpenNewOrderModal && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-						onClick: onOpenNewOrderModal,
-						className: "px-3 py-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black rounded-xl shadow-md transition-colors cursor-pointer",
-						children: "+ Orden PDF"
-					})]
-				}),
-				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-					className: "grid grid-cols-2 gap-1.5 p-1 bg-slate-900 rounded-xl border border-slate-800 mb-2.5",
-					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-						type: "button",
-						onClick: () => setSubTab("clientes"),
-						className: `py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer ${subTab === "clientes" ? "bg-sky-600 text-white shadow" : "text-slate-400 hover:text-slate-200"}`,
-						children: [
-							"Expediente Clientes (",
-							customerProfiles.length,
-							")"
-						]
-					}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-						type: "button",
-						onClick: () => setSubTab("ordenes"),
-						className: `py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer ${subTab === "ordenes" ? "bg-amber-500 text-slate-950 shadow" : "text-slate-400 hover:text-slate-200"}`,
-						children: [
-							"Órdenes PDF (",
-							serviceOrders.length,
-							")"
-						]
-					})]
-				}),
-				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-					className: "relative",
-					children: [
-						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-							type: "text",
-							value: searchTerm,
-							onChange: (e) => setSearchTerm(e.target.value),
-							placeholder: "Buscar por cliente, celular, orden ORD-201, laptop...",
-							className: "w-full bg-slate-950 text-slate-100 text-xs pl-8 pr-3 py-2 rounded-xl border border-slate-800 focus:outline-none focus:border-sky-500 font-medium"
-						}),
-						/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Search, { className: "w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-2.5" }),
-						searchTerm && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-							onClick: () => setSearchTerm(""),
-							className: "absolute right-2.5 top-2 text-slate-500 hover:text-slate-300",
-							children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(X$1, { className: "w-4 h-4" })
-						})
-					]
-				})
-			]
-		}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-			className: "p-4 flex flex-col gap-2.5 max-w-md mx-auto w-full",
-			children: subTab === "clientes" ? filteredCustomers.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-				className: "text-center py-12 px-4 bg-slate-900/40 border border-slate-800/80 rounded-2xl",
-				children: [
-					/* @__PURE__ */ (0, import_jsx_runtime.jsx)(UserCheck, { className: "w-9 h-9 mx-auto mb-2 text-sky-400 opacity-80" }),
-					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-						className: "text-xs font-bold text-slate-200",
-						children: "No hay clientes registrados todavía"
-					}),
-					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-						className: "text-[11px] text-slate-400 mt-1",
-						children: "Al crear una Orden de Ingreso o al finalizar una venta, agrega el nombre del cliente para ver aquí todo su historial."
-					})
-				]
-			}) : filteredCustomers.map((cust) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-				onClick: () => setSelectedKey(cust.key),
-				className: "w-full text-left bg-slate-900/90 hover:bg-slate-900 border border-slate-800 hover:border-sky-700/70 rounded-2xl p-3.5 transition-all flex items-center justify-between gap-3 group cursor-pointer",
-				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-					className: "flex items-start gap-3 min-w-0",
-					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-						className: "w-10 h-10 rounded-xl bg-sky-950 border border-sky-800/70 text-sky-400 flex items-center justify-center font-black text-sm shrink-0",
-						children: cust.name.charAt(0).toUpperCase()
-					}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "min-w-0",
-						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: "flex items-center gap-1.5 flex-wrap",
+						] }),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "flex items-center justify-between pt-1.5 border-t border-slate-800/80 gap-1.5",
 							children: [
-								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", {
-									className: "text-xs font-bold text-white truncate group-hover:text-sky-300 transition-colors",
-									children: cust.name
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("a", {
+									href: buildServiceOrderWhatsAppUrl(ord, currency),
+									target: "_blank",
+									rel: "noopener noreferrer",
+									onClick: () => {
+										triggerHaptic(40);
+										downloadServiceOrderPDF(ord, currency);
+										showTempNotice("PDF descargado y WhatsApp del cliente abierto.");
+									},
+									className: "flex-1 py-1.5 px-2.5 bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold rounded-xl flex items-center justify-center gap-1 cursor-pointer no-underline",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(MessageCircle, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "WhatsApp + PDF" })]
 								}),
-								cust.orderCount > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-									className: "text-[10px] font-bold text-amber-300 bg-amber-950/80 border border-amber-800/60 px-1.5 py-0.5 rounded",
-									children: [cust.orderCount, " orden(es)"]
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+									type: "button",
+									onClick: () => shareServiceOrderPDF(ord, currency),
+									className: "py-1.5 px-2.5 bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-bold rounded-xl flex items-center gap-1 cursor-pointer",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Share2, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Compartir" })]
 								}),
-								cust.visitCount > 1 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-									className: "text-[10px] font-bold text-sky-300 bg-sky-950/80 border border-sky-800/60 px-1.5 py-0.5 rounded flex items-center gap-0.5",
-									children: [
-										/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Sparkles, { className: "w-2.5 h-2.5" }),
-										cust.visitCount,
-										" visitas"
-									]
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+									type: "button",
+									onClick: () => downloadServiceOrderPDF(ord, currency),
+									className: "py-1.5 px-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-bold rounded-xl flex items-center gap-1 border border-slate-700 cursor-pointer",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(FileText, { className: "w-3.5 h-3.5 text-sky-400" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "PDF" })]
 								})
 							]
-						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: "flex flex-wrap items-center gap-2 mt-1 text-[11px] text-slate-400",
-							children: [cust.phone && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-								className: "text-emerald-400 font-medium",
-								children: cust.phone
-							}), cust.devices.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-								className: "text-slate-300 truncate max-w-[180px]",
-								children: ["· ", cust.devices[0]]
-							})]
-						})]
-					})]
-				}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-					className: "text-right shrink-0 flex items-center gap-1.5",
-					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-						className: "text-xs font-black text-emerald-400 block",
-						children: [
-							currency,
-							" ",
-							cust.totalSpent.toFixed(2)
-						]
-					}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-						className: "text-[10px] text-slate-400 block",
-						children: cust.lastVisit
-					})] }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ChevronRight, { className: "w-4 h-4 text-slate-500 group-hover:text-sky-400 group-hover:translate-x-0.5 transition-all" })]
-				})]
-			}, cust.key)) : filteredOrders.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-				className: "text-center py-12 px-4 bg-slate-900/40 border border-slate-800/80 rounded-2xl",
-				children: [
-					/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ClipboardList, { className: "w-9 h-9 mx-auto mb-2 text-amber-400 opacity-80" }),
-					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-						className: "text-xs font-bold text-slate-200",
-						children: "No hay órdenes de ingreso registradas"
-					}),
-					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-						className: "text-[11px] text-slate-400 mt-1",
-						children: "Usa el botón \"+ Orden PDF\" o desde la pantalla Registrar para recepcionar laptops, impresoras o PCs."
-					})
-				]
-			}) : filteredOrders.map((ord) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-				className: "bg-slate-900 border border-slate-800 rounded-2xl p-3.5 flex flex-col gap-2",
-				children: [
-					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "flex items-center justify-between text-[11px]",
-						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: "flex items-center gap-2",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-								className: "font-mono font-bold text-amber-300 bg-slate-950 px-2 py-0.5 rounded border border-amber-800/80",
-								children: ord.code
-							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-								className: "text-slate-400",
-								children: [
-									ord.fecha,
-									" · ",
-									ord.hora
-								]
-							})]
-						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: "flex items-center gap-1.5",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-								type: "button",
-								onClick: () => cycleOrderStatus(ord),
-								className: `text-[10px] font-bold px-2 py-0.5 rounded-full border flex items-center gap-1 cursor-pointer ${ord.estado === "entregado" ? "bg-emerald-950 text-emerald-300 border-emerald-700" : ord.estado === "listo" ? "bg-sky-950 text-sky-300 border-sky-700" : "bg-amber-950 text-amber-300 border-amber-700"}`,
-								title: "Toca para cambiar estado (Recibido -> Listo -> Entregado)",
-								children: [ord.estado === "entregado" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(CircleCheck, { className: "w-3 h-3" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Clock, { className: "w-3 h-3" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: ord.estado.toUpperCase() })]
-							}), onDeleteOrder && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-								type: "button",
-								onClick: () => onDeleteOrder(ord.id || ord.code),
-								className: "p-1 text-slate-500 hover:text-rose-400 cursor-pointer",
-								title: "Eliminar orden",
-								children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Trash2, { className: "w-3.5 h-3.5" })
-							})]
-						})]
-					}),
-					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [
-						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: "flex items-center justify-between",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("h4", {
-								className: "text-xs font-bold text-white",
-								children: [
-									"👤 ",
-									ord.cliente,
-									" ",
-									ord.clienteTelefono ? `(${ord.clienteTelefono})` : ""
-								]
-							}), ord.costoEstimado > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-								className: "text-xs font-black text-emerald-400",
-								children: [
-									currency,
-									" ",
-									ord.costoEstimado.toFixed(2)
-								]
-							})]
-						}),
-						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
-							className: "text-xs font-semibold text-sky-300 mt-0.5",
-							children: [
-								"💻 ",
-								ord.tipoEquipo,
-								": ",
-								ord.equipoModelo,
-								" (",
-								ord.accesorios,
-								")"
-							]
-						}),
-						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
-							className: "text-[11px] text-slate-300 bg-slate-950/90 p-2 rounded-xl border border-slate-800 mt-1",
-							children: [
-								"🔍 ",
-								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: "Diagnóstico:" }),
-								" ",
-								ord.diagnostico
-							]
 						})
-					] }),
-					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "flex items-center justify-between pt-1.5 border-t border-slate-800/80 gap-1.5",
-						children: [
-							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-								type: "button",
-								onClick: () => shareServiceOrderPDF(ord, currency),
-								className: "flex-1 py-1.5 px-2.5 bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-bold rounded-xl flex items-center justify-center gap-1 cursor-pointer",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Share2, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Enviar PDF" })]
-							}),
-							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-								type: "button",
-								onClick: () => downloadServiceOrderPDF(ord, currency),
-								className: "py-1.5 px-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-bold rounded-xl flex items-center gap-1 border border-slate-700 cursor-pointer",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(FileText, { className: "w-3.5 h-3.5 text-sky-400" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Descargar PDF" })]
-							}),
-							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-								type: "button",
-								onClick: () => openServiceOrderWhatsApp(ord, currency),
-								className: "py-1.5 px-2.5 bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold rounded-xl flex items-center gap-1 cursor-pointer",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(MessageCircle, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "WhatsApp" })]
-							})
-						]
-					})
-				]
-			}, ord.id || ord.code))
-		})]
+					]
+				}, ord.id || ord.code))
+			}),
+			renderEditOrderModal(),
+			renderEditCustomerModal()
+		]
 	});
 };
 // src/components/AdminUserManager.tsx
@@ -70425,6 +71335,7 @@ function App() {
 								onClearInitialCustomer: () => setSelectedCustomerForHistory(null),
 								onUpdateOrder: handleUpdateServiceOrder,
 								onDeleteOrder: handleDeleteServiceOrder,
+								onUpdateTransaction: handleUpdateTransaction,
 								onOpenNewOrderModal: () => setIsServiceOrderModalOpen(true)
 							}),
 							adminTab === "equipo" && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(AdminUserManager, {
@@ -70501,7 +71412,8 @@ function App() {
 					currency,
 					allTransactions: transactions,
 					allOrders: serviceOrders,
-					onSaveOrder: handleSaveServiceOrder
+					onSaveOrder: handleSaveServiceOrder,
+					onUpdateOrder: handleUpdateServiceOrder
 				}),
 				/* @__PURE__ */ (0, import_jsx_runtime.jsx)(SuccessReceiptModal, {
 					transaction: lastSavedTx,

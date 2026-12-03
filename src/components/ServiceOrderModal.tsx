@@ -8,7 +8,7 @@ import {
 import {
   downloadServiceOrderPDF,
   shareServiceOrderPDF,
-  openServiceOrderWhatsApp,
+  buildServiceOrderWhatsAppUrl,
   MANDATORY_LEGAL_TEXT,
 } from '../utils/orderPdfGenerator';
 import {
@@ -34,6 +34,7 @@ import {
   X,
   Plus,
   Sparkles,
+  Edit2,
 } from 'lucide-react';
 
 interface ServiceOrderModalProps {
@@ -46,6 +47,7 @@ interface ServiceOrderModalProps {
   onSaveOrder: (
     data: Omit<ServiceOrder, 'id' | 'code' | 'fecha' | 'hora' | 'createdAt'>
   ) => Promise<ServiceOrder>;
+  onUpdateOrder?: (order: ServiceOrder) => Promise<void>;
 }
 
 const DEVICE_TYPES: { type: DeviceType; label: string; icon: React.ReactNode }[] = [
@@ -71,6 +73,7 @@ export const ServiceOrderModal: React.FC<ServiceOrderModalProps> = ({
   allTransactions,
   allOrders,
   onSaveOrder,
+  onUpdateOrder,
 }) => {
   const [tipoEquipo, setTipoEquipo] = useState<DeviceType>('Laptop');
   const [equipoModelo, setEquipoModelo] = useState('');
@@ -86,8 +89,10 @@ export const ServiceOrderModal: React.FC<ServiceOrderModalProps> = ({
   const [voiceHint, setVoiceHint] = useState<string | null>(null);
   const recognitionRef = useRef<any>(null);
 
-  // Saved order receipt view inside modal
+  // Saved order receipt view inside modal (or editing an already-created order)
   const [createdOrder, setCreatedOrder] = useState<ServiceOrder | null>(null);
+  const [isEditingCreated, setIsEditingCreated] = useState(false);
+  const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   // Known customers from both transactions and previous service orders
@@ -137,18 +142,25 @@ export const ServiceOrderModal: React.FC<ServiceOrderModalProps> = ({
   const parseVoiceOrderText = (text: string) => {
     const lower = text.toLowerCase();
 
-    // 1. Detect equipment type
-    if (lower.includes('impresora') || lower.includes('epson') || lower.includes('canon') || lower.includes('brother')) {
+    if (
+      lower.includes('impresora') ||
+      lower.includes('epson') ||
+      lower.includes('canon') ||
+      lower.includes('brother')
+    ) {
       setTipoEquipo('Impresora');
     } else if (lower.includes('pc') || lower.includes('cpu') || lower.includes('computadora')) {
       setTipoEquipo('PC / CPU');
     } else if (lower.includes('monitor') || lower.includes('pantalla')) {
       setTipoEquipo('Monitor / Otro');
-    } else if (lower.includes('laptop') || lower.includes('portátil') || lower.includes('notebook')) {
+    } else if (
+      lower.includes('laptop') ||
+      lower.includes('portátil') ||
+      lower.includes('notebook')
+    ) {
       setTipoEquipo('Laptop');
     }
 
-    // 2. Detect accessories
     if (lower.includes('sin cargador')) {
       setAccesorios('Sin cargador');
     } else if (lower.includes('con cargador') || lower.includes('cargador')) {
@@ -157,18 +169,15 @@ export const ServiceOrderModal: React.FC<ServiceOrderModalProps> = ({
       setAccesorios('Con cable poder');
     }
 
-    // 3. Detect 9-digit phone number if dictated
     const phoneMatch = text.match(/\b(9\d{8}|\d{3}\s?\d{3}\s?\d{3})\b/);
     if (phoneMatch) {
       setClienteTelefono(phoneMatch[0].replace(/\s+/g, ''));
     }
 
-    // 4. Detect customer name after "cliente"
     const clientMatch = text.match(/cliente\s+([a-záéíóúñ]+(?:\s+[a-záéíóúñ]+)?)/i);
     if (clientMatch && clientMatch[1]) {
       const detectedName = clientMatch[1].trim();
       setCliente(detectedName);
-      // Check if existing customer has phone
       const existing = knownCustomers.find(
         (c) => c.name.toLowerCase() === detectedName.toLowerCase()
       );
@@ -177,9 +186,10 @@ export const ServiceOrderModal: React.FC<ServiceOrderModalProps> = ({
       }
     }
 
-    // 5. Fill diagnostic / model details with dictated transcript
     if (!equipoModelo) {
-      const modelMatch = text.match(/(?:laptop|impresora|pc|cpu|equipo)\s+([a-z0-9\s\-]+?)(?:,|que|no|falla|para|con|sin|cliente|$)/i);
+      const modelMatch = text.match(
+        /(?:laptop|impresora|pc|cpu|equipo)\s+([a-z0-9\s\-]+?)(?:,|que|no|falla|para|con|sin|cliente|$)/i
+      );
       if (modelMatch && modelMatch[1]) {
         setEquipoModelo(modelMatch[1].trim());
       }
@@ -244,6 +254,7 @@ export const ServiceOrderModal: React.FC<ServiceOrderModalProps> = ({
 
   const handleResetAndClose = () => {
     setCreatedOrder(null);
+    setIsEditingCreated(false);
     setEquipoModelo('');
     setDiagnostico('');
     setCliente('');
@@ -251,8 +262,23 @@ export const ServiceOrderModal: React.FC<ServiceOrderModalProps> = ({
     setCostoEstimado('');
     setAdelanto('');
     setErrorMsg(null);
+    setFeedbackMsg(null);
     setVoiceHint(null);
     onClose();
+  };
+
+  const handleStartEditCreatedOrder = () => {
+    if (!createdOrder) return;
+    setCliente(createdOrder.cliente);
+    setClienteTelefono(createdOrder.clienteTelefono || '');
+    setTipoEquipo(createdOrder.tipoEquipo);
+    setEquipoModelo(createdOrder.equipoModelo);
+    setAccesorios(createdOrder.accesorios);
+    setDiagnostico(createdOrder.diagnostico);
+    setCostoEstimado(createdOrder.costoEstimado ? String(createdOrder.costoEstimado) : '');
+    setAdelanto(createdOrder.adelanto ? String(createdOrder.adelanto) : '');
+    setIsEditingCreated(true);
+    setFeedbackMsg(null);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -272,6 +298,28 @@ export const ServiceOrderModal: React.FC<ServiceOrderModalProps> = ({
     playSuccessSound();
     triggerHaptic(70);
 
+    // If editing the just-created order (e.g., customer corrected their phone number or name)
+    if (createdOrder && isEditingCreated) {
+      const updatedOrder: ServiceOrder = {
+        ...createdOrder,
+        cliente: cliente.trim(),
+        clienteTelefono: clienteTelefono.trim(),
+        tipoEquipo,
+        equipoModelo: equipoModelo.trim() || tipoEquipo,
+        accesorios: accesorios.trim() || 'Sin accesorios',
+        diagnostico: diagnostico.trim() || 'Revisión y diagnóstico en taller',
+        costoEstimado: parseFloat(costoEstimado) || 0,
+        adelanto: parseFloat(adelanto) || 0,
+      };
+      if (onUpdateOrder) {
+        await onUpdateOrder(updatedOrder);
+      }
+      setCreatedOrder(updatedOrder);
+      setIsEditingCreated(false);
+      setFeedbackMsg('¡Datos corregidos y actualizados en el PDF!');
+      return;
+    }
+
     const saved = await onSaveOrder({
       cliente: cliente.trim(),
       clienteTelefono: clienteTelefono.trim(),
@@ -289,8 +337,10 @@ export const ServiceOrderModal: React.FC<ServiceOrderModalProps> = ({
     setCreatedOrder(saved);
   };
 
-  // STEP 2: Success screen with PDF download/share and WhatsApp button
-  if (createdOrder) {
+  // STEP 2: Success screen with PDF download/share, direct WhatsApp link, and Edit button
+  if (createdOrder && !isEditingCreated) {
+    const waUrl = buildServiceOrderWhatsAppUrl(createdOrder, currency);
+
     return (
       <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-3 overflow-y-auto animate-in fade-in duration-150">
         <div className="bg-slate-900 border border-slate-800 rounded-3xl p-5 max-w-sm w-full shadow-2xl my-auto flex flex-col gap-3">
@@ -301,7 +351,7 @@ export const ServiceOrderModal: React.FC<ServiceOrderModalProps> = ({
               </div>
               <div>
                 <h3 className="text-sm font-bold text-white">
-                  ¡Orden {createdOrder.code} Generada!
+                  ¡Orden {createdOrder.code} Lista!
                 </h3>
                 <p className="text-[11px] text-emerald-400 font-semibold">
                   Guardada en Firebase en tiempo real
@@ -310,21 +360,38 @@ export const ServiceOrderModal: React.FC<ServiceOrderModalProps> = ({
             </div>
             <button
               onClick={handleResetAndClose}
-              className="p-1 text-slate-400 hover:text-white"
+              className="p-1 text-slate-400 hover:text-white cursor-pointer"
             >
               <X className="w-5 h-5" />
             </button>
           </div>
 
-          {/* Order Summary Card */}
+          {feedbackMsg && (
+            <div className="bg-emerald-950/90 border border-emerald-700 text-emerald-300 text-xs py-2 px-3 rounded-xl text-center font-bold">
+              {feedbackMsg}
+            </div>
+          )}
+
+          {/* Order Summary Card with inline Edit button */}
           <div className="bg-slate-950 border border-slate-800 rounded-2xl p-3.5 text-xs flex flex-col gap-1.5">
             <div className="flex items-center justify-between text-[11px] text-slate-400">
               <span className="font-mono font-bold text-sky-400">{createdOrder.code}</span>
-              <span>{createdOrder.fecha} · {createdOrder.hora}</span>
+              <button
+                type="button"
+                onClick={handleStartEditCreatedOrder}
+                className="flex items-center gap-1 px-2 py-0.5 bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 rounded-lg font-bold text-[11px] transition-colors cursor-pointer"
+              >
+                <Edit2 className="w-3 h-3" />
+                <span>Editar Datos / Celular</span>
+              </button>
             </div>
             <p className="text-slate-200 font-bold">
               👤 Cliente: <span className="text-white">{createdOrder.cliente}</span>
-              {createdOrder.clienteTelefono ? ` (${createdOrder.clienteTelefono})` : ''}
+              {createdOrder.clienteTelefono ? (
+                <span className="text-emerald-400"> ({createdOrder.clienteTelefono})</span>
+              ) : (
+                <span className="text-rose-400 text-[11px]"> (Sin celular)</span>
+              )}
             </p>
             <p className="text-sky-300 font-semibold">
               💻 Equipo: {createdOrder.tipoEquipo} - {createdOrder.equipoModelo}
@@ -337,8 +404,12 @@ export const ServiceOrderModal: React.FC<ServiceOrderModalProps> = ({
             </p>
             {(createdOrder.costoEstimado > 0 || createdOrder.adelanto > 0) && (
               <div className="flex items-center justify-between pt-1.5 border-t border-slate-800 text-[11px]">
-                <span>Presupuesto: <strong>{currency} {createdOrder.costoEstimado.toFixed(2)}</strong></span>
-                <span>Adelanto: <strong>{currency} {createdOrder.adelanto.toFixed(2)}</strong></span>
+                <span>
+                  Presupuesto: <strong>{currency} {createdOrder.costoEstimado.toFixed(2)}</strong>
+                </span>
+                <span>
+                  Adelanto: <strong>{currency} {createdOrder.adelanto.toFixed(2)}</strong>
+                </span>
               </div>
             )}
           </div>
@@ -349,34 +420,52 @@ export const ServiceOrderModal: React.FC<ServiceOrderModalProps> = ({
             {MANDATORY_LEGAL_TEXT}
           </div>
 
-          {/* Primary Actions: Share/Download PDF & Send WhatsApp */}
+          {/* Primary Actions: Unblocked Direct WhatsApp + Automatic PDF Download */}
           <div className="flex flex-col gap-2 mt-1">
-            <button
-              type="button"
-              onClick={() => shareServiceOrderPDF(createdOrder, currency)}
-              className="w-full py-3 bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-2 shadow-lg shadow-sky-950/60 transition-colors cursor-pointer"
+            <a
+              href={waUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => {
+                triggerHaptic(50);
+                downloadServiceOrderPDF(createdOrder, currency);
+                setFeedbackMsg(
+                  '¡PDF descargado y WhatsApp abierto! Adjunta el PDF descargado en el chat.'
+                );
+              }}
+              className="w-full py-3 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-2 shadow-lg shadow-emerald-950/60 transition-colors cursor-pointer no-underline"
             >
-              <Share2 className="w-4 h-4" />
-              <span>Enviar / Compartir PDF de Orden al Cliente</span>
-            </button>
+              <MessageCircle className="w-4 h-4" />
+              <span>Enviar por WhatsApp + Descargar PDF</span>
+            </a>
 
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
-                onClick={() => downloadServiceOrderPDF(createdOrder, currency)}
-                className="py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 border border-slate-700 transition-colors cursor-pointer"
+                onClick={async () => {
+                  triggerHaptic(40);
+                  const res = await shareServiceOrderPDF(createdOrder, currency);
+                  if (res === 'downloaded_and_whatsapp') {
+                    setFeedbackMsg('PDF descargado y WhatsApp abierto.');
+                  }
+                }}
+                className="py-2.5 bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
               >
-                <FileText className="w-3.5 h-3.5 text-sky-400" />
-                <span>Descargar PDF</span>
+                <Share2 className="w-3.5 h-3.5" />
+                <span>Compartir PDF</span>
               </button>
 
               <button
                 type="button"
-                onClick={() => openServiceOrderWhatsApp(createdOrder, currency)}
-                className="py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 shadow-md transition-colors cursor-pointer"
+                onClick={() => {
+                  triggerHaptic(40);
+                  downloadServiceOrderPDF(createdOrder, currency);
+                  setFeedbackMsg('¡Archivo PDF descargado en tu dispositivo!');
+                }}
+                className="py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 border border-slate-700 transition-colors cursor-pointer"
               >
-                <MessageCircle className="w-3.5 h-3.5" />
-                <span>WhatsApp Texto</span>
+                <FileText className="w-3.5 h-3.5 text-sky-400" />
+                <span>Solo Bajar PDF</span>
               </button>
             </div>
 
@@ -393,7 +482,7 @@ export const ServiceOrderModal: React.FC<ServiceOrderModalProps> = ({
     );
   }
 
-  // STEP 1: Creation Form (Voice + Quick Select)
+  // STEP 1: Creation or Edit Form (Voice + Quick Select)
   return (
     <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-3">
       <div className="bg-slate-900 border border-slate-800 w-full max-w-md rounded-t-3xl sm:rounded-2xl p-4 sm:p-5 shadow-2xl max-h-[93vh] overflow-y-auto animate-in slide-in-from-bottom duration-200">
@@ -402,14 +491,26 @@ export const ServiceOrderModal: React.FC<ServiceOrderModalProps> = ({
           <div>
             <h3 className="text-base font-bold text-white flex items-center gap-1.5">
               <Wrench className="w-4 h-4 text-amber-400" />
-              <span>Nueva Orden de Ingreso (Taller)</span>
+              <span>
+                {isEditingCreated && createdOrder
+                  ? `Editar Orden ${createdOrder.code}`
+                  : 'Nueva Orden de Ingreso (Taller)'}
+              </span>
             </h3>
             <p className="text-[11px] text-slate-400">
-              Recepción de Laptop, Impresora o PC con orden PDF
+              {isEditingCreated
+                ? 'Corrige el celular, nombre del cliente o detalles del equipo'
+                : 'Recepción de Laptop, Impresora o PC con orden PDF'}
             </p>
           </div>
           <button
-            onClick={handleResetAndClose}
+            onClick={() => {
+              if (isEditingCreated) {
+                setIsEditingCreated(false);
+              } else {
+                handleResetAndClose();
+              }
+            }}
             className="p-1.5 text-slate-400 hover:text-white bg-slate-800 rounded-lg transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
@@ -639,7 +740,11 @@ export const ServiceOrderModal: React.FC<ServiceOrderModalProps> = ({
             className="w-full py-3.5 bg-gradient-to-r from-amber-500 to-amber-400 hover:from-amber-400 hover:to-amber-300 text-slate-950 font-black text-xs uppercase tracking-wider rounded-xl flex items-center justify-center gap-2 shadow-xl cursor-pointer"
           >
             <Plus className="w-4 h-4 stroke-[3]" />
-            <span>Guardar y Generar Orden PDF</span>
+            <span>
+              {isEditingCreated
+                ? 'Guardar Cambios y Actualizar PDF'
+                : 'Guardar y Generar Orden PDF'}
+            </span>
           </button>
         </form>
       </div>

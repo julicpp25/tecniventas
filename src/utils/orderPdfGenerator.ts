@@ -1,5 +1,5 @@
 import { jsPDF } from 'jspdf';
-import { ServiceOrder } from '../types';
+import { ServiceOrder, Transaction } from '../types';
 
 export const MANDATORY_LEGAL_TEXT =
   'IMPORTANTE: Una vez notificado el diagnóstico o la reparación vía teléfono/WhatsApp, el cliente tiene un plazo máximo de 30 días calendario para recoger su equipo. Pasado este tiempo, el taller no se responsabiliza por el equipo dejado, ni por daños, extravíos o almacenaje. No nos responsabilizamos por pérdida de información (realice su backup previamente). Indispensable presentar esta orden para el recojo.';
@@ -177,43 +177,14 @@ export function generateServiceOrderPDFDoc(order: ServiceOrder, currency = 'S/')
   return doc;
 }
 
-export function downloadServiceOrderPDF(order: ServiceOrder, currency = 'S/'): void {
-  const doc = generateServiceOrderPDFDoc(order, currency);
+export function getOrderPDFFileName(order: ServiceOrder): string {
   const cleanClient = (order.cliente || 'Cliente').replace(/[^a-zA-Z0-9]/g, '_');
-  doc.save(`Orden_${order.code}_${cleanClient}.pdf`);
+  return `Orden_${order.code}_${cleanClient}.pdf`;
 }
 
-export async function shareServiceOrderPDF(
-  order: ServiceOrder,
-  currency = 'S/'
-): Promise<boolean> {
+export function downloadServiceOrderPDF(order: ServiceOrder, currency = 'S/'): void {
   const doc = generateServiceOrderPDFDoc(order, currency);
-  const cleanClient = (order.cliente || 'Cliente').replace(/[^a-zA-Z0-9]/g, '_');
-  const fileName = `Orden_${order.code}_${cleanClient}.pdf`;
-  const pdfBlob = doc.output('blob');
-  const file = new File([pdfBlob], fileName, { type: 'application/pdf' });
-
-  // If running on mobile browser / Android WebView supporting Web Share API with files
-  if (
-    typeof navigator !== 'undefined' &&
-    navigator.canShare &&
-    navigator.canShare({ files: [file] })
-  ) {
-    try {
-      await navigator.share({
-        title: `Orden de Ingreso ${order.code} - Compufast`,
-        text: buildServiceOrderWhatsAppText(order, currency),
-        files: [file],
-      });
-      return true;
-    } catch {
-      // Fallback to download + WhatsApp link
-    }
-  }
-
-  // Fallback: Download the PDF automatically so user has it ready, and open WhatsApp chat
-  doc.save(fileName);
-  return false;
+  doc.save(getOrderPDFFileName(order));
 }
 
 export function buildServiceOrderWhatsAppText(
@@ -228,6 +199,7 @@ export function buildServiceOrderWhatsAppText(
     `📋 *COMPUFAST - ORDEN DE INGRESO ${order.code}*\n` +
     `📅 *Fecha:* ${order.fecha} · ${order.hora}\n` +
     `👤 *Cliente:* ${order.cliente}\n` +
+    (order.clienteTelefono ? `📱 *Celular:* ${order.clienteTelefono}\n` : '') +
     `💻 *Equipo Recibido:* ${order.tipoEquipo} - ${order.equipoModelo}\n` +
     `🔌 *Accesorios:* ${order.accesorios || 'Sin accesorios'}\n` +
     `🔍 *Falla / Diagnóstico:* ${order.diagnostico}\n` +
@@ -238,14 +210,339 @@ export function buildServiceOrderWhatsAppText(
   );
 }
 
-export function openServiceOrderWhatsApp(order: ServiceOrder, currency = 'S/'): void {
+export function buildServiceOrderWhatsAppUrl(
+  order: ServiceOrder,
+  currency = 'S/'
+): string {
   const cleanPhone = (order.clienteTelefono || '').replace(/\D/g, '');
   const phoneWithCountry = cleanPhone.length === 9 ? `51${cleanPhone}` : cleanPhone;
   const text = buildServiceOrderWhatsAppText(order, currency);
 
-  const waUrl = phoneWithCountry
+  return phoneWithCountry
     ? `https://wa.me/${phoneWithCountry}?text=${encodeURIComponent(text)}`
     : `https://wa.me/?text=${encodeURIComponent(text)}`;
+}
 
-  window.open(waUrl, '_blank', 'noopener,noreferrer');
+export function openExternalLinkSafely(url: string): void {
+  const a = document.createElement('a');
+  a.href = url;
+  a.target = '_blank';
+  a.rel = 'noopener noreferrer';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+}
+
+export function openServiceOrderWhatsApp(order: ServiceOrder, currency = 'S/'): void {
+  const waUrl = buildServiceOrderWhatsAppUrl(order, currency);
+  openExternalLinkSafely(waUrl);
+}
+
+/**
+ * Unblocked Send PDF to Client:
+ * 1. Tries native Web Share API with PDF file if available on Android/iOS browser.
+ * 2. If blocked by iframe/WebView or on PC, automatically downloads the PDF file AND opens the customer's WhatsApp chat with the order details ready to send.
+ */
+export async function shareServiceOrderPDF(
+  order: ServiceOrder,
+  currency = 'S/'
+): Promise<'shared' | 'downloaded_and_whatsapp'> {
+  const doc = generateServiceOrderPDFDoc(order, currency);
+  const fileName = getOrderPDFFileName(order);
+
+  try {
+    const pdfBlob = doc.output('blob');
+    const file = new File([pdfBlob], fileName, { type: 'application/pdf' });
+
+    if (
+      typeof navigator !== 'undefined' &&
+      typeof navigator.share === 'function' &&
+      typeof navigator.canShare === 'function' &&
+      navigator.canShare({ files: [file] })
+    ) {
+      await navigator.share({
+        title: `Orden de Ingreso ${order.code} - Compufast`,
+        text: buildServiceOrderWhatsAppText(order, currency),
+        files: [file],
+      });
+      return 'shared';
+    }
+  } catch (err: any) {
+    // If user explicitly cancelled the share sheet, don't force redirect
+    if (err && err.name === 'AbortError') {
+      return 'shared';
+    }
+  }
+
+  // Fallback for iframe / WebView / Desktop:
+  // 1. Save PDF immediately so user has the file downloaded
+  doc.save(fileName);
+  // 2. Open WhatsApp chat directly with the pre-filled order summary & legal notice
+  openServiceOrderWhatsApp(order, currency);
+  return 'downloaded_and_whatsapp';
+}
+
+// ============================================================================
+// ACCOUNTING REPORT PDF GENERATOR (INGRESOS Y EGRESOS ENTRE DOS FECHAS)
+// ============================================================================
+
+export interface AccountingReportOptions {
+  dateFrom?: string;
+  dateTo?: string;
+  techName?: string;
+  filterType?: 'all' | 'ingreso' | 'egreso';
+  currency?: string;
+}
+
+export function downloadTransactionsReportPDF(
+  transactions: Transaction[],
+  options: AccountingReportOptions = {}
+): void {
+  const currency = options.currency || 'S/';
+  const doc = new jsPDF({
+    orientation: 'portrait',
+    unit: 'mm',
+    format: 'a4',
+  });
+
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const margin = 12;
+  const contentWidth = pageWidth - margin * 2;
+  let y = 12;
+
+  // Calculate Totals
+  let totalIngresos = 0;
+  let totalEgresos = 0;
+  const byMethod: Record<string, { ingresos: number; egresos: number }> = {};
+
+  for (const tx of transactions) {
+    const method = tx.metodoPago || 'Efectivo';
+    if (!byMethod[method]) {
+      byMethod[method] = { ingresos: 0, egresos: 0 };
+    }
+    if (tx.tipo === 'ingreso') {
+      totalIngresos += tx.monto;
+      byMethod[method].ingresos += tx.monto;
+    } else {
+      totalEgresos += tx.monto;
+      byMethod[method].egresos += tx.monto;
+    }
+  }
+  const saldoNeto = totalIngresos - totalEgresos;
+
+  // Header Banner
+  doc.setFillColor(15, 23, 42); // Slate 900
+  doc.roundedRect(margin, y, contentWidth, 24, 3, 3, 'F');
+
+  doc.setTextColor(56, 189, 248); // Sky 400
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(16);
+  doc.text('COMPUFAST', margin + 6, y + 9);
+
+  doc.setTextColor(255, 255, 255);
+  doc.setFontSize(11);
+  doc.text('REPORTE CONTABLE DE INGRESOS Y EGRESOS', margin + 6, y + 16);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  doc.setTextColor(203, 213, 225);
+  const periodLabel =
+    options.dateFrom || options.dateTo
+      ? `Periodo: ${options.dateFrom || 'Inicio'} al ${options.dateTo || 'Hoy'}`
+      : 'Periodo: Historial Completo';
+  doc.text(periodLabel, margin + 6, y + 21.5);
+
+  const nowStr = new Date().toLocaleString('es-PE');
+  doc.text(`Emitido: ${nowStr}`, pageWidth - margin - 6, y + 9, { align: 'right' });
+  doc.text(
+    `Personal: ${options.techName || 'Todos'}`,
+    pageWidth - margin - 6,
+    y + 15.5,
+    { align: 'right' }
+  );
+  doc.text(
+    `Movimientos: ${transactions.length}`,
+    pageWidth - margin - 6,
+    y + 21.5,
+    { align: 'right' }
+  );
+
+  y += 29;
+
+  // 3 Summary Cards (Ingresos, Egresos, Saldo Neto)
+  const boxWidth = (contentWidth - 6) / 3;
+
+  // Box 1: Ingresos
+  doc.setFillColor(236, 253, 245); // Emerald 50
+  doc.setDrawColor(16, 185, 129);
+  doc.roundedRect(margin, y, boxWidth, 18, 2, 2, 'FD');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8);
+  doc.setTextColor(6, 95, 70);
+  doc.text('TOTAL INGRESOS (+)', margin + 4, y + 6);
+  doc.setFontSize(12);
+  doc.text(`${currency} ${totalIngresos.toFixed(2)}`, margin + 4, y + 14);
+
+  // Box 2: Egresos
+  const box2X = margin + boxWidth + 3;
+  doc.setFillColor(254, 242, 242); // Rose 50
+  doc.setDrawColor(244, 63, 94);
+  doc.roundedRect(box2X, y, boxWidth, 18, 2, 2, 'FD');
+  doc.setFontSize(8);
+  doc.setTextColor(159, 18, 57);
+  doc.text('TOTAL EGRESOS / GASTOS (-)', box2X + 4, y + 6);
+  doc.setFontSize(12);
+  doc.text(`${currency} ${totalEgresos.toFixed(2)}`, box2X + 4, y + 14);
+
+  // Box 3: Saldo Neto
+  const box3X = margin + (boxWidth + 3) * 2;
+  doc.setFillColor(240, 249, 255); // Sky 50
+  doc.setDrawColor(2, 132, 199);
+  doc.roundedRect(box3X, y, boxWidth, 18, 2, 2, 'FD');
+  doc.setFontSize(8);
+  doc.setTextColor(7, 89, 133);
+  doc.text('GANANCIA / SALDO NETO', box3X + 4, y + 6);
+  doc.setFontSize(12);
+  doc.text(
+    `${saldoNeto >= 0 ? '' : '-'}${currency} ${Math.abs(saldoNeto).toFixed(2)}`,
+    box3X + 4,
+    y + 14
+  );
+
+  y += 23;
+
+  // Payment methods summary line
+  const methodKeys = Object.keys(byMethod);
+  if (methodKeys.length > 0) {
+    doc.setFillColor(248, 250, 252);
+    doc.setDrawColor(226, 232, 240);
+    doc.roundedRect(margin, y, contentWidth, 10, 1.5, 1.5, 'FD');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.5);
+    doc.setTextColor(51, 65, 85);
+
+    const methodSummaries = methodKeys.map((m) => {
+      const net = byMethod[m].ingresos - byMethod[m].egresos;
+      return `${m}: +${currency}${byMethod[m].ingresos.toFixed(2)} / -${currency}${byMethod[m].egresos.toFixed(2)} (Neto: ${currency}${net.toFixed(2)})`;
+    });
+    const summaryLine = doc.splitTextToSize(
+      `Desglose por Medio de Pago:  ${methodSummaries.join('   |   ')}`,
+      contentWidth - 6
+    );
+    doc.text(summaryLine[0], margin + 3, y + 6.3);
+    y += 14;
+  }
+
+  // Table Header helper
+  const drawTableHeader = (topY: number) => {
+    doc.setFillColor(30, 41, 59);
+    doc.rect(margin, topY, contentWidth, 8, 'F');
+    doc.setTextColor(255, 255, 255);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.5);
+
+    doc.text('CODIGO', margin + 2, topY + 5.3);
+    doc.text('FECHA / HORA', margin + 20, topY + 5.3);
+    doc.text('CONCEPTO / CLIENTE / EQUIPO', margin + 45, topY + 5.3);
+    doc.text('METODO', margin + 122, topY + 5.3);
+    doc.text('PERSONAL', margin + 144, topY + 5.3);
+    doc.text('MONTO', pageWidth - margin - 2, topY + 5.3, { align: 'right' });
+
+    return topY + 8;
+  };
+
+  y = drawTableHeader(y);
+
+  // Rows
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.5);
+
+  transactions.forEach((tx, index) => {
+    const clientExtra = [
+      tx.cliente ? `Cliente: ${tx.cliente}` : '',
+      tx.clienteTelefono ? `(${tx.clienteTelefono})` : '',
+      tx.equipoDetalle ? `[${tx.equipoDetalle}]` : '',
+    ]
+      .filter(Boolean)
+      .join(' ');
+
+    const fullConcept = clientExtra ? `${tx.concepto} — ${clientExtra}` : tx.concepto;
+    const conceptLines = doc.splitTextToSize(fullConcept, 74);
+    const rowHeight = Math.max(7.5, conceptLines.length * 3.8 + 3);
+
+    // Page break check
+    if (y + rowHeight > pageHeight - 18) {
+      doc.addPage();
+      y = 14;
+      y = drawTableHeader(y);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.5);
+    }
+
+    if (index % 2 === 0) {
+      doc.setFillColor(248, 250, 252);
+      doc.rect(margin, y, contentWidth, rowHeight, 'F');
+    }
+
+    doc.setDrawColor(226, 232, 240);
+    doc.line(margin, y + rowHeight, pageWidth - margin, y + rowHeight);
+
+    doc.setTextColor(30, 41, 59);
+    doc.setFont('helvetica', 'bold');
+    doc.text(tx.code, margin + 2, y + 4.8);
+
+    doc.setFont('helvetica', 'normal');
+    doc.text(`${tx.fecha} ${tx.hora}`, margin + 20, y + 4.8);
+    doc.text(conceptLines, margin + 45, y + 4.8);
+    doc.text(tx.metodoPago, margin + 122, y + 4.8);
+    doc.text((tx.tecnicoNombre || '').slice(0, 14), margin + 144, y + 4.8);
+
+    doc.setFont('helvetica', 'bold');
+    if (tx.tipo === 'ingreso') {
+      doc.setTextColor(5, 150, 105);
+      doc.text(`+${currency} ${tx.monto.toFixed(2)}`, pageWidth - margin - 2, y + 4.8, {
+        align: 'right',
+      });
+    } else {
+      doc.setTextColor(225, 29, 72);
+      doc.text(`-${currency} ${tx.monto.toFixed(2)}`, pageWidth - margin - 2, y + 4.8, {
+        align: 'right',
+      });
+    }
+
+    y += rowHeight;
+  });
+
+  // Final Totals Footer Row
+  if (y + 14 > pageHeight - 15) {
+    doc.addPage();
+    y = 15;
+  }
+
+  y += 3;
+  doc.setFillColor(15, 23, 42);
+  doc.roundedRect(margin, y, contentWidth, 10, 1.5, 1.5, 'F');
+  doc.setTextColor(255, 255, 255);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.5);
+  doc.text(
+    `RESUMEN FINAL (${transactions.length} mov.):   INGRESOS: +${currency} ${totalIngresos.toFixed(2)}   |   EGRESOS: -${currency} ${totalEgresos.toFixed(2)}`,
+    margin + 4,
+    y + 6.3
+  );
+  doc.setTextColor(56, 189, 248);
+  doc.text(
+    `NETO: ${currency} ${saldoNeto.toFixed(2)}`,
+    pageWidth - margin - 4,
+    y + 6.3,
+    { align: 'right' }
+  );
+
+  const fileTag =
+    options.dateFrom || options.dateTo
+      ? `${options.dateFrom || 'inicio'}_a_${options.dateTo || 'hoy'}`
+      : new Date().toISOString().split('T')[0];
+
+  doc.save(`Reporte_Cuentas_Compufast_${fileTag}.pdf`);
 }

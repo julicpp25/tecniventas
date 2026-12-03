@@ -1,12 +1,13 @@
 import React, { useState, useMemo } from 'react';
 import { Transaction, User, PaymentMethod } from '../types';
 import { exportTransactionsToCSV } from '../utils/firestoreService';
-import { APP_CONFIG } from '../config';
+import { downloadTransactionsReportPDF } from '../utils/orderPdfGenerator';
 import { triggerHaptic } from '../utils/audioFeedback';
 import {
   Search,
   Filter,
   Download,
+  FileText,
   Trash2,
   Edit2,
   CheckCircle2,
@@ -14,9 +15,8 @@ import {
   ArrowUpRight,
   X,
   Check,
-  Database,
   RefreshCw,
-  ExternalLink,
+  Calendar,
 } from 'lucide-react';
 
 interface AdminHistoryProps {
@@ -27,6 +27,13 @@ interface AdminHistoryProps {
   onDeleteTransaction: (id: string) => void;
   onSyncAll?: () => Promise<string>;
   onSelectCustomer?: (customerName: string) => void;
+}
+
+function getLocalISODate(d = new Date()): string {
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
 }
 
 export const AdminHistory: React.FC<AdminHistoryProps> = ({
@@ -41,14 +48,45 @@ export const AdminHistory: React.FC<AdminHistoryProps> = ({
   const [searchTerm, setSearchTerm] = useState('');
   const [filterType, setFilterType] = useState<'all' | 'ingreso' | 'egreso'>('all');
   const [selectedTech, setSelectedTech] = useState<string>('all');
+  const [dateFrom, setDateFrom] = useState<string>('');
+  const [dateTo, setDateTo] = useState<string>('');
+  const [activePreset, setActivePreset] = useState<'all' | 'today' | 'week' | 'month' | 'custom'>('all');
+
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [isSyncing, setIsSyncing] = useState(false);
   const [syncStatusMsg, setSyncStatusMsg] = useState<string | null>(null);
 
-  // Filtered list
+  // Date preset helpers
+  const applyDatePreset = (preset: 'all' | 'today' | 'week' | 'month') => {
+    triggerHaptic(25);
+    setActivePreset(preset);
+    const today = new Date();
+    const todayStr = getLocalISODate(today);
+
+    if (preset === 'all') {
+      setDateFrom('');
+      setDateTo('');
+    } else if (preset === 'today') {
+      setDateFrom(todayStr);
+      setDateTo(todayStr);
+    } else if (preset === 'week') {
+      const weekAgo = new Date(today);
+      weekAgo.setDate(today.getDate() - 6);
+      setDateFrom(getLocalISODate(weekAgo));
+      setDateTo(todayStr);
+    } else if (preset === 'month') {
+      const firstOfMonth = new Date(today.getFullYear(), today.getMonth(), 1);
+      setDateFrom(getLocalISODate(firstOfMonth));
+      setDateTo(todayStr);
+    }
+  };
+
+  // Filtered list by date range, type, technician, and search query
   const filteredList = useMemo(() => {
     return transactions.filter((tx) => {
+      if (dateFrom && tx.fecha < dateFrom) return false;
+      if (dateTo && tx.fecha > dateTo) return false;
       if (filterType !== 'all' && tx.tipo !== filterType) return false;
       if (selectedTech !== 'all' && tx.tecnicoId !== selectedTech) return false;
 
@@ -77,11 +115,63 @@ export const AdminHistory: React.FC<AdminHistoryProps> = ({
 
       return true;
     });
-  }, [transactions, filterType, selectedTech, searchTerm]);
+  }, [transactions, dateFrom, dateTo, filterType, selectedTech, searchTerm]);
+
+  // Accounting Summary for the selected date range & filters
+  const periodSummary = useMemo(() => {
+    let ingresos = 0;
+    let egresos = 0;
+    for (const tx of filteredList) {
+      if (tx.tipo === 'ingreso') ingresos += tx.monto;
+      else egresos += tx.monto;
+    }
+    return {
+      ingresos,
+      egresos,
+      neto: ingresos - egresos,
+    };
+  }, [filteredList]);
+
+  const dateRangeLabel = useMemo(() => {
+    if (dateFrom && dateTo) {
+      return dateFrom === dateTo ? `Día ${dateFrom}` : `Del ${dateFrom} al ${dateTo}`;
+    }
+    if (dateFrom) return `Desde ${dateFrom}`;
+    if (dateTo) return `Hasta ${dateTo}`;
+    return 'Todo el Historial';
+  }, [dateFrom, dateTo]);
+
+  const selectedTechName = useMemo(() => {
+    if (selectedTech === 'all') return 'Todos los técnicos';
+    return users.find((u) => u.id === selectedTech)?.name || 'Técnico';
+  }, [selectedTech, users]);
 
   const handleExportCSV = () => {
     triggerHaptic(40);
-    exportTransactionsToCSV(filteredList, `reporte_compufast_${new Date().toISOString().split('T')[0]}.csv`);
+    const fileTag =
+      dateFrom || dateTo
+        ? `${dateFrom || 'inicio'}_a_${dateTo || 'hoy'}`
+        : getLocalISODate();
+    exportTransactionsToCSV(
+      filteredList,
+      `Reporte_Excel_Compufast_${fileTag}.csv`,
+      dateRangeLabel
+    );
+    setSyncStatusMsg(`¡Reporte Excel descargado (${filteredList.length} movimientos)!`);
+    setTimeout(() => setSyncStatusMsg(null), 3500);
+  };
+
+  const handleExportPDF = () => {
+    triggerHaptic(40);
+    downloadTransactionsReportPDF(filteredList, {
+      dateFrom,
+      dateTo,
+      techName: selectedTechName,
+      filterType,
+      currency,
+    });
+    setSyncStatusMsg(`¡Reporte PDF Contable descargado (${filteredList.length} movimientos)!`);
+    setTimeout(() => setSyncStatusMsg(null), 3500);
   };
 
   const handleConfirmDelete = () => {
@@ -114,45 +204,198 @@ export const AdminHistory: React.FC<AdminHistoryProps> = ({
 
   return (
     <div className="flex flex-col h-full bg-slate-950 text-slate-100 overflow-y-auto pb-6">
-      {/* Top Header & Search */}
-      <div className="p-4 border-b border-slate-900 bg-slate-900/40 sticky top-0 z-10 backdrop-blur-md">
-        <div className="flex items-center justify-between mb-3">
+      {/* Top Header & Export Buttons */}
+      <div className="p-4 border-b border-slate-900 bg-slate-900/40">
+        <div className="flex items-center justify-between gap-2 mb-3">
           <div>
-            <h2 className="text-base font-bold text-white tracking-tight">Historial de Registros</h2>
+            <h2 className="text-base font-bold text-white tracking-tight">
+              Historial y Reporte de Cuentas
+            </h2>
             <p className="text-[11px] text-slate-400">
-              {filteredList.length} de {transactions.length} movimientos en Firebase
+              {filteredList.length} de {transactions.length} movimientos ({dateRangeLabel})
             </p>
           </div>
-          <div className="flex items-center gap-1.5">
-            {onSyncAll && (
-              <button
-                onClick={handleSyncClick}
-                disabled={isSyncing}
-                className="flex items-center gap-1.5 px-2.5 py-1.5 bg-sky-950/80 hover:bg-sky-900 text-sky-300 text-xs font-semibold rounded-lg border border-sky-800/80 transition-colors disabled:opacity-50 cursor-pointer"
-                title="Actualizar movimientos en tiempo real"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 text-sky-400 ${isSyncing ? 'animate-spin' : ''}`} />
-                <span>{isSyncing ? '...' : 'Actualizar'}</span>
-              </button>
-            )}
+          {onSyncAll && (
             <button
-              onClick={handleExportCSV}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 bg-emerald-950/80 hover:bg-emerald-900 text-emerald-300 text-xs font-semibold rounded-lg border border-emerald-800/80 transition-colors cursor-pointer"
-              title="Descargar reporte en Excel / CSV"
+              onClick={handleSyncClick}
+              disabled={isSyncing}
+              className="flex items-center gap-1 px-2.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-sky-300 text-[11px] font-semibold rounded-xl border border-slate-800 transition-colors disabled:opacity-50 cursor-pointer shrink-0"
+              title="Actualizar movimientos en tiempo real"
             >
-              <Download className="w-3.5 h-3.5 text-emerald-400" />
-              <span>Excel</span>
+              <RefreshCw
+                className={`w-3.5 h-3.5 text-sky-400 ${isSyncing ? 'animate-spin' : ''}`}
+              />
+              <span>{isSyncing ? '...' : 'Actualizar'}</span>
             </button>
-          </div>
+          )}
         </div>
 
-        {/* Sync Status Banner */}
+        {/* Status Banner */}
         {syncStatusMsg && (
-          <div className="mb-2 py-1.5 px-3 rounded-xl bg-emerald-950/90 border border-emerald-800/80 text-emerald-300 text-xs font-medium flex items-center justify-between animate-in fade-in">
+          <div className="mb-2.5 py-1.5 px-3 rounded-xl bg-emerald-950/90 border border-emerald-800/80 text-emerald-300 text-xs font-medium flex items-center justify-between animate-in fade-in">
             <span>{syncStatusMsg}</span>
             <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
           </div>
         )}
+
+        {/* DATE RANGE SELECTOR (2 FECHAS: DESDE - HASTA) */}
+        <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-3 mb-2.5 flex flex-col gap-2">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-bold text-sky-400 uppercase tracking-wider flex items-center gap-1.5">
+              <Calendar className="w-3.5 h-3.5" />
+              <span>Seleccionar Fechas para Sacar Cuenta</span>
+            </span>
+            {(dateFrom || dateTo) && (
+              <button
+                type="button"
+                onClick={() => applyDatePreset('all')}
+                className="text-[10px] font-bold text-slate-400 hover:text-white underline cursor-pointer"
+              >
+                Ver todo
+              </button>
+            )}
+          </div>
+
+          {/* Quick Date Presets */}
+          <div className="grid grid-cols-4 gap-1.5">
+            <button
+              type="button"
+              onClick={() => applyDatePreset('today')}
+              className={`py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
+                activePreset === 'today'
+                  ? 'bg-sky-600 text-white border-sky-500'
+                  : 'bg-slate-950 text-slate-400 border-slate-800 hover:text-slate-200'
+              }`}
+            >
+              Hoy
+            </button>
+            <button
+              type="button"
+              onClick={() => applyDatePreset('week')}
+              className={`py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
+                activePreset === 'week'
+                  ? 'bg-sky-600 text-white border-sky-500'
+                  : 'bg-slate-950 text-slate-400 border-slate-800 hover:text-slate-200'
+              }`}
+            >
+              7 Días
+            </button>
+            <button
+              type="button"
+              onClick={() => applyDatePreset('month')}
+              className={`py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
+                activePreset === 'month'
+                  ? 'bg-sky-600 text-white border-sky-500'
+                  : 'bg-slate-950 text-slate-400 border-slate-800 hover:text-slate-200'
+              }`}
+            >
+              Este Mes
+            </button>
+            <button
+              type="button"
+              onClick={() => applyDatePreset('all')}
+              className={`py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
+                activePreset === 'all'
+                  ? 'bg-sky-600 text-white border-sky-500'
+                  : 'bg-slate-950 text-slate-400 border-slate-800 hover:text-slate-200'
+              }`}
+            >
+              Todo
+            </button>
+          </div>
+
+          {/* Two Date Pickers: Desde & Hasta */}
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="text-[10px] font-semibold text-slate-400 block mb-0.5">
+                Desde fecha:
+              </label>
+              <input
+                type="date"
+                value={dateFrom}
+                onChange={(e) => {
+                  setDateFrom(e.target.value);
+                  setActivePreset('custom');
+                }}
+                className="w-full bg-slate-950 text-white text-xs px-2.5 py-1.5 rounded-xl border border-slate-800 focus:outline-none focus:border-sky-500 font-medium"
+              />
+            </div>
+            <div>
+              <label className="text-[10px] font-semibold text-slate-400 block mb-0.5">
+                Hasta fecha:
+              </label>
+              <input
+                type="date"
+                value={dateTo}
+                onChange={(e) => {
+                  setDateTo(e.target.value);
+                  setActivePreset('custom');
+                }}
+                className="w-full bg-slate-950 text-white text-xs px-2.5 py-1.5 rounded-xl border border-slate-800 focus:outline-none focus:border-sky-500 font-medium"
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* LIVE ACCOUNTING SUMMARY FOR SELECTED PERIOD + EXPORT EXCEL / PDF */}
+        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-3 mb-2.5">
+          <div className="grid grid-cols-3 gap-2 mb-2.5">
+            <div className="bg-emerald-950/40 border border-emerald-800/60 rounded-xl p-2">
+              <span className="text-[9px] font-bold uppercase text-emerald-400 block">
+                Ingresos (+)
+              </span>
+              <span className="text-xs sm:text-sm font-black text-emerald-300">
+                {currency} {periodSummary.ingresos.toFixed(2)}
+              </span>
+            </div>
+
+            <div className="bg-rose-950/40 border border-rose-800/60 rounded-xl p-2">
+              <span className="text-[9px] font-bold uppercase text-rose-400 block">
+                Egresos (-)
+              </span>
+              <span className="text-xs sm:text-sm font-black text-rose-300">
+                {currency} {periodSummary.egresos.toFixed(2)}
+              </span>
+            </div>
+
+            <div className="bg-sky-950/50 border border-sky-700/70 rounded-xl p-2">
+              <span className="text-[9px] font-bold uppercase text-sky-300 block">
+                Saldo Neto
+              </span>
+              <span
+                className={`text-xs sm:text-sm font-black ${
+                  periodSummary.neto >= 0 ? 'text-white' : 'text-rose-400'
+                }`}
+              >
+                {periodSummary.neto < 0 ? '-' : ''}
+                {currency} {Math.abs(periodSummary.neto).toFixed(2)}
+              </span>
+            </div>
+          </div>
+
+          {/* Export Buttons: Excel & PDF */}
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={handleExportCSV}
+              disabled={filteredList.length === 0}
+              className="py-2 px-3 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white text-xs font-bold rounded-xl flex items-center justify-center gap-1.5 shadow transition-colors cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Exportar Excel</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleExportPDF}
+              disabled={filteredList.length === 0}
+              className="py-2 px-3 bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-white text-xs font-bold rounded-xl flex items-center justify-center gap-1.5 shadow transition-colors cursor-pointer"
+            >
+              <FileText className="w-3.5 h-3.5" />
+              <span>Exportar PDF</span>
+            </button>
+          </div>
+        </div>
 
         {/* Live Search Input */}
         <div className="relative mb-2.5">
@@ -178,7 +421,7 @@ export const AdminHistory: React.FC<AdminHistoryProps> = ({
         <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs no-scrollbar">
           <button
             onClick={() => setFilterType('all')}
-            className={`px-2.5 py-1 rounded-lg font-semibold shrink-0 transition-colors ${
+            className={`px-2.5 py-1 rounded-lg font-semibold shrink-0 transition-colors cursor-pointer ${
               filterType === 'all'
                 ? 'bg-sky-600 text-white'
                 : 'bg-slate-900 text-slate-400 hover:text-slate-200 border border-slate-800'
@@ -188,7 +431,7 @@ export const AdminHistory: React.FC<AdminHistoryProps> = ({
           </button>
           <button
             onClick={() => setFilterType('ingreso')}
-            className={`px-2.5 py-1 rounded-lg font-semibold shrink-0 transition-colors flex items-center gap-1 ${
+            className={`px-2.5 py-1 rounded-lg font-semibold shrink-0 transition-colors flex items-center gap-1 cursor-pointer ${
               filterType === 'ingreso'
                 ? 'bg-emerald-600 text-white'
                 : 'bg-slate-900 text-slate-400 hover:text-slate-200 border border-slate-800'
@@ -199,7 +442,7 @@ export const AdminHistory: React.FC<AdminHistoryProps> = ({
           </button>
           <button
             onClick={() => setFilterType('egreso')}
-            className={`px-2.5 py-1 rounded-lg font-semibold shrink-0 transition-colors flex items-center gap-1 ${
+            className={`px-2.5 py-1 rounded-lg font-semibold shrink-0 transition-colors flex items-center gap-1 cursor-pointer ${
               filterType === 'egreso'
                 ? 'bg-rose-600 text-white'
                 : 'bg-slate-900 text-slate-400 hover:text-slate-200 border border-slate-800'
@@ -229,7 +472,9 @@ export const AdminHistory: React.FC<AdminHistoryProps> = ({
         {filteredList.length === 0 ? (
           <div className="text-center py-12 text-slate-500">
             <Filter className="w-8 h-8 mx-auto mb-2 text-slate-600" />
-            <p className="text-xs font-semibold">No se encontraron movimientos con los filtros seleccionados.</p>
+            <p className="text-xs font-semibold">
+              No hay movimientos en las fechas o filtros seleccionados.
+            </p>
           </div>
         ) : (
           filteredList.map((tx) => (
@@ -316,10 +561,11 @@ export const AdminHistory: React.FC<AdminHistoryProps> = ({
                 <div className="flex items-center gap-1">
                   <button
                     onClick={() => setEditingTx(tx)}
-                    className="p-1 text-slate-400 hover:text-sky-400 hover:bg-slate-800 rounded transition-colors cursor-pointer"
-                    title="Editar movimiento o agregar cliente"
+                    className="px-2 py-0.5 text-sky-300 hover:text-white bg-slate-800 hover:bg-slate-700 rounded-lg transition-colors flex items-center gap-1 text-[10px] font-bold cursor-pointer"
+                    title="Editar movimiento o datos del cliente"
                   >
-                    <Edit2 className="w-3.5 h-3.5" />
+                    <Edit2 className="w-3 h-3" />
+                    <span>Editar</span>
                   </button>
                   <button
                     onClick={() => setDeletingId(tx.id || tx.code)}
@@ -373,25 +619,47 @@ export const AdminHistory: React.FC<AdminHistoryProps> = ({
             </div>
 
             <form onSubmit={handleSaveEdit} className="flex flex-col gap-2.5">
-              <div>
-                <label className="text-[11px] font-medium text-slate-400 block mb-1">Monto ({currency})</label>
-                <input
-                  type="number"
-                  step="any"
-                  required
-                  value={editingTx.monto}
-                  onChange={(e) =>
-                    setEditingTx({
-                      ...editingTx,
-                      monto: parseFloat(e.target.value) || 0,
-                    })
-                  }
-                  className="w-full bg-slate-950 text-white border border-slate-800 rounded-xl px-3 py-1.5 text-sm font-bold focus:outline-none focus:border-sky-500"
-                />
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="text-[11px] font-medium text-slate-400 block mb-1">
+                    Monto ({currency})
+                  </label>
+                  <input
+                    type="number"
+                    step="any"
+                    required
+                    value={editingTx.monto}
+                    onChange={(e) =>
+                      setEditingTx({
+                        ...editingTx,
+                        monto: parseFloat(e.target.value) || 0,
+                      })
+                    }
+                    className="w-full bg-slate-950 text-white border border-slate-800 rounded-xl px-3 py-1.5 text-sm font-bold focus:outline-none focus:border-sky-500"
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] font-medium text-slate-400 block mb-1">
+                    Fecha
+                  </label>
+                  <input
+                    type="date"
+                    value={editingTx.fecha}
+                    onChange={(e) =>
+                      setEditingTx({
+                        ...editingTx,
+                        fecha: e.target.value || editingTx.fecha,
+                      })
+                    }
+                    className="w-full bg-slate-950 text-white border border-slate-800 rounded-xl px-2.5 py-1.5 text-xs font-medium focus:outline-none focus:border-sky-500"
+                  />
+                </div>
               </div>
 
               <div>
-                <label className="text-[11px] font-medium text-slate-400 block mb-1">Concepto / Servicio</label>
+                <label className="text-[11px] font-medium text-slate-400 block mb-1">
+                  Concepto / Servicio
+                </label>
                 <input
                   type="text"
                   required
@@ -403,7 +671,9 @@ export const AdminHistory: React.FC<AdminHistoryProps> = ({
 
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="text-[11px] font-medium text-slate-400 block mb-1">Cliente</label>
+                  <label className="text-[11px] font-medium text-slate-400 block mb-1">
+                    Cliente
+                  </label>
                   <input
                     type="text"
                     value={editingTx.cliente || ''}
@@ -413,11 +683,15 @@ export const AdminHistory: React.FC<AdminHistoryProps> = ({
                   />
                 </div>
                 <div>
-                  <label className="text-[11px] font-medium text-slate-400 block mb-1">Celular / WhatsApp</label>
+                  <label className="text-[11px] font-medium text-slate-400 block mb-1">
+                    Celular / WhatsApp
+                  </label>
                   <input
                     type="tel"
                     value={editingTx.clienteTelefono || ''}
-                    onChange={(e) => setEditingTx({ ...editingTx, clienteTelefono: e.target.value })}
+                    onChange={(e) =>
+                      setEditingTx({ ...editingTx, clienteTelefono: e.target.value })
+                    }
                     placeholder="987654321"
                     className="w-full bg-slate-950 text-white border border-slate-800 rounded-xl px-2.5 py-1.5 text-xs focus:outline-none focus:border-sky-500"
                   />
@@ -425,7 +699,9 @@ export const AdminHistory: React.FC<AdminHistoryProps> = ({
               </div>
 
               <div>
-                <label className="text-[11px] font-medium text-slate-400 block mb-1">Equipo / Serie / Modelo</label>
+                <label className="text-[11px] font-medium text-slate-400 block mb-1">
+                  Equipo / Serie / Modelo
+                </label>
                 <input
                   type="text"
                   value={editingTx.equipoDetalle || ''}
@@ -443,7 +719,9 @@ export const AdminHistory: React.FC<AdminHistoryProps> = ({
                       type="button"
                       onClick={() => setEditingTx({ ...editingTx, tipo: 'ingreso' })}
                       className={`py-1.5 rounded-lg text-xs font-bold ${
-                        editingTx.tipo === 'ingreso' ? 'bg-emerald-600 text-white' : 'bg-slate-950 text-slate-400'
+                        editingTx.tipo === 'ingreso'
+                          ? 'bg-emerald-600 text-white'
+                          : 'bg-slate-950 text-slate-400'
                       }`}
                     >
                       Ingreso
@@ -452,7 +730,9 @@ export const AdminHistory: React.FC<AdminHistoryProps> = ({
                       type="button"
                       onClick={() => setEditingTx({ ...editingTx, tipo: 'egreso' })}
                       className={`py-1.5 rounded-lg text-xs font-bold ${
-                        editingTx.tipo === 'egreso' ? 'bg-rose-600 text-white' : 'bg-slate-950 text-slate-400'
+                        editingTx.tipo === 'egreso'
+                          ? 'bg-rose-600 text-white'
+                          : 'bg-slate-950 text-slate-400'
                       }`}
                     >
                       Egreso
@@ -461,10 +741,17 @@ export const AdminHistory: React.FC<AdminHistoryProps> = ({
                 </div>
 
                 <div>
-                  <label className="text-[11px] font-medium text-slate-400 block mb-1">Método de Pago</label>
+                  <label className="text-[11px] font-medium text-slate-400 block mb-1">
+                    Método de Pago
+                  </label>
                   <select
                     value={editingTx.metodoPago}
-                    onChange={(e) => setEditingTx({ ...editingTx, metodoPago: e.target.value as PaymentMethod })}
+                    onChange={(e) =>
+                      setEditingTx({
+                        ...editingTx,
+                        metodoPago: e.target.value as PaymentMethod,
+                      })
+                    }
                     className="w-full bg-slate-950 text-slate-200 border border-slate-800 rounded-xl px-2.5 py-1.5 text-xs focus:outline-none"
                   >
                     <option value="Efectivo">Efectivo</option>

@@ -1,10 +1,11 @@
 import React, { useState, useMemo } from 'react';
-import { Transaction, ServiceOrder } from '../types';
+import { Transaction, ServiceOrder, DeviceType } from '../types';
 import {
   downloadServiceOrderPDF,
   shareServiceOrderPDF,
-  openServiceOrderWhatsApp,
+  buildServiceOrderWhatsAppUrl,
 } from '../utils/orderPdfGenerator';
+import { triggerHaptic } from '../utils/audioFeedback';
 import {
   Search,
   UserCheck,
@@ -23,6 +24,8 @@ import {
   Trash2,
   CheckCircle2,
   Clock,
+  Edit2,
+  Check,
 } from 'lucide-react';
 
 interface CustomerHistoryProps {
@@ -33,6 +36,7 @@ interface CustomerHistoryProps {
   onClearInitialCustomer?: () => void;
   onUpdateOrder?: (order: ServiceOrder) => Promise<void>;
   onDeleteOrder?: (orderId: string) => Promise<void>;
+  onUpdateTransaction?: (tx: Transaction) => Promise<void>;
   onOpenNewOrderModal?: () => void;
 }
 
@@ -49,6 +53,8 @@ interface CustomerProfile {
   orders: ServiceOrder[];
 }
 
+const DEVICE_TYPES: DeviceType[] = ['Laptop', 'Impresora', 'PC / CPU', 'Monitor / Otro'];
+
 export const CustomerHistory: React.FC<CustomerHistoryProps> = ({
   transactions,
   serviceOrders,
@@ -57,6 +63,7 @@ export const CustomerHistory: React.FC<CustomerHistoryProps> = ({
   onClearInitialCustomer,
   onUpdateOrder,
   onDeleteOrder,
+  onUpdateTransaction,
   onOpenNewOrderModal,
 }) => {
   const [subTab, setSubTab] = useState<'clientes' | 'ordenes'>('clientes');
@@ -64,6 +71,23 @@ export const CustomerHistory: React.FC<CustomerHistoryProps> = ({
   const [selectedKey, setSelectedKey] = useState<string | null>(
     initialCustomer ? initialCustomer.trim().toLowerCase() : null
   );
+
+  // Modal state for editing a Service Order (including client name, phone, equipment, diagnosis, cost)
+  const [editingOrder, setEditingOrder] = useState<ServiceOrder | null>(null);
+
+  // Modal state for editing a Customer Profile (Name & Phone across all their records/orders)
+  const [editingCustomerProfile, setEditingCustomerProfile] = useState<{
+    originalProfile: CustomerProfile;
+    newName: string;
+    newPhone: string;
+  } | null>(null);
+
+  const [statusNotice, setStatusNotice] = useState<string | null>(null);
+
+  const showTempNotice = (msg: string) => {
+    setStatusNotice(msg);
+    setTimeout(() => setStatusNotice(null), 3500);
+  };
 
   // Build grouped customer profiles from both transactions and service orders
   const customerProfiles = useMemo(() => {
@@ -158,8 +182,12 @@ export const CustomerHistory: React.FC<CustomerHistoryProps> = ({
         c.name.toLowerCase().includes(q) ||
         c.phone.toLowerCase().includes(q) ||
         c.devices.some((d) => d.toLowerCase().includes(q)) ||
-        c.records.some((r) => r.concepto.toLowerCase().includes(q) || r.code.toLowerCase().includes(q)) ||
-        c.orders.some((o) => o.diagnostico.toLowerCase().includes(q) || o.code.toLowerCase().includes(q))
+        c.records.some(
+          (r) => r.concepto.toLowerCase().includes(q) || r.code.toLowerCase().includes(q)
+        ) ||
+        c.orders.some(
+          (o) => o.diagnostico.toLowerCase().includes(q) || o.code.toLowerCase().includes(q)
+        )
     );
   }, [customerProfiles, searchTerm]);
 
@@ -180,30 +208,27 @@ export const CustomerHistory: React.FC<CustomerHistoryProps> = ({
     if (!selectedKey) return null;
     return (
       customerProfiles.find(
-        (c) =>
-          c.key === selectedKey ||
-          c.name.toLowerCase() === selectedKey
+        (c) => c.key === selectedKey || c.name.toLowerCase() === selectedKey
       ) || null
     );
   }, [customerProfiles, selectedKey]);
 
-  const handleOpenWhatsApp = (cust: CustomerProfile, tx?: Transaction) => {
-    const cleanPhone = cust.phone.replace(/\D/g, '');
+  const buildCustomerWhatsAppUrl = (cust: CustomerProfile, tx?: Transaction) => {
+    const cleanPhone = (cust.phone || '').replace(/\D/g, '');
     const phoneWithCountry = cleanPhone.length === 9 ? `51${cleanPhone}` : cleanPhone;
 
     const text = tx
       ? `Hola *${cust.name}*, te escribimos de *Compufast* respecto a tu servicio *${tx.code}* (${tx.concepto}) del ${tx.fecha}.`
       : `Hola *${cust.name}*, te saludamos de *Compufast* Servicio y Venta de Cómputo.`;
 
-    const waUrl = phoneWithCountry
+    return phoneWithCountry
       ? `https://wa.me/${phoneWithCountry}?text=${encodeURIComponent(text)}`
       : `https://wa.me/?text=${encodeURIComponent(text)}`;
-
-    window.open(waUrl, '_blank', 'noopener,noreferrer');
   };
 
   const cycleOrderStatus = async (order: ServiceOrder) => {
     if (!onUpdateOrder) return;
+    triggerHaptic(30);
     const nextStatus =
       order.estado === 'recibido'
         ? 'listo'
@@ -211,6 +236,339 @@ export const CustomerHistory: React.FC<CustomerHistoryProps> = ({
         ? 'entregado'
         : 'recibido';
     await onUpdateOrder({ ...order, estado: nextStatus });
+  };
+
+  const handleSaveOrderEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingOrder || !onUpdateOrder) return;
+    triggerHaptic(50);
+    await onUpdateOrder({
+      ...editingOrder,
+      cliente: editingOrder.cliente.trim() || 'Cliente',
+      clienteTelefono: (editingOrder.clienteTelefono || '').trim(),
+      equipoModelo: editingOrder.equipoModelo.trim() || editingOrder.tipoEquipo,
+      accesorios: editingOrder.accesorios.trim() || 'Sin accesorios',
+      diagnostico: editingOrder.diagnostico.trim() || 'Por diagnosticar',
+      costoEstimado: Number(editingOrder.costoEstimado) || 0,
+      adelanto: Number(editingOrder.adelanto) || 0,
+    });
+    setEditingOrder(null);
+    showTempNotice('¡Orden y datos del cliente actualizados en Firebase!');
+  };
+
+  const handleSaveCustomerProfileEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingCustomerProfile) return;
+    const { originalProfile, newName, newPhone } = editingCustomerProfile;
+    const cleanName = newName.trim() || originalProfile.name;
+    const cleanPhone = newPhone.trim();
+
+    triggerHaptic(50);
+
+    // Update all service orders belonging to this customer
+    if (onUpdateOrder) {
+      for (const ord of originalProfile.orders) {
+        await onUpdateOrder({
+          ...ord,
+          cliente: cleanName,
+          clienteTelefono: cleanPhone,
+        });
+      }
+    }
+
+    // Update all transactions belonging to this customer
+    if (onUpdateTransaction) {
+      for (const tx of originalProfile.records) {
+        await onUpdateTransaction({
+          ...tx,
+          cliente: cleanName,
+          clienteTelefono: cleanPhone,
+        });
+      }
+    }
+
+    setSelectedKey(cleanName.toLowerCase());
+    setEditingCustomerProfile(null);
+    showTempNotice('¡Datos del cliente actualizados en todo su historial!');
+  };
+
+  // Reusable Edit Order Modal
+  const renderEditOrderModal = () => {
+    if (!editingOrder) return null;
+    return (
+      <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 overflow-y-auto">
+        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 max-w-sm w-full shadow-2xl my-auto">
+          <div className="flex items-center justify-between pb-2.5 border-b border-slate-800 mb-3">
+            <div>
+              <h3 className="text-sm font-bold text-white flex items-center gap-1.5">
+                <Edit2 className="w-3.5 h-3.5 text-amber-400" />
+                <span>Editar Orden {editingOrder.code}</span>
+              </h3>
+              <p className="text-[11px] text-slate-400">
+                Corrige datos del cliente, celular, equipo o diagnóstico
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setEditingOrder(null)}
+              className="text-slate-400 hover:text-white p-1 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <form onSubmit={handleSaveOrderEdit} className="flex flex-col gap-2.5">
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="text-[10px] font-bold text-sky-400 uppercase block mb-1">
+                  Nombre del Cliente
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={editingOrder.cliente}
+                  onChange={(e) =>
+                    setEditingOrder({ ...editingOrder, cliente: e.target.value })
+                  }
+                  className="w-full bg-slate-950 text-white border border-slate-800 rounded-xl px-2.5 py-1.5 text-xs font-semibold focus:outline-none focus:border-sky-500"
+                />
+              </div>
+              <div>
+                <label className="text-[10px] font-bold text-emerald-400 uppercase block mb-1">
+                  Celular / WhatsApp
+                </label>
+                <input
+                  type="tel"
+                  value={editingOrder.clienteTelefono || ''}
+                  onChange={(e) =>
+                    setEditingOrder({ ...editingOrder, clienteTelefono: e.target.value })
+                  }
+                  placeholder="Ej: 987654321"
+                  className="w-full bg-slate-950 text-white border border-slate-800 rounded-xl px-2.5 py-1.5 text-xs font-semibold focus:outline-none focus:border-sky-500"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="text-[10px] font-bold text-slate-400 uppercase block mb-1">
+                  Tipo de Equipo
+                </label>
+                <select
+                  value={editingOrder.tipoEquipo}
+                  onChange={(e) =>
+                    setEditingOrder({
+                      ...editingOrder,
+                      tipoEquipo: e.target.value as DeviceType,
+                    })
+                  }
+                  className="w-full bg-slate-950 text-white border border-slate-800 rounded-xl px-2.5 py-1.5 text-xs focus:outline-none focus:border-sky-500"
+                >
+                  {DEVICE_TYPES.map((dt) => (
+                    <option key={dt} value={dt}>
+                      {dt}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="text-[10px] font-bold text-slate-400 uppercase block mb-1">
+                  Estado de Orden
+                </label>
+                <select
+                  value={editingOrder.estado}
+                  onChange={(e) =>
+                    setEditingOrder({
+                      ...editingOrder,
+                      estado: e.target.value as ServiceOrder['estado'],
+                    })
+                  }
+                  className="w-full bg-slate-950 text-white border border-slate-800 rounded-xl px-2.5 py-1.5 text-xs focus:outline-none focus:border-sky-500"
+                >
+                  <option value="recibido">RECIBIDO</option>
+                  <option value="listo">LISTO</option>
+                  <option value="entregado">ENTREGADO</option>
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label className="text-[10px] font-bold text-slate-400 uppercase block mb-1">
+                Marca / Modelo / Serie
+              </label>
+              <input
+                type="text"
+                value={editingOrder.equipoModelo}
+                onChange={(e) =>
+                  setEditingOrder({ ...editingOrder, equipoModelo: e.target.value })
+                }
+                className="w-full bg-slate-950 text-white border border-slate-800 rounded-xl px-2.5 py-1.5 text-xs focus:outline-none focus:border-sky-500"
+              />
+            </div>
+
+            <div>
+              <label className="text-[10px] font-bold text-slate-400 uppercase block mb-1">
+                Accesorios que deja
+              </label>
+              <input
+                type="text"
+                value={editingOrder.accesorios}
+                onChange={(e) =>
+                  setEditingOrder({ ...editingOrder, accesorios: e.target.value })
+                }
+                className="w-full bg-slate-950 text-white border border-slate-800 rounded-xl px-2.5 py-1.5 text-xs focus:outline-none focus:border-sky-500"
+              />
+            </div>
+
+            <div>
+              <label className="text-[10px] font-bold text-slate-400 uppercase block mb-1">
+                Falla Reportada / Diagnóstico
+              </label>
+              <textarea
+                rows={2}
+                required
+                value={editingOrder.diagnostico}
+                onChange={(e) =>
+                  setEditingOrder({ ...editingOrder, diagnostico: e.target.value })
+                }
+                className="w-full bg-slate-950 text-white border border-slate-800 rounded-xl px-2.5 py-1.5 text-xs focus:outline-none focus:border-sky-500 resize-none"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="text-[10px] font-bold text-slate-400 uppercase block mb-1">
+                  Presupuesto ({currency})
+                </label>
+                <input
+                  type="number"
+                  step="any"
+                  value={editingOrder.costoEstimado}
+                  onChange={(e) =>
+                    setEditingOrder({
+                      ...editingOrder,
+                      costoEstimado: parseFloat(e.target.value) || 0,
+                    })
+                  }
+                  className="w-full bg-slate-950 text-white border border-slate-800 rounded-xl px-2.5 py-1.5 text-xs font-bold focus:outline-none focus:border-sky-500"
+                />
+              </div>
+              <div>
+                <label className="text-[10px] font-bold text-slate-400 uppercase block mb-1">
+                  Adelanto ({currency})
+                </label>
+                <input
+                  type="number"
+                  step="any"
+                  value={editingOrder.adelanto}
+                  onChange={(e) =>
+                    setEditingOrder({
+                      ...editingOrder,
+                      adelanto: parseFloat(e.target.value) || 0,
+                    })
+                  }
+                  className="w-full bg-slate-950 text-white border border-slate-800 rounded-xl px-2.5 py-1.5 text-xs font-bold focus:outline-none focus:border-sky-500"
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 mt-2 pt-2 border-t border-slate-800">
+              <button
+                type="button"
+                onClick={() => setEditingOrder(null)}
+                className="px-3 py-1.5 text-xs text-slate-400 hover:text-white cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black rounded-xl cursor-pointer"
+              >
+                Guardar Cambios
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+    );
+  };
+
+  // Reusable Edit Customer Profile Modal
+  const renderEditCustomerModal = () => {
+    if (!editingCustomerProfile) return null;
+    return (
+      <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 max-w-xs w-full shadow-2xl">
+          <div className="flex items-center justify-between pb-2 border-b border-slate-800 mb-3">
+            <h3 className="text-sm font-bold text-white flex items-center gap-1.5">
+              <Edit2 className="w-3.5 h-3.5 text-sky-400" />
+              <span>Editar Datos del Cliente</span>
+            </h3>
+            <button
+              type="button"
+              onClick={() => setEditingCustomerProfile(null)}
+              className="text-slate-400 hover:text-white cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <form onSubmit={handleSaveCustomerProfileEdit} className="flex flex-col gap-3">
+            <div>
+              <label className="text-[11px] font-bold text-slate-400 block mb-1">
+                Nombre del Cliente
+              </label>
+              <input
+                type="text"
+                required
+                value={editingCustomerProfile.newName}
+                onChange={(e) =>
+                  setEditingCustomerProfile({
+                    ...editingCustomerProfile,
+                    newName: e.target.value,
+                  })
+                }
+                className="w-full bg-slate-950 text-white border border-slate-800 rounded-xl px-3 py-2 text-xs font-bold focus:outline-none focus:border-sky-500"
+              />
+            </div>
+
+            <div>
+              <label className="text-[11px] font-bold text-slate-400 block mb-1">
+                Celular / WhatsApp
+              </label>
+              <input
+                type="tel"
+                value={editingCustomerProfile.newPhone}
+                onChange={(e) =>
+                  setEditingCustomerProfile({
+                    ...editingCustomerProfile,
+                    newPhone: e.target.value,
+                  })
+                }
+                placeholder="Ej: 987654321"
+                className="w-full bg-slate-950 text-white border border-slate-800 rounded-xl px-3 py-2 text-xs font-bold focus:outline-none focus:border-sky-500"
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2 mt-1">
+              <button
+                type="button"
+                onClick={() => setEditingCustomerProfile(null)}
+                className="px-3 py-1.5 text-xs text-slate-400 hover:text-white cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold rounded-xl cursor-pointer"
+              >
+                Actualizar Cliente
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+    );
   };
 
   // Detailed Customer Expediente View
@@ -232,30 +590,58 @@ export const CustomerHistory: React.FC<CustomerHistoryProps> = ({
 
           <div className="flex items-start justify-between gap-2">
             <div>
-              <h2 className="text-base font-bold text-white leading-tight">
-                {activeCustomer.name}
-              </h2>
+              <div className="flex items-center gap-2">
+                <h2 className="text-base font-bold text-white leading-tight">
+                  {activeCustomer.name}
+                </h2>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setEditingCustomerProfile({
+                      originalProfile: activeCustomer,
+                      newName: activeCustomer.name,
+                      newPhone: activeCustomer.phone || '',
+                    })
+                  }
+                  className="px-2 py-0.5 bg-slate-800 hover:bg-slate-700 text-sky-300 border border-slate-700 rounded-lg text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                  title="Corregir nombre o celular del cliente"
+                >
+                  <Edit2 className="w-3 h-3" />
+                  <span>Editar Cliente</span>
+                </button>
+              </div>
               <div className="flex flex-wrap items-center gap-2 mt-1 text-xs text-slate-400">
-                {activeCustomer.phone && (
+                {activeCustomer.phone ? (
                   <span className="flex items-center gap-1 text-emerald-400 font-medium">
                     <Phone className="w-3 h-3" />
                     {activeCustomer.phone}
                   </span>
+                ) : (
+                  <span className="text-rose-400 text-[11px]">Sin celular registrado</span>
                 )}
                 <span>· {activeCustomer.visitCount} registro(s)</span>
               </div>
             </div>
 
             {activeCustomer.phone && (
-              <button
-                onClick={() => handleOpenWhatsApp(activeCustomer)}
-                className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl shadow-md transition-colors cursor-pointer shrink-0"
+              <a
+                href={buildCustomerWhatsAppUrl(activeCustomer)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl shadow-md transition-colors cursor-pointer shrink-0 no-underline"
               >
                 <MessageCircle className="w-3.5 h-3.5" />
                 <span>WhatsApp</span>
-              </button>
+              </a>
             )}
           </div>
+
+          {statusNotice && (
+            <div className="mt-2 py-1.5 px-3 rounded-xl bg-emerald-950/90 border border-emerald-800 text-emerald-300 text-xs font-semibold flex items-center justify-between">
+              <span>{statusNotice}</span>
+              <Check className="w-3.5 h-3.5 text-emerald-400" />
+            </div>
+          )}
         </div>
 
         <div className="p-4 flex flex-col gap-3 max-w-md mx-auto w-full">
@@ -323,19 +709,31 @@ export const CustomerHistory: React.FC<CustomerHistoryProps> = ({
                           {ord.fecha} · {ord.hora}
                         </span>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => cycleOrderStatus(ord)}
-                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full border cursor-pointer ${
-                          ord.estado === 'entregado'
-                            ? 'bg-emerald-950 text-emerald-300 border-emerald-700'
-                            : ord.estado === 'listo'
-                            ? 'bg-sky-950 text-sky-300 border-sky-700'
-                            : 'bg-amber-950 text-amber-300 border-amber-700'
-                        }`}
-                      >
-                        {ord.estado.toUpperCase()}
-                      </button>
+
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => cycleOrderStatus(ord)}
+                          className={`text-[10px] font-bold px-2 py-0.5 rounded-full border cursor-pointer ${
+                            ord.estado === 'entregado'
+                              ? 'bg-emerald-950 text-emerald-300 border-emerald-700'
+                              : ord.estado === 'listo'
+                              ? 'bg-sky-950 text-sky-300 border-sky-700'
+                              : 'bg-amber-950 text-amber-300 border-amber-700'
+                          }`}
+                        >
+                          {ord.estado.toUpperCase()}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEditingOrder(ord)}
+                          className="px-2 py-0.5 bg-slate-800 hover:bg-slate-700 text-amber-300 border border-slate-700 rounded-lg text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                          title="Editar orden o datos del cliente"
+                        >
+                          <Edit2 className="w-3 h-3" />
+                          <span>Editar</span>
+                        </button>
+                      </div>
                     </div>
 
                     <div>
@@ -350,14 +748,28 @@ export const CustomerHistory: React.FC<CustomerHistoryProps> = ({
                       </p>
                     </div>
 
-                    <div className="flex items-center justify-between pt-1.5 border-t border-slate-800/80 gap-2">
+                    <div className="flex items-center justify-between pt-1.5 border-t border-slate-800/80 gap-1.5">
+                      <a
+                        href={buildServiceOrderWhatsAppUrl(ord, currency)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={() => {
+                          triggerHaptic(40);
+                          downloadServiceOrderPDF(ord, currency);
+                          showTempNotice('PDF descargado y WhatsApp del cliente abierto.');
+                        }}
+                        className="flex-1 py-1.5 px-2.5 bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold rounded-xl flex items-center justify-center gap-1 cursor-pointer no-underline"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" />
+                        <span>WhatsApp + PDF</span>
+                      </a>
                       <button
                         type="button"
                         onClick={() => shareServiceOrderPDF(ord, currency)}
-                        className="flex-1 py-1.5 px-2.5 bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-bold rounded-xl flex items-center justify-center gap-1 cursor-pointer"
+                        className="py-1.5 px-2.5 bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-bold rounded-xl flex items-center gap-1 cursor-pointer"
                       >
                         <Share2 className="w-3 h-3" />
-                        <span>Enviar PDF</span>
+                        <span>Compartir</span>
                       </button>
                       <button
                         type="button"
@@ -366,14 +778,6 @@ export const CustomerHistory: React.FC<CustomerHistoryProps> = ({
                       >
                         <FileText className="w-3 h-3 text-sky-400" />
                         <span>PDF</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => openServiceOrderWhatsApp(ord, currency)}
-                        className="py-1.5 px-2.5 bg-emerald-700 hover:bg-emerald-600 text-white text-[11px] font-bold rounded-xl flex items-center gap-1 cursor-pointer"
-                      >
-                        <MessageCircle className="w-3 h-3" />
-                        <span>WA</span>
                       </button>
                     </div>
                   </div>
@@ -422,15 +826,18 @@ export const CustomerHistory: React.FC<CustomerHistoryProps> = ({
 
                     <div className="flex items-center justify-between pt-1.5 border-t border-slate-800/70 text-[11px] text-slate-400">
                       <span>
-                        Por: <strong className="text-slate-200">{tx.tecnicoNombre}</strong> ({tx.metodoPago})
+                        Por: <strong className="text-slate-200">{tx.tecnicoNombre}</strong> (
+                        {tx.metodoPago})
                       </span>
-                      <button
-                        onClick={() => handleOpenWhatsApp(activeCustomer, tx)}
-                        className="text-emerald-400 hover:text-emerald-300 font-bold flex items-center gap-1 cursor-pointer"
+                      <a
+                        href={buildCustomerWhatsAppUrl(activeCustomer, tx)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-emerald-400 hover:text-emerald-300 font-bold flex items-center gap-1 cursor-pointer no-underline"
                       >
                         <MessageCircle className="w-3 h-3" />
                         <span>WhatsApp</span>
-                      </button>
+                      </a>
                     </div>
                   </div>
                 ))}
@@ -438,6 +845,9 @@ export const CustomerHistory: React.FC<CustomerHistoryProps> = ({
             </>
           )}
         </div>
+
+        {renderEditOrderModal()}
+        {renderEditCustomerModal()}
       </div>
     );
   }
@@ -465,6 +875,13 @@ export const CustomerHistory: React.FC<CustomerHistoryProps> = ({
             </button>
           )}
         </div>
+
+        {statusNotice && (
+          <div className="mb-2 py-1.5 px-3 rounded-xl bg-emerald-950/90 border border-emerald-800 text-emerald-300 text-xs font-semibold flex items-center justify-between">
+            <span>{statusNotice}</span>
+            <Check className="w-3.5 h-3.5 text-emerald-400" />
+          </div>
+        )}
 
         {/* Sub-Tabs: Clientes vs Órdenes de Taller */}
         <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-900 rounded-xl border border-slate-800 mb-2.5">
@@ -522,17 +939,21 @@ export const CustomerHistory: React.FC<CustomerHistoryProps> = ({
                 No hay clientes registrados todavía
               </p>
               <p className="text-[11px] text-slate-400 mt-1">
-                Al crear una Orden de Ingreso o al finalizar una venta, agrega el nombre del cliente para ver aquí todo su historial.
+                Al crear una Orden de Ingreso o al finalizar una venta, agrega el nombre del
+                cliente para ver aquí todo su historial.
               </p>
             </div>
           ) : (
             filteredCustomers.map((cust) => (
-              <button
+              <div
                 key={cust.key}
-                onClick={() => setSelectedKey(cust.key)}
-                className="w-full text-left bg-slate-900/90 hover:bg-slate-900 border border-slate-800 hover:border-sky-700/70 rounded-2xl p-3.5 transition-all flex items-center justify-between gap-3 group cursor-pointer"
+                className="w-full bg-slate-900/90 hover:bg-slate-900 border border-slate-800 hover:border-sky-700/70 rounded-2xl p-3.5 transition-all flex items-center justify-between gap-2 group"
               >
-                <div className="flex items-start gap-3 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => setSelectedKey(cust.key)}
+                  className="flex items-start gap-3 min-w-0 flex-1 text-left cursor-pointer"
+                >
                   <div className="w-10 h-10 rounded-xl bg-sky-950 border border-sky-800/70 text-sky-400 flex items-center justify-center font-black text-sm shrink-0">
                     {cust.name.charAt(0).toUpperCase()}
                   </div>
@@ -555,144 +976,189 @@ export const CustomerHistory: React.FC<CustomerHistoryProps> = ({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 mt-1 text-[11px] text-slate-400">
-                      {cust.phone && (
+                      {cust.phone ? (
                         <span className="text-emerald-400 font-medium">{cust.phone}</span>
+                      ) : (
+                        <span className="text-slate-500">Sin celular</span>
                       )}
                       {cust.devices.length > 0 && (
-                        <span className="text-slate-300 truncate max-w-[180px]">
+                        <span className="text-slate-300 truncate max-w-[160px]">
                           · {cust.devices[0]}
                         </span>
                       )}
                     </div>
                   </div>
-                </div>
+                </button>
 
                 <div className="text-right shrink-0 flex items-center gap-1.5">
-                  <div>
-                    <span className="text-xs font-black text-emerald-400 block">
-                      {currency} {cust.totalSpent.toFixed(2)}
-                    </span>
-                    <span className="text-[10px] text-slate-400 block">
-                      {cust.lastVisit}
-                    </span>
-                  </div>
-                  <ChevronRight className="w-4 h-4 text-slate-500 group-hover:text-sky-400 group-hover:translate-x-0.5 transition-all" />
-                </div>
-              </button>
-            ))
-          )
-        ) : (
-          /* ÓRDENES DE INGRESO PDF LIST */
-          filteredOrders.length === 0 ? (
-            <div className="text-center py-12 px-4 bg-slate-900/40 border border-slate-800/80 rounded-2xl">
-              <ClipboardList className="w-9 h-9 mx-auto mb-2 text-amber-400 opacity-80" />
-              <p className="text-xs font-bold text-slate-200">
-                No hay órdenes de ingreso registradas
-              </p>
-              <p className="text-[11px] text-slate-400 mt-1">
-                Usa el botón "+ Orden PDF" o desde la pantalla Registrar para recepcionar laptops, impresoras o PCs.
-              </p>
-            </div>
-          ) : (
-            filteredOrders.map((ord) => (
-              <div
-                key={ord.id || ord.code}
-                className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 flex flex-col gap-2"
-              >
-                <div className="flex items-center justify-between text-[11px]">
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono font-bold text-amber-300 bg-slate-950 px-2 py-0.5 rounded border border-amber-800/80">
-                      {ord.code}
-                    </span>
-                    <span className="text-slate-400">
-                      {ord.fecha} · {ord.hora}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => cycleOrderStatus(ord)}
-                      className={`text-[10px] font-bold px-2 py-0.5 rounded-full border flex items-center gap-1 cursor-pointer ${
-                        ord.estado === 'entregado'
-                          ? 'bg-emerald-950 text-emerald-300 border-emerald-700'
-                          : ord.estado === 'listo'
-                          ? 'bg-sky-950 text-sky-300 border-sky-700'
-                          : 'bg-amber-950 text-amber-300 border-amber-700'
-                      }`}
-                      title="Toca para cambiar estado (Recibido -> Listo -> Entregado)"
-                    >
-                      {ord.estado === 'entregado' ? (
-                        <CheckCircle2 className="w-3 h-3" />
-                      ) : (
-                        <Clock className="w-3 h-3" />
-                      )}
-                      <span>{ord.estado.toUpperCase()}</span>
-                    </button>
-
-                    {onDeleteOrder && (
-                      <button
-                        type="button"
-                        onClick={() => onDeleteOrder(ord.id || ord.code)}
-                        className="p-1 text-slate-500 hover:text-rose-400 cursor-pointer"
-                        title="Eliminar orden"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                <div>
-                  <div className="flex items-center justify-between">
-                    <h4 className="text-xs font-bold text-white">
-                      👤 {ord.cliente} {ord.clienteTelefono ? `(${ord.clienteTelefono})` : ''}
-                    </h4>
-                    {ord.costoEstimado > 0 && (
-                      <span className="text-xs font-black text-emerald-400">
-                        {currency} {ord.costoEstimado.toFixed(2)}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setEditingCustomerProfile({
+                        originalProfile: cust,
+                        newName: cust.name,
+                        newPhone: cust.phone || '',
+                      })
+                    }
+                    className="p-1.5 text-slate-400 hover:text-sky-400 bg-slate-950 border border-slate-800 rounded-lg cursor-pointer"
+                    title="Editar nombre o celular del cliente"
+                  >
+                    <Edit2 className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedKey(cust.key)}
+                    className="flex items-center gap-1 cursor-pointer text-right"
+                  >
+                    <div>
+                      <span className="text-xs font-black text-emerald-400 block">
+                        {currency} {cust.totalSpent.toFixed(2)}
                       </span>
-                    )}
-                  </div>
-                  <p className="text-xs font-semibold text-sky-300 mt-0.5">
-                    💻 {ord.tipoEquipo}: {ord.equipoModelo} ({ord.accesorios})
-                  </p>
-                  <p className="text-[11px] text-slate-300 bg-slate-950/90 p-2 rounded-xl border border-slate-800 mt-1">
-                    🔍 <strong>Diagnóstico:</strong> {ord.diagnostico}
-                  </p>
-                </div>
-
-                <div className="flex items-center justify-between pt-1.5 border-t border-slate-800/80 gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => shareServiceOrderPDF(ord, currency)}
-                    className="flex-1 py-1.5 px-2.5 bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-bold rounded-xl flex items-center justify-center gap-1 cursor-pointer"
-                  >
-                    <Share2 className="w-3.5 h-3.5" />
-                    <span>Enviar PDF</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => downloadServiceOrderPDF(ord, currency)}
-                    className="py-1.5 px-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-bold rounded-xl flex items-center gap-1 border border-slate-700 cursor-pointer"
-                  >
-                    <FileText className="w-3.5 h-3.5 text-sky-400" />
-                    <span>Descargar PDF</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => openServiceOrderWhatsApp(ord, currency)}
-                    className="py-1.5 px-2.5 bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold rounded-xl flex items-center gap-1 cursor-pointer"
-                  >
-                    <MessageCircle className="w-3.5 h-3.5" />
-                    <span>WhatsApp</span>
+                      <span className="text-[10px] text-slate-400 block">
+                        {cust.lastVisit}
+                      </span>
+                    </div>
+                    <ChevronRight className="w-4 h-4 text-slate-500 group-hover:text-sky-400" />
                   </button>
                 </div>
               </div>
             ))
           )
+        ) : /* ÓRDENES DE INGRESO PDF LIST */
+        filteredOrders.length === 0 ? (
+          <div className="text-center py-12 px-4 bg-slate-900/40 border border-slate-800/80 rounded-2xl">
+            <ClipboardList className="w-9 h-9 mx-auto mb-2 text-amber-400 opacity-80" />
+            <p className="text-xs font-bold text-slate-200">
+              No hay órdenes de ingreso registradas
+            </p>
+            <p className="text-[11px] text-slate-400 mt-1">
+              Usa el botón "+ Orden PDF" o desde la pantalla Registrar para recepcionar
+              laptops, impresoras o PCs.
+            </p>
+          </div>
+        ) : (
+          filteredOrders.map((ord) => (
+            <div
+              key={ord.id || ord.code}
+              className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 flex flex-col gap-2"
+            >
+              <div className="flex items-center justify-between text-[11px]">
+                <div className="flex items-center gap-2">
+                  <span className="font-mono font-bold text-amber-300 bg-slate-950 px-2 py-0.5 rounded border border-amber-800/80">
+                    {ord.code}
+                  </span>
+                  <span className="text-slate-400">
+                    {ord.fecha} · {ord.hora}
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => cycleOrderStatus(ord)}
+                    className={`text-[10px] font-bold px-2 py-0.5 rounded-full border flex items-center gap-1 cursor-pointer ${
+                      ord.estado === 'entregado'
+                        ? 'bg-emerald-950 text-emerald-300 border-emerald-700'
+                        : ord.estado === 'listo'
+                        ? 'bg-sky-950 text-sky-300 border-sky-700'
+                        : 'bg-amber-950 text-amber-300 border-amber-700'
+                    }`}
+                    title="Toca para cambiar estado (Recibido -> Listo -> Entregado)"
+                  >
+                    {ord.estado === 'entregado' ? (
+                      <CheckCircle2 className="w-3 h-3" />
+                    ) : (
+                      <Clock className="w-3 h-3" />
+                    )}
+                    <span>{ord.estado.toUpperCase()}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setEditingOrder(ord)}
+                    className="px-2 py-0.5 bg-slate-800 hover:bg-slate-700 text-amber-300 border border-slate-700 rounded-lg text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                    title="Editar cliente, celular, equipo o diagnóstico"
+                  >
+                    <Edit2 className="w-3 h-3" />
+                    <span>Editar</span>
+                  </button>
+
+                  {onDeleteOrder && (
+                    <button
+                      type="button"
+                      onClick={() => onDeleteOrder(ord.id || ord.code)}
+                      className="p-1 text-slate-500 hover:text-rose-400 cursor-pointer"
+                      title="Eliminar orden"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between">
+                  <h4 className="text-xs font-bold text-white">
+                    👤 {ord.cliente}{' '}
+                    {ord.clienteTelefono ? (
+                      <span className="text-emerald-400">({ord.clienteTelefono})</span>
+                    ) : (
+                      <span className="text-rose-400 text-[10px]">(Sin celular)</span>
+                    )}
+                  </h4>
+                  {ord.costoEstimado > 0 && (
+                    <span className="text-xs font-black text-emerald-400">
+                      {currency} {ord.costoEstimado.toFixed(2)}
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs font-semibold text-sky-300 mt-0.5">
+                  💻 {ord.tipoEquipo}: {ord.equipoModelo} ({ord.accesorios})
+                </p>
+                <p className="text-[11px] text-slate-300 bg-slate-950/90 p-2 rounded-xl border border-slate-800 mt-1">
+                  🔍 <strong>Diagnóstico:</strong> {ord.diagnostico}
+                </p>
+              </div>
+
+              <div className="flex items-center justify-between pt-1.5 border-t border-slate-800/80 gap-1.5">
+                <a
+                  href={buildServiceOrderWhatsAppUrl(ord, currency)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => {
+                    triggerHaptic(40);
+                    downloadServiceOrderPDF(ord, currency);
+                    showTempNotice('PDF descargado y WhatsApp del cliente abierto.');
+                  }}
+                  className="flex-1 py-1.5 px-2.5 bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold rounded-xl flex items-center justify-center gap-1 cursor-pointer no-underline"
+                >
+                  <MessageCircle className="w-3.5 h-3.5" />
+                  <span>WhatsApp + PDF</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={() => shareServiceOrderPDF(ord, currency)}
+                  className="py-1.5 px-2.5 bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-bold rounded-xl flex items-center gap-1 cursor-pointer"
+                >
+                  <Share2 className="w-3.5 h-3.5" />
+                  <span>Compartir</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => downloadServiceOrderPDF(ord, currency)}
+                  className="py-1.5 px-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-bold rounded-xl flex items-center gap-1 border border-slate-700 cursor-pointer"
+                >
+                  <FileText className="w-3.5 h-3.5 text-sky-400" />
+                  <span>PDF</span>
+                </button>
+              </div>
+            </div>
+          ))
         )}
       </div>
+
+      {renderEditOrderModal()}
+      {renderEditCustomerModal()}
     </div>
   );
 };
