@@ -28,6 +28,7 @@ import {
   updateTransactionInSheet,
   fetchTransactionsFromSheet,
   clearAllSheetRows,
+  mirrorTransactionsToSheet,
 } from './utils/sheetSync';
 import {
   fetchTransactionsFromFirestore,
@@ -254,21 +255,21 @@ export default function App() {
   const handleSyncAll = async (): Promise<string> => {
     const url = sheetConfig.webhookUrl || APP_CONFIG.GOOGLE_SHEETS_WEBHOOK_URL;
     const localTxs = getStoredTransactions();
+
+    // 1. Save all current app records to Firebase Firestore
     for (const tx of localTxs) {
       await saveTransactionToFirestore(tx);
     }
-    const unsynced = localTxs.filter((t) => !t.sincronizadoSheet);
-    if (unsynced.length > 0 && url) {
-      await syncTransactionsToSheet(url, unsynced).catch(() => {});
+
+    // 2. Mirror exact current records to Google Sheets (clears old/duplicate rows and writes clean state)
+    if (url) {
+      await mirrorTransactionsToSheet(url, localTxs);
     }
-    const firestoreTxs = await fetchTransactionsFromFirestore();
-    if (firestoreTxs.length > 0) {
-      setTransactions(firestoreTxs);
-      saveStoredTransactions(firestoreTxs);
-      return `¡Sincronizado! ${firestoreTxs.length} registros en Firebase y Google Sheets.`;
-    }
-    setTransactions(getStoredTransactions());
-    return '¡Sincronizado con Firebase y Google Sheets!';
+
+    const updated = getStoredTransactions().map((t) => ({ ...t, sincronizadoSheet: true }));
+    saveStoredTransactions(updated);
+    setTransactions(updated);
+    return `¡Sincronizado! ${updated.length} registro(s) exactos en tu Google Sheet y Firebase.`;
   };
 
   return (

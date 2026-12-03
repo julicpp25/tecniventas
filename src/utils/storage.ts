@@ -121,17 +121,20 @@ export function addTransaction(
   const dateStr = formatDate(now);
   const timeStr = now.toTimeString().split(' ')[0]; // HH:mm:ss
 
-  // Persistent sequential counter to ensure 100% unique codes (REG-101, REG-102, etc.)
+  // Persistent sequential counter + max code check to ensure 100% unique codes
   const seqKey = 'compufast_seq_v1';
-  let seq = 100;
-  if (typeof window !== 'undefined') {
-    const savedSeq = localStorage.getItem(seqKey);
-    if (savedSeq) {
-      seq = Number(savedSeq) || 100;
-    } else {
-      // Base on current transactions count if sequence doesn't exist yet
-      seq = 100 + current.length;
+  let maxExisting = 100;
+  for (const t of current) {
+    const num = parseInt(String(t.code || '').replace(/\D/g, ''), 10);
+    if (!isNaN(num) && num > maxExisting) {
+      maxExisting = num;
     }
+  }
+
+  let seq = maxExisting;
+  if (typeof window !== 'undefined') {
+    const savedSeq = Number(localStorage.getItem(seqKey)) || 100;
+    seq = Math.max(savedSeq, maxExisting);
   }
   seq++;
   if (typeof window !== 'undefined') {
@@ -184,11 +187,15 @@ export function getSheetConfig(): SheetConfig {
       parsed.webhookUrl && !parsed.webhookUrl.includes('CompufastServiceStoreAutoSync')
         ? parsed.webhookUrl
         : APP_CONFIG.GOOGLE_SHEETS_WEBHOOK_URL;
+    const validSheetUrl =
+      parsed.spreadsheetUrl && parsed.spreadsheetUrl.includes('/d/')
+        ? parsed.spreadsheetUrl
+        : APP_CONFIG.DEFAULT_SPREADSHEET_URL;
     return {
       ...defaultConfig,
       ...parsed,
       webhookUrl: validUrl,
-      spreadsheetUrl: parsed.spreadsheetUrl || APP_CONFIG.DEFAULT_SPREADSHEET_URL,
+      spreadsheetUrl: validSheetUrl,
       autoSync: true,
       connected: true,
     };

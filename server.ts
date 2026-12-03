@@ -90,6 +90,39 @@ Responde ÚNICAMENTE un objeto JSON válido con los siguientes campos:
   });
 });
 
+// Helper to call Google Apps Script properly (handling Google's 302 redirect on POST)
+async function callAppsScriptPost(webhookUrl: string, payload: any): Promise<any> {
+  const response = await fetch(webhookUrl, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify(payload),
+    redirect: 'manual',
+  });
+
+  if (response.status >= 300 && response.status < 400) {
+    const location = response.headers.get('location');
+    if (location) {
+      const redirectRes = await fetch(location, {
+        method: 'GET',
+        redirect: 'follow',
+      });
+      const text = await redirectRes.text();
+      try {
+        return JSON.parse(text);
+      } catch {
+        return { raw: text };
+      }
+    }
+  }
+
+  const text = await response.text();
+  try {
+    return JSON.parse(text);
+  } catch {
+    return { raw: text };
+  }
+}
+
 // Proxy endpoint to sync transactions to Google Sheets Webhook (handles append, delete, read, clear)
 app.all('/api/sync-sheet', async (req: Request, res: Response) => {
   const webhookUrl = (req.body?.webhookUrl || req.query?.webhookUrl) as string;
@@ -122,12 +155,15 @@ app.all('/api/sync-sheet', async (req: Request, res: Response) => {
       return;
     }
 
-    // 2. DELETE ACTION
+    // 2. DELETE ACTION (Use GET with query params to guarantee zero 302 POST errors in Apps Script)
     if (action === 'delete' || action === 'delete_row') {
-      const response = await fetch(webhookUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'delete_row', codigo: codigo || req.body?.codigo || req.query?.codigo }),
+      const targetCode = codigo || req.body?.codigo || req.query?.codigo;
+      const targetUrl = new URL(webhookUrl);
+      targetUrl.searchParams.set('action', 'delete_row');
+      targetUrl.searchParams.set('codigo', String(targetCode || ''));
+
+      const response = await fetch(targetUrl.toString(), {
+        method: 'GET',
         redirect: 'follow',
       });
       const text = await response.text();
@@ -141,18 +177,23 @@ app.all('/api/sync-sheet', async (req: Request, res: Response) => {
       return;
     }
 
-    // 2.5 UPDATE ACTION
+    // 2.5 UPDATE ACTION (Use GET with query params to guarantee zero 302 POST errors in Apps Script)
     if (action === 'update' || action === 'update_row') {
-      const payload = {
-        action: 'update_row',
-        codigo: codigo || req.body?.codigo || req.query?.codigo,
-        ...req.body,
-        ...req.query,
-      };
-      const response = await fetch(webhookUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+      const targetCode = codigo || req.body?.codigo || req.query?.codigo;
+      const targetUrl = new URL(webhookUrl);
+      targetUrl.searchParams.set('action', 'update_row');
+      targetUrl.searchParams.set('codigo', String(targetCode || ''));
+
+      const fields = ['tipo', 'concepto', 'categoria', 'monto', 'metodoPago', 'cliente'];
+      for (const f of fields) {
+        const val = req.body?.[f] !== undefined ? req.body[f] : req.query?.[f];
+        if (val !== undefined) {
+          targetUrl.searchParams.set(f, String(val));
+        }
+      }
+
+      const response = await fetch(targetUrl.toString(), {
+        method: 'GET',
         redirect: 'follow',
       });
       const text = await response.text();
@@ -168,10 +209,10 @@ app.all('/api/sync-sheet', async (req: Request, res: Response) => {
 
     // 3. CLEAR ALL ACTION
     if (action === 'clear_all') {
-      const response = await fetch(webhookUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'clear_all' }),
+      const targetUrl = new URL(webhookUrl);
+      targetUrl.searchParams.set('action', 'clear_all');
+      const response = await fetch(targetUrl.toString(), {
+        method: 'GET',
         redirect: 'follow',
       });
       const text = await response.text();
@@ -191,26 +232,11 @@ app.all('/api/sync-sheet', async (req: Request, res: Response) => {
       return;
     }
 
-    const response = await fetch(webhookUrl, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        action: 'append_rows',
-        timestamp: new Date().toISOString(),
-        rows,
-      }),
-      redirect: 'follow',
+    const data = await callAppsScriptPost(webhookUrl, {
+      action: 'append_rows',
+      timestamp: new Date().toISOString(),
+      rows,
     });
-
-    const text = await response.text();
-    let data;
-    try {
-      data = JSON.parse(text);
-    } catch {
-      data = { raw: text };
-    }
 
     res.json({
       success: true,

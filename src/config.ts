@@ -17,5 +17,5 @@ export const APP_CONFIG = {
   // Enlace directo a Google Sheets para ver en tiempo real
   DEFAULT_SPREADSHEET_URL:
     (typeof import.meta !== 'undefined' && import.meta.env?.VITE_GOOGLE_SHEET_URL) ||
-    'https://docs.google.com/spreadsheets/',
+    'https://docs.google.com/spreadsheets/d/1B-Zs1GMEswwWkyV1eXFeKid6Euxb71w9RUrEHvc63vc/edit',
 };

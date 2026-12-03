@@ -142,13 +142,14 @@ export async function deleteTransactionFromSheet(
     // Ignore, try client fallback
   }
 
-  // 2. Direct client POST call (bypasses CORS/redirect issues on mobile APKs)
+  // 2. Direct client GET call (bypasses 302 POST redirect losses in Google Apps Script)
   try {
-    await fetch(webhookUrl, {
-      method: 'POST',
+    const targetUrl = new URL(webhookUrl);
+    targetUrl.searchParams.set('action', 'delete_row');
+    targetUrl.searchParams.set('codigo', codigo);
+    await fetch(targetUrl.toString(), {
+      method: 'GET',
       mode: 'no-cors',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ action: 'delete_row', codigo }),
     });
     return true;
   } catch {
@@ -188,18 +189,42 @@ export async function updateTransactionInSheet(
     // Ignore
   }
 
-  // 2. Direct client POST call (bypasses CORS/redirect issues on mobile APKs)
+  // 2. Direct client GET call (bypasses 302 POST redirect losses in Google Apps Script)
   try {
-    await fetch(webhookUrl, {
-      method: 'POST',
+    const targetUrl = new URL(webhookUrl);
+    targetUrl.searchParams.set('action', 'update_row');
+    targetUrl.searchParams.set('codigo', tx.code);
+    targetUrl.searchParams.set('tipo', tx.tipo.toUpperCase());
+    targetUrl.searchParams.set('concepto', tx.concepto);
+    targetUrl.searchParams.set('categoria', tx.categoria);
+    targetUrl.searchParams.set('monto', String(tx.monto));
+    targetUrl.searchParams.set('metodoPago', tx.metodoPago);
+    targetUrl.searchParams.set('cliente', tx.cliente || '');
+
+    await fetch(targetUrl.toString(), {
+      method: 'GET',
       mode: 'no-cors',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify(payload),
     });
     return true;
   } catch {
     return false;
   }
+}
+
+/**
+ * Full mirror sync: clears Google Sheet and writes exact transaction list so Sheet matches app 100%
+ */
+export async function mirrorTransactionsToSheet(
+  webhookUrl: string,
+  transactions: Transaction[]
+): Promise<boolean> {
+  if (!webhookUrl || !webhookUrl.startsWith('http')) return false;
+  await clearAllSheetRows(webhookUrl);
+  if (transactions.length === 0) return true;
+  // Sort chronologically (oldest first) for clean spreadsheet order
+  const sorted = [...transactions].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  const res = await syncTransactionsToSheet(webhookUrl, sorted);
+  return res.success;
 }
 
 /**
