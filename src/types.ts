@@ -1,7 +1,15 @@
 export type Role = 'admin' | 'tecnico';
 
+export interface StoreLocal {
+  id: string; // Uppercase normalized code, e.g. 'COMPUFAST', 'LOCAL-2'
+  code: string; // Uppercase code used to enter the local
+  name: string; // Display name of the shop/branch, e.g. 'Compufast Principal'
+  createdAt: string;
+}
+
 export interface User {
   id: string;
+  localId?: string; // Isolates user to a specific shop/branch (defaults to 'COMPUFAST')
   name: string;
   username: string;
   pin: string;
@@ -24,6 +32,7 @@ export type TransactionCategory =
 
 export interface Transaction {
   id: string;
+  localId?: string; // Isolates transaction to a specific shop/branch (defaults to 'COMPUFAST')
   code: string;
   tipo: TransactionType;
   concepto: string;
@@ -49,6 +58,7 @@ export type ServiceOrderStatus = 'recibido' | 'listo' | 'entregado';
 
 export interface ServiceOrder {
   id: string;
+  localId?: string; // Isolates service order to a specific shop/branch (defaults to 'COMPUFAST')
   code: string; // e.g. ORD-201
   cliente: string;
   clienteTelefono: string;

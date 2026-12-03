@@ -1,58 +1,91 @@
-import { User, Transaction, ServiceOrder } from '../types';
+import { User, Transaction, ServiceOrder, StoreLocal } from '../types';
 
-const USERS_KEY = 'compufast_users_v1';
-const TRANSACTIONS_KEY = 'compufast_transactions_v1';
-const ORDERS_KEY = 'compufast_orders_v1';
+const LEGACY_USERS_KEY = 'compufast_users_v1';
+const LEGACY_TRANSACTIONS_KEY = 'compufast_transactions_v1';
+const LEGACY_ORDERS_KEY = 'compufast_orders_v1';
+
 const CURRENT_USER_KEY = 'compufast_active_user_v1';
+const ACTIVE_LOCAL_KEY = 'compufast_active_local_v1';
 const CURRENCY_KEY = 'compufast_currency_v1';
 
+export const DEFAULT_LOCAL_ID = 'COMPUFAST';
+
+export const DEFAULT_LOCAL: StoreLocal = {
+  id: DEFAULT_LOCAL_ID,
+  code: DEFAULT_LOCAL_ID,
+  name: 'Compufast',
+  createdAt: '2025-01-01T00:00:00.000Z',
+};
+
+// Only a single fallback admin is kept if a local has zero users both in cloud and local storage.
+// The old demo technicians (Carlos, María, Juan, Pedro) have been permanently removed
+// so they can never reappear when opening the app offline.
 export const DEFAULT_USERS: User[] = [
   {
     id: 'user_admin',
-    name: 'Administrador (Dueño)',
+    localId: DEFAULT_LOCAL_ID,
+    name: 'Administrador',
     username: 'admin',
     pin: '1234',
     role: 'admin',
-    color: '#0284c7', // Sky Blue
-    active: true,
-  },
-  {
-    id: 'user_carlos',
-    name: 'Carlos Mendoza',
-    username: 'carlos',
-    pin: '1111',
-    role: 'tecnico',
-    color: '#10b981', // Emerald
-    active: true,
-  },
-  {
-    id: 'user_maria',
-    name: 'María Rojas',
-    username: 'maria',
-    pin: '2222',
-    role: 'tecnico',
-    color: '#8b5cf6', // Violet
-    active: true,
-  },
-  {
-    id: 'user_juan',
-    name: 'Juan Pérez',
-    username: 'juan',
-    pin: '3333',
-    role: 'tecnico',
-    color: '#f59e0b', // Amber
-    active: true,
-  },
-  {
-    id: 'user_pedro',
-    name: 'Pedro Soto',
-    username: 'pedro',
-    pin: '4444',
-    role: 'tecnico',
-    color: '#ec4899', // Pink
+    color: '#0284c7',
     active: true,
   },
 ];
+
+export function normalizeLocalCode(raw?: string): string {
+  const cleaned = (raw || DEFAULT_LOCAL_ID)
+    .trim()
+    .toUpperCase()
+    .replace(/\s+/g, '-');
+  return cleaned || DEFAULT_LOCAL_ID;
+}
+
+export function getActiveLocal(): StoreLocal {
+  if (typeof window === 'undefined') return DEFAULT_LOCAL;
+  try {
+    const saved = localStorage.getItem(ACTIVE_LOCAL_KEY);
+    if (!saved) {
+      localStorage.setItem(ACTIVE_LOCAL_KEY, JSON.stringify(DEFAULT_LOCAL));
+      return DEFAULT_LOCAL;
+    }
+    const parsed = JSON.parse(saved) as StoreLocal;
+    if (!parsed || !parsed.code) return DEFAULT_LOCAL;
+    return {
+      ...parsed,
+      id: normalizeLocalCode(parsed.id || parsed.code),
+      code: normalizeLocalCode(parsed.code),
+    };
+  } catch {
+    return DEFAULT_LOCAL;
+  }
+}
+
+export function setActiveLocal(local: StoreLocal): void {
+  if (typeof window === 'undefined') return;
+  const normalized: StoreLocal = {
+    ...local,
+    id: normalizeLocalCode(local.id || local.code),
+    code: normalizeLocalCode(local.code),
+    name: (local.name || local.code || 'Compufast').trim(),
+  };
+  localStorage.setItem(ACTIVE_LOCAL_KEY, JSON.stringify(normalized));
+}
+
+function getUsersStorageKey(localId?: string): string {
+  const code = normalizeLocalCode(localId || getActiveLocal().code);
+  return `compufast_users_v2_${code}`;
+}
+
+function getTransactionsStorageKey(localId?: string): string {
+  const code = normalizeLocalCode(localId || getActiveLocal().code);
+  return `compufast_transactions_v2_${code}`;
+}
+
+function getOrdersStorageKey(localId?: string): string {
+  const code = normalizeLocalCode(localId || getActiveLocal().code);
+  return `compufast_orders_v2_${code}`;
+}
 
 // Helper to format date as YYYY-MM-DD
 function formatDate(d: Date): string {
@@ -62,63 +95,116 @@ function formatDate(d: Date): string {
   return `${year}-${month}-${day}`;
 }
 
-export function getStoredUsers(): User[] {
-  if (typeof window === 'undefined') return DEFAULT_USERS;
+export function getStoredUsers(localId?: string): User[] {
+  if (typeof window === 'undefined') return [];
+  const code = normalizeLocalCode(localId || getActiveLocal().code);
+  const key = getUsersStorageKey(code);
+
   try {
-    const saved = localStorage.getItem(USERS_KEY);
-    if (!saved) {
-      localStorage.setItem(USERS_KEY, JSON.stringify(DEFAULT_USERS));
+    const saved = localStorage.getItem(key);
+    if (saved) {
+      const parsed: User[] = JSON.parse(saved);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return parsed;
+      }
+    }
+
+    // Migrate legacy users for the main COMPUFAST local if present
+    if (code === DEFAULT_LOCAL_ID) {
+      const legacy = localStorage.getItem(LEGACY_USERS_KEY);
+      if (legacy) {
+        const parsedLegacy: User[] = JSON.parse(legacy);
+        if (Array.isArray(parsedLegacy) && parsedLegacy.length > 0) {
+          const tagged = parsedLegacy.map((u) => ({
+            ...u,
+            localId: normalizeLocalCode(u.localId || DEFAULT_LOCAL_ID),
+          }));
+          localStorage.setItem(key, JSON.stringify(tagged));
+          return tagged;
+        }
+      }
       return DEFAULT_USERS;
     }
-    return JSON.parse(saved);
+
+    return [];
   } catch {
-    return DEFAULT_USERS;
+    return code === DEFAULT_LOCAL_ID ? DEFAULT_USERS : [];
   }
 }
 
-export function saveStoredUsers(users: User[]): void {
+export function saveStoredUsers(users: User[], localId?: string): void {
   if (typeof window === 'undefined') return;
-  localStorage.setItem(USERS_KEY, JSON.stringify(users));
+  // Never overwrite local storage with an empty user list (protects offline startups)
+  if (!Array.isArray(users) || users.length === 0) return;
+
+  const code = normalizeLocalCode(localId || getActiveLocal().code);
+  const key = getUsersStorageKey(code);
+  localStorage.setItem(key, JSON.stringify(users));
+  if (code === DEFAULT_LOCAL_ID) {
+    localStorage.setItem(LEGACY_USERS_KEY, JSON.stringify(users));
+  }
 }
 
-export function getStoredTransactions(): Transaction[] {
+export function getStoredTransactions(localId?: string): Transaction[] {
   if (typeof window === 'undefined') return [];
+  const code = normalizeLocalCode(localId || getActiveLocal().code);
+  const key = getTransactionsStorageKey(code);
+
   try {
-    const saved = localStorage.getItem(TRANSACTIONS_KEY);
-    if (!saved) {
-      return [];
+    const saved = localStorage.getItem(key);
+    if (saved) {
+      const parsed: Transaction[] = JSON.parse(saved);
+      return parsed.filter((t) => !t.id.startsWith('tx_seed_'));
     }
-    const parsed: Transaction[] = JSON.parse(saved);
-    const realTransactions = parsed.filter((t) => !t.id.startsWith('tx_seed_'));
-    if (realTransactions.length !== parsed.length) {
-      localStorage.setItem(TRANSACTIONS_KEY, JSON.stringify(realTransactions));
+
+    if (code === DEFAULT_LOCAL_ID) {
+      const legacy = localStorage.getItem(LEGACY_TRANSACTIONS_KEY);
+      if (legacy) {
+        const parsedLegacy: Transaction[] = JSON.parse(legacy);
+        const clean = parsedLegacy
+          .filter((t) => !t.id.startsWith('tx_seed_'))
+          .map((t) => ({
+            ...t,
+            localId: normalizeLocalCode(t.localId || DEFAULT_LOCAL_ID),
+          }));
+        localStorage.setItem(key, JSON.stringify(clean));
+        return clean;
+      }
     }
-    return realTransactions;
+    return [];
   } catch {
     return [];
   }
 }
 
-export function saveStoredTransactions(txs: Transaction[]): void {
+export function saveStoredTransactions(txs: Transaction[], localId?: string): void {
   if (typeof window === 'undefined') return;
+  const code = normalizeLocalCode(localId || getActiveLocal().code);
+  const key = getTransactionsStorageKey(code);
   const clean = txs.filter((t) => !t.id.startsWith('tx_seed_'));
-  localStorage.setItem(TRANSACTIONS_KEY, JSON.stringify(clean));
+  localStorage.setItem(key, JSON.stringify(clean));
+  if (code === DEFAULT_LOCAL_ID) {
+    localStorage.setItem(LEGACY_TRANSACTIONS_KEY, JSON.stringify(clean));
+  }
 }
 
-export function clearAllTransactions(): void {
+export function clearAllTransactions(localId?: string): void {
   if (typeof window === 'undefined') return;
-  localStorage.setItem(TRANSACTIONS_KEY, JSON.stringify([]));
+  const code = normalizeLocalCode(localId || getActiveLocal().code);
+  localStorage.setItem(getTransactionsStorageKey(code), JSON.stringify([]));
 }
 
 export function addTransaction(
-  data: Omit<Transaction, 'id' | 'code' | 'fecha' | 'hora' | 'createdAt' | 'sincronizadoSheet'>
+  data: Omit<Transaction, 'id' | 'code' | 'fecha' | 'hora' | 'createdAt' | 'sincronizadoSheet'>,
+  localId?: string
 ): Transaction {
-  const current = getStoredTransactions();
+  const codeLocal = normalizeLocalCode(localId || data.localId || getActiveLocal().code);
+  const current = getStoredTransactions(codeLocal);
   const now = new Date();
   const dateStr = formatDate(now);
   const timeStr = now.toTimeString().split(' ')[0]; // HH:mm:ss
 
-  const seqKey = 'compufast_seq_v1';
+  const seqKey = `compufast_seq_v1_${codeLocal}`;
   let maxExisting = 100;
   for (const t of current) {
     const match = String(t.code || '').match(/^REG-(\d+)/);
@@ -140,12 +226,13 @@ export function addTransaction(
     localStorage.setItem(seqKey, String(seq));
   }
 
-  const uniqueId = `tx_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+  const uniqueId = `tx_${codeLocal}_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
   const code = `REG-${seq}`;
 
   const newTx: Transaction = {
     ...data,
     id: uniqueId,
+    localId: codeLocal,
     code,
     cliente: data.cliente || '',
     clienteTelefono: data.clienteTelefono || '',
@@ -157,54 +244,82 @@ export function addTransaction(
   };
 
   const updated = [newTx, ...current];
-  saveStoredTransactions(updated);
+  saveStoredTransactions(updated, codeLocal);
   return newTx;
 }
 
-export function updateTransaction(tx: Transaction): void {
-  const current = getStoredTransactions();
+export function updateTransaction(tx: Transaction, localId?: string): void {
+  const codeLocal = normalizeLocalCode(localId || tx.localId || getActiveLocal().code);
+  const current = getStoredTransactions(codeLocal);
   const updated = current.map((item) =>
-    item.id === tx.id || item.code === tx.code ? tx : item
+    item.id === tx.id || item.code === tx.code ? { ...tx, localId: codeLocal } : item
   );
-  saveStoredTransactions(updated);
+  saveStoredTransactions(updated, codeLocal);
 }
 
-export function deleteTransaction(idOrCode: string): void {
-  const current = getStoredTransactions();
+export function deleteTransaction(idOrCode: string, localId?: string): void {
+  const codeLocal = normalizeLocalCode(localId || getActiveLocal().code);
+  const current = getStoredTransactions(codeLocal);
   const updated = current.filter(
     (item) => item.id !== idOrCode && item.code !== idOrCode
   );
-  saveStoredTransactions(updated);
+  saveStoredTransactions(updated, codeLocal);
 }
 
 // ==========================================
-// SERVICE ORDERS LOCAL STORAGE
+// SERVICE ORDERS LOCAL STORAGE (PER LOCAL)
 // ==========================================
 
-export function getStoredServiceOrders(): ServiceOrder[] {
+export function getStoredServiceOrders(localId?: string): ServiceOrder[] {
   if (typeof window === 'undefined') return [];
+  const code = normalizeLocalCode(localId || getActiveLocal().code);
+  const key = getOrdersStorageKey(code);
+
   try {
-    const saved = localStorage.getItem(ORDERS_KEY);
-    return saved ? JSON.parse(saved) : [];
+    const saved = localStorage.getItem(key);
+    if (saved) {
+      return JSON.parse(saved);
+    }
+
+    if (code === DEFAULT_LOCAL_ID) {
+      const legacy = localStorage.getItem(LEGACY_ORDERS_KEY);
+      if (legacy) {
+        const parsedLegacy: ServiceOrder[] = JSON.parse(legacy);
+        const tagged = parsedLegacy.map((o) => ({
+          ...o,
+          localId: normalizeLocalCode(o.localId || DEFAULT_LOCAL_ID),
+        }));
+        localStorage.setItem(key, JSON.stringify(tagged));
+        return tagged;
+      }
+    }
+    return [];
   } catch {
     return [];
   }
 }
 
-export function saveStoredServiceOrders(orders: ServiceOrder[]): void {
+export function saveStoredServiceOrders(orders: ServiceOrder[], localId?: string): void {
   if (typeof window === 'undefined') return;
-  localStorage.setItem(ORDERS_KEY, JSON.stringify(orders));
+  const code = normalizeLocalCode(localId || getActiveLocal().code);
+  const key = getOrdersStorageKey(code);
+  localStorage.setItem(key, JSON.stringify(orders));
+  if (code === DEFAULT_LOCAL_ID) {
+    localStorage.setItem(LEGACY_ORDERS_KEY, JSON.stringify(orders));
+  }
 }
 
 export function addServiceOrder(
-  data: Omit<ServiceOrder, 'id' | 'code' | 'fecha' | 'hora' | 'createdAt'>
+  data: Omit<ServiceOrder, 'id' | 'code' | 'fecha' | 'hora' | 'createdAt'>,
+  localId?: string
 ): ServiceOrder {
-  const current = getStoredServiceOrders();
+  const codeLocal = normalizeLocalCode(localId || data.localId || getActiveLocal().code);
+  const current = getStoredServiceOrders(codeLocal);
   const now = new Date();
   const dateStr = formatDate(now);
   const timeStr = now.toTimeString().split(' ')[0];
 
-  const seqKey = 'compufast_order_seq_v1';
+  const seqKey = `compufast_order_seq_v1_${codeLocal}`;
   let maxExisting = 200;
   for (const o of current) {
     const match = String(o.code || '').match(/^ORD-(\d+)/);
@@ -226,12 +341,13 @@ export function addServiceOrder(
     localStorage.setItem(seqKey, String(seq));
   }
 
-  const uniqueId = `ord_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+  const uniqueId = `ord_${codeLocal}_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
   const code = `ORD-${seq}`;
 
   const newOrder: ServiceOrder = {
     ...data,
     id: uniqueId,
+    localId: codeLocal,
     code,
     cliente: data.cliente || 'Cliente',
     clienteTelefono: data.clienteTelefono || '',
@@ -246,24 +362,28 @@ export function addServiceOrder(
   };
 
   const updated = [newOrder, ...current];
-  saveStoredServiceOrders(updated);
+  saveStoredServiceOrders(updated, codeLocal);
   return newOrder;
 }
 
-export function updateServiceOrder(order: ServiceOrder): void {
-  const current = getStoredServiceOrders();
+export function updateServiceOrder(order: ServiceOrder, localId?: string): void {
+  const codeLocal = normalizeLocalCode(localId || order.localId || getActiveLocal().code);
+  const current = getStoredServiceOrders(codeLocal);
   const updated = current.map((item) =>
-    item.id === order.id || item.code === order.code ? order : item
+    item.id === order.id || item.code === order.code
+      ? { ...order, localId: codeLocal }
+      : item
   );
-  saveStoredServiceOrders(updated);
+  saveStoredServiceOrders(updated, codeLocal);
 }
 
-export function deleteServiceOrder(idOrCode: string): void {
-  const current = getStoredServiceOrders();
+export function deleteServiceOrder(idOrCode: string, localId?: string): void {
+  const codeLocal = normalizeLocalCode(localId || getActiveLocal().code);
+  const current = getStoredServiceOrders(codeLocal);
   const updated = current.filter(
     (item) => item.id !== idOrCode && item.code !== idOrCode
   );
-  saveStoredServiceOrders(updated);
+  saveStoredServiceOrders(updated, codeLocal);
 }
 
 export function getCurrentUser(): User | null {

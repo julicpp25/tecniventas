@@ -3,9 +3,13 @@ import {
   User,
   Transaction,
   ServiceOrder,
+  StoreLocal,
   AdminViewTab,
 } from './types';
 import {
+  getActiveLocal,
+  setActiveLocal,
+  normalizeLocalCode,
   getStoredUsers,
   saveStoredUsers,
   getStoredTransactions,
@@ -23,6 +27,8 @@ import {
   getCurrency,
 } from './utils/storage';
 import {
+  fetchLocalByCodeFromFirestore,
+  saveLocalToFirestore,
   fetchTransactionsFromFirestore,
   subscribeToTransactionsFirestore,
   saveTransactionToFirestore,
@@ -31,6 +37,7 @@ import {
   subscribeToServiceOrdersFirestore,
   saveServiceOrderToFirestore,
   deleteServiceOrderFromFirestore,
+  fetchUsersFromFirestore,
   subscribeToUsersFirestore,
   saveUserToFirestore,
   deleteUserFromFirestore,
@@ -54,6 +61,7 @@ import {
 } from 'lucide-react';
 
 export default function App() {
+  const [activeLocal, setActiveLocalState] = useState<StoreLocal>(() => getActiveLocal());
   const [currentUser, setCurrentUserLocal] = useState<User | null>(null);
   const [users, setUsers] = useState<User[]>([]);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
@@ -68,65 +76,91 @@ export default function App() {
   const [lastSavedTx, setLastSavedTx] = useState<Transaction | null>(null);
   const [isOnline, setIsOnline] = useState(true);
 
-  // Load initial data & subscribe to real-time Firebase Firestore updates for transactions, service orders, and users
+  const localCode = normalizeLocalCode(activeLocal.code);
+
+  // Load initial data & subscribe to real-time Firebase Firestore updates scoped to activeLocal.code
   useEffect(() => {
-    const loadedUsers = getStoredUsers();
+    const loadedUsers = getStoredUsers(localCode);
     setUsers(loadedUsers);
 
-    const loadedTx = getStoredTransactions();
+    const loadedTx = getStoredTransactions(localCode);
     setTransactions(loadedTx);
 
-    const loadedOrders = getStoredServiceOrders();
+    const loadedOrders = getStoredServiceOrders(localCode);
     setServiceOrders(loadedOrders);
 
-    const activeUser = getCurrentUser();
-    if (activeUser) {
-      setCurrentUserLocal(activeUser);
+    const savedUser = getCurrentUser();
+    if (
+      savedUser &&
+      normalizeLocalCode(savedUser.localId || 'COMPUFAST') === localCode
+    ) {
+      setCurrentUserLocal(savedUser);
+    } else if (savedUser) {
+      setCurrentUser(null);
+      setCurrentUserLocal(null);
     }
 
     setCurrencyState(getCurrency());
 
-    // Push any local transactions that aren't in Firestore yet
-    fetchTransactionsFromFirestore().then(async (cloudTxs) => {
+    // Refresh local metadata from Firestore if online
+    fetchLocalByCodeFromFirestore(localCode).then((cloudLocal) => {
+      if (cloudLocal) {
+        setActiveLocal(cloudLocal);
+        setActiveLocalState((prev) =>
+          prev.name !== cloudLocal.name || prev.code !== cloudLocal.code ? cloudLocal : prev
+        );
+      }
+    });
+
+    // Push any local transactions for this Local that aren't in Firestore yet
+    fetchTransactionsFromFirestore(localCode).then(async (cloudTxs) => {
       const cloudCodes = new Set(cloudTxs.map((t) => t.code));
-      const localNow = getStoredTransactions();
+      const localNow = getStoredTransactions(localCode);
       for (const localItem of localNow) {
         if (!cloudCodes.has(localItem.code)) {
-          await saveTransactionToFirestore(localItem);
+          await saveTransactionToFirestore(localItem, localCode);
         }
       }
     });
 
-    // Push any local service orders that aren't in Firestore yet
-    fetchServiceOrdersFromFirestore().then(async (cloudOrders) => {
+    // Push any local service orders for this Local that aren't in Firestore yet
+    fetchServiceOrdersFromFirestore(localCode).then(async (cloudOrders) => {
       const cloudCodes = new Set(cloudOrders.map((o) => o.code));
-      const localOrdersNow = getStoredServiceOrders();
+      const localOrdersNow = getStoredServiceOrders(localCode);
       for (const localOrd of localOrdersNow) {
         if (!cloudCodes.has(localOrd.code)) {
-          await saveServiceOrderToFirestore(localOrd);
+          await saveServiceOrderToFirestore(localOrd, localCode);
         }
       }
     });
 
-    // 1. Real-time subscription to transactions across all phones
-    const unsubTransactions = subscribeToTransactionsFirestore((firestoreTxs) => {
-      setTransactions(firestoreTxs);
-      saveStoredTransactions(firestoreTxs);
-    });
+    // 1. Real-time subscription to transactions for this Local
+    const unsubTransactions = subscribeToTransactionsFirestore(
+      localCode,
+      (firestoreTxs) => {
+        setTransactions(firestoreTxs);
+        saveStoredTransactions(firestoreTxs, localCode);
+      }
+    );
 
-    // 2. Real-time subscription to service orders across all phones
-    const unsubOrders = subscribeToServiceOrdersFirestore((firestoreOrders) => {
-      setServiceOrders(firestoreOrders);
-      saveStoredServiceOrders(firestoreOrders);
-    });
+    // 2. Real-time subscription to service orders for this Local
+    const unsubOrders = subscribeToServiceOrdersFirestore(
+      localCode,
+      (firestoreOrders) => {
+        setServiceOrders(firestoreOrders);
+        saveStoredServiceOrders(firestoreOrders, localCode);
+      }
+    );
 
-    // 3. Real-time subscription to users/technicians across all phones
-    const unsubUsers = subscribeToUsersFirestore((firestoreUsers) => {
-      setUsers(firestoreUsers);
-      saveStoredUsers(firestoreUsers);
+    // 3. Real-time subscription to users/technicians for this Local
+    const unsubUsers = subscribeToUsersFirestore(localCode, (firestoreUsers) => {
+      if (firestoreUsers.length > 0) {
+        setUsers(firestoreUsers);
+        saveStoredUsers(firestoreUsers, localCode);
+      }
 
       const cur = getCurrentUser();
-      if (cur) {
+      if (cur && normalizeLocalCode(cur.localId || 'COMPUFAST') === localCode) {
         const updatedSelf = firestoreUsers.find((u) => u.id === cur.id);
         if (updatedSelf) {
           if (updatedSelf.active === false) {
@@ -140,7 +174,6 @@ export default function App() {
       }
     });
 
-    // Online / Offline listener
     if (typeof window !== 'undefined') {
       setIsOnline(navigator.onLine);
       const handleOnline = () => setIsOnline(true);
@@ -162,20 +195,125 @@ export default function App() {
       unsubOrders();
       unsubUsers();
     };
-  }, []);
+  }, [localCode]);
 
-  const handleLogin = (user: User) => {
-    setCurrentUser(user);
-    setCurrentUserLocal(user);
+  const handleConnectLocalByCode = async (
+    rawCode: string
+  ): Promise<{ ok: boolean; message?: string }> => {
+    const code = normalizeLocalCode(rawCode);
+    const foundLocal = await fetchLocalByCodeFromFirestore(code);
+    if (!foundLocal) {
+      const localCachedUsers = getStoredUsers(code);
+      if (localCachedUsers.length === 0) {
+        return {
+          ok: false,
+          message: `El código de local "${code}" no existe. Si eres nuevo, usa la pestaña "Nuevo Local".`,
+        };
+      }
+      const offlineLocal: StoreLocal = {
+        id: code,
+        code,
+        name: `Compufast (${code})`,
+        createdAt: new Date().toISOString(),
+      };
+      setCurrentUser(null);
+      setCurrentUserLocal(null);
+      setActiveLocal(offlineLocal);
+      setActiveLocalState(offlineLocal);
+      return { ok: true };
+    }
+
+    setCurrentUser(null);
+    setCurrentUserLocal(null);
+    setActiveLocal(foundLocal);
+    setActiveLocalState(foundLocal);
+
+    const cloudUsers = await fetchUsersFromFirestore(code);
+    if (cloudUsers.length > 0) {
+      setUsers(cloudUsers);
+      saveStoredUsers(cloudUsers, code);
+    }
+    return { ok: true };
+  };
+
+  const handleCreateNewLocal = async (data: {
+    code: string;
+    name: string;
+    adminName: string;
+    adminPin: string;
+  }): Promise<{ ok: boolean; message?: string }> => {
+    const code = normalizeLocalCode(data.code);
+    const existing = await fetchLocalByCodeFromFirestore(code);
+    if (existing) {
+      return {
+        ok: false,
+        message: `El código "${code}" ya está registrado por otro local. Elige un código distinto.`,
+      };
+    }
+
+    const newLocal: StoreLocal = {
+      id: code,
+      code,
+      name: data.name.trim(),
+      createdAt: new Date().toISOString(),
+    };
+
+    const newAdmin: User = {
+      id: `user_${code}_admin_${Date.now()}`,
+      localId: code,
+      name: data.adminName.trim(),
+      username: data.adminName.trim().toLowerCase().replace(/\s+/g, '_'),
+      pin: data.adminPin,
+      role: 'admin',
+      color: '#0284c7',
+      active: true,
+    };
+
+    await saveLocalToFirestore(newLocal);
+    await saveUserToFirestore(newAdmin, code);
+
+    saveStoredUsers([newAdmin], code);
+    saveStoredTransactions([], code);
+    saveStoredServiceOrders([], code);
+
+    setActiveLocal(newLocal);
+    setActiveLocalState(newLocal);
+    setUsers([newAdmin]);
+    setTransactions([]);
+    setServiceOrders([]);
+    setCurrentUser(newAdmin);
+    setCurrentUserLocal(newAdmin);
     setAdminTab('registro');
 
-    fetchTransactionsFromFirestore().then((firestoreTxs) => {
+    return { ok: true };
+  };
+
+  const handleUpdateLocalName = async (newName: string) => {
+    const updated: StoreLocal = {
+      ...activeLocal,
+      name: newName,
+    };
+    setActiveLocal(updated);
+    setActiveLocalState(updated);
+    await saveLocalToFirestore(updated);
+  };
+
+  const handleLogin = (user: User) => {
+    const userWithLocal: User = {
+      ...user,
+      localId: localCode,
+    };
+    setCurrentUser(userWithLocal);
+    setCurrentUserLocal(userWithLocal);
+    setAdminTab('registro');
+
+    fetchTransactionsFromFirestore(localCode).then((firestoreTxs) => {
       setTransactions(firestoreTxs);
-      saveStoredTransactions(firestoreTxs);
+      saveStoredTransactions(firestoreTxs, localCode);
     });
-    fetchServiceOrdersFromFirestore().then((firestoreOrders) => {
+    fetchServiceOrdersFromFirestore(localCode).then((firestoreOrders) => {
       setServiceOrders(firestoreOrders);
-      saveStoredServiceOrders(firestoreOrders);
+      saveStoredServiceOrders(firestoreOrders, localCode);
     });
   };
 
@@ -187,25 +325,26 @@ export default function App() {
   const handleSaveTransaction = async (
     data: Omit<Transaction, 'id' | 'code' | 'fecha' | 'hora' | 'createdAt' | 'sincronizadoSheet'>
   ) => {
-    const newTx = addTransaction(data);
-    const updated = getStoredTransactions();
+    const newTx = addTransaction({ ...data, localId: localCode }, localCode);
+    const updated = getStoredTransactions(localCode);
     setTransactions(updated);
     setLastSavedTx(newTx);
 
-    await saveTransactionToFirestore(newTx);
+    await saveTransactionToFirestore(newTx, localCode);
   };
 
   const handleUpdateTransaction = async (tx: Transaction) => {
-    updateTransaction(tx);
-    setTransactions(getStoredTransactions());
+    const tagged = { ...tx, localId: localCode };
+    updateTransaction(tagged, localCode);
+    setTransactions(getStoredTransactions(localCode));
 
-    await saveTransactionToFirestore(tx);
+    await saveTransactionToFirestore(tagged, localCode);
   };
 
   const handleDeleteTransaction = async (id: string) => {
     const tx = transactions.find((t) => t.id === id || t.code === id);
-    deleteTransaction(id);
-    setTransactions(getStoredTransactions());
+    deleteTransaction(id, localCode);
+    setTransactions(getStoredTransactions(localCode));
 
     if (tx) {
       await deleteTransactionFromFirestore(tx);
@@ -216,44 +355,56 @@ export default function App() {
   const handleSaveServiceOrder = async (
     data: Omit<ServiceOrder, 'id' | 'code' | 'fecha' | 'hora' | 'createdAt'>
   ): Promise<ServiceOrder> => {
-    const newOrder = addServiceOrder(data);
-    setServiceOrders(getStoredServiceOrders());
-    await saveServiceOrderToFirestore(newOrder);
+    const newOrder = addServiceOrder({ ...data, localId: localCode }, localCode);
+    setServiceOrders(getStoredServiceOrders(localCode));
+    await saveServiceOrderToFirestore(newOrder, localCode);
     return newOrder;
   };
 
   const handleUpdateServiceOrder = async (order: ServiceOrder) => {
-    updateServiceOrder(order);
-    setServiceOrders(getStoredServiceOrders());
-    await saveServiceOrderToFirestore(order);
+    const tagged = { ...order, localId: localCode };
+    updateServiceOrder(tagged, localCode);
+    setServiceOrders(getStoredServiceOrders(localCode));
+    await saveServiceOrderToFirestore(tagged, localCode);
   };
 
   const handleDeleteServiceOrder = async (idOrCode: string) => {
     const target = serviceOrders.find((o) => o.id === idOrCode || o.code === idOrCode);
-    deleteServiceOrder(idOrCode);
-    setServiceOrders(getStoredServiceOrders());
+    deleteServiceOrder(idOrCode, localCode);
+    setServiceOrders(getStoredServiceOrders(localCode));
     if (target) {
       await deleteServiceOrderFromFirestore(target);
     }
   };
 
   const handleSaveUser = async (user: User) => {
-    await saveUserToFirestore(user);
+    const tagged: User = { ...user, localId: localCode };
+    const currentList = getStoredUsers(localCode);
+    const exists = currentList.some((u) => u.id === tagged.id);
+    const nextList = exists
+      ? currentList.map((u) => (u.id === tagged.id ? tagged : u))
+      : [...currentList, tagged];
+    saveStoredUsers(nextList, localCode);
+    setUsers(nextList);
+    await saveUserToFirestore(tagged, localCode);
   };
 
   const handleDeleteUser = async (userId: string) => {
+    const currentList = getStoredUsers(localCode).filter((u) => u.id !== userId);
+    saveStoredUsers(currentList, localCode);
+    setUsers(currentList);
     await deleteUserFromFirestore(userId);
   };
 
   const handleSyncAll = async (): Promise<string> => {
-    const localNow = getStoredTransactions();
+    const localNow = getStoredTransactions(localCode);
     for (const tx of localNow) {
-      await saveTransactionToFirestore(tx);
+      await saveTransactionToFirestore(tx, localCode);
     }
-    const firestoreTxs = await fetchTransactionsFromFirestore();
+    const firestoreTxs = await fetchTransactionsFromFirestore(localCode);
     setTransactions(firestoreTxs);
-    saveStoredTransactions(firestoreTxs);
-    return `¡Actualizado! ${firestoreTxs.length} registro(s) en tiempo real.`;
+    saveStoredTransactions(firestoreTxs, localCode);
+    return `¡Local ${localCode} actualizado! ${firestoreTxs.length} registro(s).`;
   };
 
   const handleOpenCustomerProfile = (customerName: string) => {
@@ -265,10 +416,13 @@ export default function App() {
     <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center font-sans antialiased selection:bg-sky-500 selection:text-white">
       <div className="w-full h-screen sm:h-[94vh] max-w-[440px] flex flex-col bg-slate-950 sm:rounded-[36px] sm:border-[8px] sm:border-slate-800 sm:shadow-[0_25px_60px_-15px_rgba(0,0,0,0.9)] sm:ring-1 sm:ring-slate-700/60 overflow-hidden">
         {!currentUser ? (
-          /* Login Screen */
+          /* Login Screen with Private Local Code Support */
           <LoginScreen
             users={users}
+            activeLocal={activeLocal}
             onLogin={handleLogin}
+            onConnectLocalByCode={handleConnectLocalByCode}
+            onCreateNewLocal={handleCreateNewLocal}
           />
         ) : (
           /* Authenticated Screen */
@@ -276,6 +430,7 @@ export default function App() {
             {/* Mobile Header */}
             <Header
               currentUser={currentUser}
+              activeLocal={activeLocal}
               onLogout={handleLogout}
               isOnline={isOnline}
               currency={currency}
@@ -335,8 +490,10 @@ export default function App() {
                 <AdminUserManager
                   users={users}
                   currentUser={currentUser}
+                  activeLocal={activeLocal}
                   onSaveUser={handleSaveUser}
                   onDeleteUser={handleDeleteUser}
+                  onUpdateLocalName={handleUpdateLocalName}
                 />
               )}
             </main>

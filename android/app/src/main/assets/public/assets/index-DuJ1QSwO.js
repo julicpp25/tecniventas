@@ -11447,102 +11447,149 @@ var require_client = /* @__PURE__ */ __commonJSMin(((exports, module) => {
 // src/utils/storage.ts
 var import_react = /* @__PURE__ */ __toESM(require_react());
 var import_client = require_client();
-var USERS_KEY = "compufast_users_v1";
-var TRANSACTIONS_KEY = "compufast_transactions_v1";
-var ORDERS_KEY = "compufast_orders_v1";
+var LEGACY_USERS_KEY = "compufast_users_v1";
+var LEGACY_TRANSACTIONS_KEY = "compufast_transactions_v1";
+var LEGACY_ORDERS_KEY = "compufast_orders_v1";
 var CURRENT_USER_KEY = "compufast_active_user_v1";
+var ACTIVE_LOCAL_KEY = "compufast_active_local_v1";
 var CURRENCY_KEY = "compufast_currency_v1";
-var DEFAULT_USERS = [
-	{
-		id: "user_admin",
-		name: "Administrador (Dueño)",
-		username: "admin",
-		pin: "1234",
-		role: "admin",
-		color: "#0284c7",
-		active: true
-	},
-	{
-		id: "user_carlos",
-		name: "Carlos Mendoza",
-		username: "carlos",
-		pin: "1111",
-		role: "tecnico",
-		color: "#10b981",
-		active: true
-	},
-	{
-		id: "user_maria",
-		name: "María Rojas",
-		username: "maria",
-		pin: "2222",
-		role: "tecnico",
-		color: "#8b5cf6",
-		active: true
-	},
-	{
-		id: "user_juan",
-		name: "Juan Pérez",
-		username: "juan",
-		pin: "3333",
-		role: "tecnico",
-		color: "#f59e0b",
-		active: true
-	},
-	{
-		id: "user_pedro",
-		name: "Pedro Soto",
-		username: "pedro",
-		pin: "4444",
-		role: "tecnico",
-		color: "#ec4899",
-		active: true
+var DEFAULT_LOCAL_ID = "COMPUFAST";
+var DEFAULT_LOCAL = {
+	id: DEFAULT_LOCAL_ID,
+	code: DEFAULT_LOCAL_ID,
+	name: "Compufast",
+	createdAt: "2025-01-01T00:00:00.000Z"
+};
+var DEFAULT_USERS = [{
+	id: "user_admin",
+	localId: DEFAULT_LOCAL_ID,
+	name: "Administrador",
+	username: "admin",
+	pin: "1234",
+	role: "admin",
+	color: "#0284c7",
+	active: true
+}];
+function normalizeLocalCode(raw) {
+	return (raw || "COMPUFAST").trim().toUpperCase().replace(/\s+/g, "-") || "COMPUFAST";
+}
+function getActiveLocal() {
+	if (typeof window === "undefined") return DEFAULT_LOCAL;
+	try {
+		const saved = localStorage.getItem(ACTIVE_LOCAL_KEY);
+		if (!saved) {
+			localStorage.setItem(ACTIVE_LOCAL_KEY, JSON.stringify(DEFAULT_LOCAL));
+			return DEFAULT_LOCAL;
+		}
+		const parsed = JSON.parse(saved);
+		if (!parsed || !parsed.code) return DEFAULT_LOCAL;
+		return {
+			...parsed,
+			id: normalizeLocalCode(parsed.id || parsed.code),
+			code: normalizeLocalCode(parsed.code)
+		};
+	} catch {
+		return DEFAULT_LOCAL;
 	}
-];
+}
+function setActiveLocal(local) {
+	if (typeof window === "undefined") return;
+	const normalized = {
+		...local,
+		id: normalizeLocalCode(local.id || local.code),
+		code: normalizeLocalCode(local.code),
+		name: (local.name || local.code || "Compufast").trim()
+	};
+	localStorage.setItem(ACTIVE_LOCAL_KEY, JSON.stringify(normalized));
+}
+function getUsersStorageKey(localId) {
+	return `compufast_users_v2_${normalizeLocalCode(localId || getActiveLocal().code)}`;
+}
+function getTransactionsStorageKey(localId) {
+	return `compufast_transactions_v2_${normalizeLocalCode(localId || getActiveLocal().code)}`;
+}
+function getOrdersStorageKey(localId) {
+	return `compufast_orders_v2_${normalizeLocalCode(localId || getActiveLocal().code)}`;
+}
 function formatDate(d) {
 	return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
-function getStoredUsers() {
-	if (typeof window === "undefined") return DEFAULT_USERS;
+function getStoredUsers(localId) {
+	if (typeof window === "undefined") return [];
+	const code = normalizeLocalCode(localId || getActiveLocal().code);
+	const key = getUsersStorageKey(code);
 	try {
-		const saved = localStorage.getItem(USERS_KEY);
-		if (!saved) {
-			localStorage.setItem(USERS_KEY, JSON.stringify(DEFAULT_USERS));
+		const saved = localStorage.getItem(key);
+		if (saved) {
+			const parsed = JSON.parse(saved);
+			if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+		}
+		if (code === "COMPUFAST") {
+			const legacy = localStorage.getItem(LEGACY_USERS_KEY);
+			if (legacy) {
+				const parsedLegacy = JSON.parse(legacy);
+				if (Array.isArray(parsedLegacy) && parsedLegacy.length > 0) {
+					const tagged = parsedLegacy.map((u) => ({
+						...u,
+						localId: normalizeLocalCode(u.localId || "COMPUFAST")
+					}));
+					localStorage.setItem(key, JSON.stringify(tagged));
+					return tagged;
+				}
+			}
 			return DEFAULT_USERS;
 		}
-		return JSON.parse(saved);
+		return [];
 	} catch {
-		return DEFAULT_USERS;
+		return code === "COMPUFAST" ? DEFAULT_USERS : [];
 	}
 }
-function saveStoredUsers(users) {
+function saveStoredUsers(users, localId) {
 	if (typeof window === "undefined") return;
-	localStorage.setItem(USERS_KEY, JSON.stringify(users));
+	if (!Array.isArray(users) || users.length === 0) return;
+	const code = normalizeLocalCode(localId || getActiveLocal().code);
+	const key = getUsersStorageKey(code);
+	localStorage.setItem(key, JSON.stringify(users));
+	if (code === "COMPUFAST") localStorage.setItem(LEGACY_USERS_KEY, JSON.stringify(users));
 }
-function getStoredTransactions() {
+function getStoredTransactions(localId) {
 	if (typeof window === "undefined") return [];
+	const code = normalizeLocalCode(localId || getActiveLocal().code);
+	const key = getTransactionsStorageKey(code);
 	try {
-		const saved = localStorage.getItem(TRANSACTIONS_KEY);
-		if (!saved) return [];
-		const parsed = JSON.parse(saved);
-		const realTransactions = parsed.filter((t) => !t.id.startsWith("tx_seed_"));
-		if (realTransactions.length !== parsed.length) localStorage.setItem(TRANSACTIONS_KEY, JSON.stringify(realTransactions));
-		return realTransactions;
+		const saved = localStorage.getItem(key);
+		if (saved) return JSON.parse(saved).filter((t) => !t.id.startsWith("tx_seed_"));
+		if (code === "COMPUFAST") {
+			const legacy = localStorage.getItem(LEGACY_TRANSACTIONS_KEY);
+			if (legacy) {
+				const clean = JSON.parse(legacy).filter((t) => !t.id.startsWith("tx_seed_")).map((t) => ({
+					...t,
+					localId: normalizeLocalCode(t.localId || "COMPUFAST")
+				}));
+				localStorage.setItem(key, JSON.stringify(clean));
+				return clean;
+			}
+		}
+		return [];
 	} catch {
 		return [];
 	}
 }
-function saveStoredTransactions(txs) {
+function saveStoredTransactions(txs, localId) {
 	if (typeof window === "undefined") return;
+	const code = normalizeLocalCode(localId || getActiveLocal().code);
+	const key = getTransactionsStorageKey(code);
 	const clean = txs.filter((t) => !t.id.startsWith("tx_seed_"));
-	localStorage.setItem(TRANSACTIONS_KEY, JSON.stringify(clean));
+	localStorage.setItem(key, JSON.stringify(clean));
+	if (code === "COMPUFAST") localStorage.setItem(LEGACY_TRANSACTIONS_KEY, JSON.stringify(clean));
 }
-function addTransaction(data) {
-	const current = getStoredTransactions();
+function addTransaction(data, localId) {
+	const codeLocal = normalizeLocalCode(localId || data.localId || getActiveLocal().code);
+	const current = getStoredTransactions(codeLocal);
 	const now = /* @__PURE__ */ new Date();
 	const dateStr = formatDate(now);
 	const timeStr = now.toTimeString().split(" ")[0];
-	const seqKey = "compufast_seq_v1";
+	const seqKey = `compufast_seq_v1_${codeLocal}`;
 	let maxExisting = 100;
 	for (const t of current) {
 		const match = String(t.code || "").match(/^REG-(\d+)/);
@@ -11558,11 +11605,12 @@ function addTransaction(data) {
 	}
 	seq++;
 	if (typeof window !== "undefined") localStorage.setItem(seqKey, String(seq));
-	const uniqueId = `tx_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+	const uniqueId = `tx_${codeLocal}_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
 	const code = `REG-${seq}`;
 	const newTx = {
 		...data,
 		id: uniqueId,
+		localId: codeLocal,
 		code,
 		cliente: data.cliente || "",
 		clienteTelefono: data.clienteTelefono || "",
@@ -11572,34 +11620,57 @@ function addTransaction(data) {
 		createdAt: now.toISOString(),
 		sincronizadoSheet: true
 	};
-	saveStoredTransactions([newTx, ...current]);
+	saveStoredTransactions([newTx, ...current], codeLocal);
 	return newTx;
 }
-function updateTransaction(tx) {
-	saveStoredTransactions(getStoredTransactions().map((item) => item.id === tx.id || item.code === tx.code ? tx : item));
+function updateTransaction(tx, localId) {
+	const codeLocal = normalizeLocalCode(localId || tx.localId || getActiveLocal().code);
+	saveStoredTransactions(getStoredTransactions(codeLocal).map((item) => item.id === tx.id || item.code === tx.code ? {
+		...tx,
+		localId: codeLocal
+	} : item), codeLocal);
 }
-function deleteTransaction(idOrCode) {
-	saveStoredTransactions(getStoredTransactions().filter((item) => item.id !== idOrCode && item.code !== idOrCode));
+function deleteTransaction(idOrCode, localId) {
+	const codeLocal = normalizeLocalCode(localId || getActiveLocal().code);
+	saveStoredTransactions(getStoredTransactions(codeLocal).filter((item) => item.id !== idOrCode && item.code !== idOrCode), codeLocal);
 }
-function getStoredServiceOrders() {
+function getStoredServiceOrders(localId) {
 	if (typeof window === "undefined") return [];
+	const code = normalizeLocalCode(localId || getActiveLocal().code);
+	const key = getOrdersStorageKey(code);
 	try {
-		const saved = localStorage.getItem(ORDERS_KEY);
-		return saved ? JSON.parse(saved) : [];
+		const saved = localStorage.getItem(key);
+		if (saved) return JSON.parse(saved);
+		if (code === "COMPUFAST") {
+			const legacy = localStorage.getItem(LEGACY_ORDERS_KEY);
+			if (legacy) {
+				const tagged = JSON.parse(legacy).map((o) => ({
+					...o,
+					localId: normalizeLocalCode(o.localId || "COMPUFAST")
+				}));
+				localStorage.setItem(key, JSON.stringify(tagged));
+				return tagged;
+			}
+		}
+		return [];
 	} catch {
 		return [];
 	}
 }
-function saveStoredServiceOrders(orders) {
+function saveStoredServiceOrders(orders, localId) {
 	if (typeof window === "undefined") return;
-	localStorage.setItem(ORDERS_KEY, JSON.stringify(orders));
+	const code = normalizeLocalCode(localId || getActiveLocal().code);
+	const key = getOrdersStorageKey(code);
+	localStorage.setItem(key, JSON.stringify(orders));
+	if (code === "COMPUFAST") localStorage.setItem(LEGACY_ORDERS_KEY, JSON.stringify(orders));
 }
-function addServiceOrder(data) {
-	const current = getStoredServiceOrders();
+function addServiceOrder(data, localId) {
+	const codeLocal = normalizeLocalCode(localId || data.localId || getActiveLocal().code);
+	const current = getStoredServiceOrders(codeLocal);
 	const now = /* @__PURE__ */ new Date();
 	const dateStr = formatDate(now);
 	const timeStr = now.toTimeString().split(" ")[0];
-	const seqKey = "compufast_order_seq_v1";
+	const seqKey = `compufast_order_seq_v1_${codeLocal}`;
 	let maxExisting = 200;
 	for (const o of current) {
 		const match = String(o.code || "").match(/^ORD-(\d+)/);
@@ -11615,11 +11686,12 @@ function addServiceOrder(data) {
 	}
 	seq++;
 	if (typeof window !== "undefined") localStorage.setItem(seqKey, String(seq));
-	const uniqueId = `ord_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+	const uniqueId = `ord_${codeLocal}_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
 	const code = `ORD-${seq}`;
 	const newOrder = {
 		...data,
 		id: uniqueId,
+		localId: codeLocal,
 		code,
 		cliente: data.cliente || "Cliente",
 		clienteTelefono: data.clienteTelefono || "",
@@ -11632,14 +11704,19 @@ function addServiceOrder(data) {
 		hora: timeStr,
 		createdAt: now.toISOString()
 	};
-	saveStoredServiceOrders([newOrder, ...current]);
+	saveStoredServiceOrders([newOrder, ...current], codeLocal);
 	return newOrder;
 }
-function updateServiceOrder(order) {
-	saveStoredServiceOrders(getStoredServiceOrders().map((item) => item.id === order.id || item.code === order.code ? order : item));
+function updateServiceOrder(order, localId) {
+	const codeLocal = normalizeLocalCode(localId || order.localId || getActiveLocal().code);
+	saveStoredServiceOrders(getStoredServiceOrders(codeLocal).map((item) => item.id === order.id || item.code === order.code ? {
+		...order,
+		localId: codeLocal
+	} : item), codeLocal);
 }
-function deleteServiceOrder(idOrCode) {
-	saveStoredServiceOrders(getStoredServiceOrders().filter((item) => item.id !== idOrCode && item.code !== idOrCode));
+function deleteServiceOrder(idOrCode, localId) {
+	const codeLocal = normalizeLocalCode(localId || getActiveLocal().code);
+	saveStoredServiceOrders(getStoredServiceOrders(codeLocal).filter((item) => item.id !== idOrCode && item.code !== idOrCode), codeLocal);
 }
 function getCurrentUser() {
 	if (typeof window === "undefined") return null;
@@ -12247,6 +12324,10 @@ function isNode() {
 /** Returns true if we are running in Safari. */
 function isSafari() {
 	return !isNode() && !!navigator.userAgent && navigator.userAgent.includes("Safari") && !navigator.userAgent.includes("Chrome");
+}
+/** Returns true if we are running in Safari or WebKit */
+function isSafariOrWebkit() {
+	return !isNode() && !!navigator.userAgent && (navigator.userAgent.includes("Safari") || navigator.userAgent.includes("WebKit")) && !navigator.userAgent.includes("Chrome");
 }
 /**
 * This method checks if indexedDB is supported by current browser/service worker context
@@ -23578,6 +23659,12 @@ function __PRIVATE_isSurrogate(e) {
 	return e.length === t.length && e.every(((e, r) => n(e, t[r])));
 }
 /**
+* Returns the immediate lexicographically-following string. This is useful to
+* construct an inclusive range for indexeddb iterators.
+*/ function __PRIVATE_immediateSuccessor(e) {
+	return e + "\0";
+}
+/**
 * @license
 * Copyright 2017 Google LLC
 *
@@ -23960,6 +24047,29 @@ var SortedSetIterator = class {
 		return this.iter.hasNext();
 	}
 };
+/**
+* Compares two sorted sets for equality using their natural ordering. The
+* method computes the intersection and invokes `onAdd` for every element that
+* is in `after` but not `before`. `onRemove` is invoked for every element in
+* `before` but missing from `after`.
+*
+* The method creates a copy of both `before` and `after` and runs in O(n log
+* n), where n is the size of the two lists.
+*
+* @param before - The elements that exist in the original set.
+* @param after - The elements to diff against the original set.
+* @param comparator - The comparator for the elements in before and after.
+* @param onAdd - A function to invoke for every element that is part of `
+* after` but not `before`.
+* @param onRemove - A function to invoke for every element that is part of
+* `before` but not `after`.
+*/
+/**
+* Returns the next element from the iterator or `undefined` if none available.
+*/
+function __PRIVATE_advanceIterator(e) {
+	return e.hasNext() ? e.getNext() : void 0;
+}
 /**
 * @license
 * Copyright 2017 Google LLC
@@ -25782,6 +25892,21 @@ var lt$1 = "increment";
 var Et$1 = "__binary__";
 var ht$1 = { nullValue: "NULL_VALUE" };
 var Tt$1 = { mapValue: { fields: { __type__: { stringValue: nt$1 } } } };
+var Pt$1 = { mapValue: { fields: {
+	[Ye]: { stringValue: Ze },
+	[Xe]: { arrayValue: {} }
+} } };
+var It$1 = { mapValue: { fields: { [tt$1]: { nullValue: "NULL_VALUE" } } } };
+var Rt$1 = { mapValue: { fields: { [nt$1]: { nullValue: "NULL_VALUE" } } } };
+var At$1 = { mapValue: { fields: { [_t$1]: { stringValue: "" } } } };
+var Vt$1 = { mapValue: { fields: { [ut$1]: { mapValue: { fields: {
+	[ct$1]: { integerValue: 0 },
+	[lt$1]: { integerValue: 0 }
+} } } } } };
+var dt$1 = { mapValue: { fields: { [rt$1]: { mapValue: { fields: {
+	[it$1]: { stringValue: "" },
+	[st$1]: { stringValue: "" }
+} } } } } };
 var ft$1;
 var mt$1;
 (mt$1 = ft$1 || (ft$1 = {})).he = "regexValue", mt$1.Te = "bsonObjectIdValue", mt$1.Pe = "int32Value", mt$1.Ie = "decimal128Value", mt$1.Re = "bsonTimestampValue", mt$1.Ae = "bsonBinaryValue", mt$1.Ve = "minKeyValue", mt$1.de = "maxKeyValue", mt$1.fe = "maxValue", mt$1.me = "vectorValue", mt$1.pe = "serverTimestampValue", mt$1.ge = "regularMapValue";
@@ -26125,6 +26250,68 @@ function __PRIVATE_detectMapRepresentation(e) {
 	}
 	return { ...e };
 }
+/** Returns the lowest value for the given value type (inclusive). */ function __PRIVATE_valuesGetLowerBound(e) {
+	if ("nullValue" in e) return ht$1;
+	if ("booleanValue" in e) return { booleanValue: false };
+	if ("integerValue" in e || "doubleValue" in e) return { doubleValue: NaN };
+	if ("timestampValue" in e) return { timestampValue: { seconds: Number.MIN_SAFE_INTEGER } };
+	if ("stringValue" in e) return { stringValue: "" };
+	if ("bytesValue" in e) return { bytesValue: "" };
+	if ("referenceValue" in e) return __PRIVATE_refValue(DatabaseId.empty(), DocumentKey.empty());
+	if ("geoPointValue" in e) return { geoPointValue: {
+		latitude: -90,
+		longitude: -180
+	} };
+	if ("arrayValue" in e) return { arrayValue: {} };
+	if (!("mapValue" in e)) return fail(35942, { value: e });
+	switch (__PRIVATE_detectMapRepresentation(e)) {
+		case ft$1.me: return Pt$1;
+		case ft$1.Te: return At$1;
+		case ft$1.Re: return Vt$1;
+		case ft$1.Ae: return { bytesValue: "" };
+		case ft$1.he: return dt$1;
+		case ft$1.Pe:
+		case ft$1.Ie: return { doubleValue: NaN };
+		case ft$1.Ve: return It$1;
+		case ft$1.de: return Rt$1;
+		default: return { mapValue: {} };
+	}
+}
+/** Returns the largest value for the given value type (exclusive). */ function __PRIVATE_valuesGetUpperBound(e) {
+	if ("nullValue" in e) return It$1;
+	if ("booleanValue" in e) return { doubleValue: NaN };
+	if ("integerValue" in e || "doubleValue" in e) return { timestampValue: { seconds: Number.MIN_SAFE_INTEGER } };
+	if ("timestampValue" in e) return Vt$1;
+	if ("stringValue" in e) return { bytesValue: "" };
+	if ("bytesValue" in e) return __PRIVATE_refValue(DatabaseId.empty(), DocumentKey.empty());
+	if ("referenceValue" in e) return At$1;
+	if ("geoPointValue" in e) return dt$1;
+	if ("arrayValue" in e) return Pt$1;
+	if (!("mapValue" in e)) return fail(61959, { value: e });
+	switch (__PRIVATE_detectMapRepresentation(e)) {
+		case ft$1.me: return { mapValue: {} };
+		case ft$1.Te: return { geoPointValue: {
+			latitude: -90,
+			longitude: -180
+		} };
+		case ft$1.Re: return { stringValue: "" };
+		case ft$1.Ae: return __PRIVATE_refValue(DatabaseId.empty(), DocumentKey.empty());
+		case ft$1.he: return { arrayValue: {} };
+		case ft$1.Pe:
+		case ft$1.Ie: return { timestampValue: { seconds: Number.MIN_SAFE_INTEGER } };
+		case ft$1.Ve: return { booleanValue: false };
+		case ft$1.de: return Tt$1;
+		default: return Rt$1;
+	}
+}
+function __PRIVATE_lowerBoundCompare(e, t) {
+	const n = __PRIVATE_valueCompare(e.value, t.value);
+	return 0 !== n ? n : e.inclusive && !t.inclusive ? -1 : !e.inclusive && t.inclusive ? 1 : 0;
+}
+function __PRIVATE_upperBoundCompare(e, t) {
+	const n = __PRIVATE_valueCompare(e.value, t.value);
+	return 0 !== n ? n : e.inclusive && !t.inclusive ? 1 : !e.inclusive && t.inclusive ? -1 : 0;
+}
 /**
 * @license
 * Copyright 2017 Google LLC
@@ -26408,6 +26595,11 @@ function __PRIVATE_coercedFieldValuesArray(e) {
 * See the License for the specific language governing permissions and
 * limitations under the License.
 */
+/** A field path and the TransformOperation to perform upon it. */ var FieldTransform = class {
+	constructor(e, t) {
+		this.field = e, this.transform = t;
+	}
+};
 function __PRIVATE_fieldTransformEquals(e, t) {
 	return e.field.isEqual(t.field) && function __PRIVATE_transformOperationEquals(e, t) {
 		return e instanceof __PRIVATE_ArrayUnionTransformOperation && t instanceof __PRIVATE_ArrayUnionTransformOperation || e instanceof __PRIVATE_ArrayRemoveTransformOperation && t instanceof __PRIVATE_ArrayRemoveTransformOperation ? __PRIVATE_arrayEquals(e.elements, t.elements, __PRIVATE_valueEquals$1) : e instanceof __PRIVATE_NumericIncrementTransformOperation && t instanceof __PRIVATE_NumericIncrementTransformOperation || e instanceof __PRIVATE_NumericMinimumTransformOperation && t instanceof __PRIVATE_NumericMinimumTransformOperation || e instanceof __PRIVATE_NumericMaximumTransformOperation && t instanceof __PRIVATE_NumericMaximumTransformOperation ? __PRIVATE_valueEquals$1(e.xe, t.xe) : e instanceof __PRIVATE_ServerTimestampTransform && t instanceof __PRIVATE_ServerTimestampTransform;
@@ -26806,6 +26998,9 @@ var CompositeFilter = class CompositeFilter extends Filter {
 function __PRIVATE_compositeFilterIsConjunction(e) {
 	return "and" === e.op;
 }
+function __PRIVATE_compositeFilterIsDisjunction(e) {
+	return "or" === e.op;
+}
 /**
 * Returns true if this filter is a conjunction of field filters only. Returns false otherwise.
 */ function __PRIVATE_compositeFilterIsFlatConjunction(e) {
@@ -26832,6 +27027,10 @@ function __PRIVATE_filterEquals(e, t) {
 		if (t instanceof CompositeFilter && e.op === t.op && e.filters.length === t.filters.length) return e.filters.reduce(((e, n, r) => e && __PRIVATE_filterEquals(n, t.filters[r])), true);
 		return false;
 	}(e, t) : void fail(19439);
+}
+function __PRIVATE_compositeFilterWithAddedFilters(e, t) {
+	const n = e.filters.concat(t);
+	return CompositeFilter.create(n, e.op);
 }
 /** Returns a debug description for `filter`. */ function __PRIVATE_stringifyFilter(e) {
 	return e instanceof FieldFilter ? function __PRIVATE_stringifyFieldFilter(e) {
@@ -27134,7 +27333,32 @@ var FieldIndex = class {
 		this.indexId = e, this.collectionGroup = t, this.fields = n, this.indexState = r;
 	}
 };
+/** An ID for an index that has not yet been added to persistence.  */
+/** Returns the ArrayContains/ArrayContainsAny segment for this index. */
+function __PRIVATE_fieldIndexGetArraySegment(e) {
+	return e.fields.find(((e) => 2 === e.kind));
+}
+/** Returns all directional (ascending/descending) segments for this index. */ function __PRIVATE_fieldIndexGetDirectionalSegments(e) {
+	return e.fields.filter(((e) => 2 !== e.kind));
+}
 /** Returns a debug representation of the field index */ FieldIndex.UNKNOWN_ID = -1;
+/** An index component consisting of field path and index type.  */
+var IndexSegment = class {
+	constructor(e, t) {
+		this.fieldPath = e, this.kind = t;
+	}
+};
+/**
+* Stores the "high water mark" that indicates how updated the Index is for the
+* current user.
+*/ var IndexState = class IndexState {
+	constructor(e, t) {
+		this.sequenceNumber = e, this.offset = t;
+	}
+	/** The state of an index that has not yet been backfilled. */ static empty() {
+		return new IndexState(0, IndexOffset.min());
+	}
+};
 /**
 * Creates an offset that matches all documents with a read time higher than
 * `readTime`.
@@ -27217,6 +27441,112 @@ function __PRIVATE_targetIsPipelineTarget(e) {
 }
 function __PRIVATE_targetIsDocumentTarget(e) {
 	return !!e.path && DocumentKey.isDocumentKey(e.path) && null === e.collectionGroup && 0 === e.filters.length;
+}
+/** Returns the field filters that target the given field path. */ function __PRIVATE_targetGetFieldFiltersForPath(e, t) {
+	return e.filters.filter(((e) => e instanceof FieldFilter && e.field.isEqual(t)));
+}
+/**
+* Returns the values that are used in ARRAY_CONTAINS or ARRAY_CONTAINS_ANY
+* filters. Returns `null` if there are no such filters.
+*/
+/**
+* Returns the value to use as the lower bound for ascending index segment at
+* the provided `fieldPath` (or the upper bound for an descending segment).
+*/
+function __PRIVATE_targetGetAscendingBound(e, t, n) {
+	let r = ht$1, i = true;
+	for (const n of __PRIVATE_targetGetFieldFiltersForPath(e, t)) {
+		let e = ht$1, t = true;
+		switch (n.op) {
+			case "<":
+			case "<=":
+				e = __PRIVATE_valuesGetLowerBound(n.value);
+				break;
+			case "==":
+			case "in":
+			case ">=":
+				e = n.value;
+				break;
+			case ">":
+				e = n.value, t = false;
+				break;
+			case "!=":
+			case "not-in": e = It$1;
+		}
+		__PRIVATE_lowerBoundCompare({
+			value: r,
+			inclusive: i
+		}, {
+			value: e,
+			inclusive: t
+		}) < 0 && (r = e, i = t);
+	}
+	if (null !== n) {
+		for (let s = 0; s < e.orderBy.length; ++s) if (e.orderBy[s].field.isEqual(t)) {
+			const e = n.position[s];
+			__PRIVATE_lowerBoundCompare({
+				value: r,
+				inclusive: i
+			}, {
+				value: e,
+				inclusive: n.inclusive
+			}) < 0 && (r = e, i = n.inclusive);
+			break;
+		}
+	}
+	return {
+		value: r,
+		inclusive: i
+	};
+}
+/**
+* Returns the value to use as the upper bound for ascending index segment at
+* the provided `fieldPath` (or the lower bound for a descending segment).
+*/ function __PRIVATE_targetGetDescendingBound(e, t, n) {
+	let r = Tt$1, i = true;
+	for (const n of __PRIVATE_targetGetFieldFiltersForPath(e, t)) {
+		let e = Tt$1, t = true;
+		switch (n.op) {
+			case ">=":
+			case ">":
+				e = __PRIVATE_valuesGetUpperBound(n.value), t = false;
+				break;
+			case "==":
+			case "in":
+			case "<=":
+				e = n.value;
+				break;
+			case "<":
+				e = n.value, t = false;
+				break;
+			case "!=":
+			case "not-in": e = Rt$1;
+		}
+		__PRIVATE_upperBoundCompare({
+			value: r,
+			inclusive: i
+		}, {
+			value: e,
+			inclusive: t
+		}) > 0 && (r = e, i = t);
+	}
+	if (null !== n) {
+		for (let s = 0; s < e.orderBy.length; ++s) if (e.orderBy[s].field.isEqual(t)) {
+			const e = n.position[s];
+			__PRIVATE_upperBoundCompare({
+				value: r,
+				inclusive: i
+			}, {
+				value: e,
+				inclusive: n.inclusive
+			}) > 0 && (r = e, i = n.inclusive);
+			break;
+		}
+	}
+	return {
+		value: r,
+		inclusive: i
+	};
 }
 /** Returns the number of segments of a perfect index for this target. */
 /**
@@ -28311,6 +28641,10 @@ function __PRIVATE_extractLocalPathFromResourceName(e) {
 		fields: n.value.mapValue.fields
 	};
 }
+function fromDocument(e, t, n) {
+	const r = fromName(e, t.name), i = __PRIVATE_fromVersion(t.updateTime), s = t.createTime ? __PRIVATE_fromVersion(t.createTime) : SnapshotVersion.min(), _ = new ObjectValue({ mapValue: { fields: t.fields } }), o = MutableDocument.newFoundDocument(r, i, s, _);
+	return n && o.setHasCommittedMutations(), n ? o.setHasCommittedMutations() : o;
+}
 function __PRIVATE_fromWatchChange(e, t) {
 	let n;
 	if ("targetChange" in t) {
@@ -28395,6 +28729,29 @@ function toMutation(e, t) {
 	}(0, e)))), t.precondition.isNone || (n.currentDocument = function __PRIVATE_toPrecondition(e, t) {
 		return void 0 !== t.updateTime ? { updateTime: __PRIVATE_toVersion(e, t.updateTime) } : void 0 !== t.exists ? { exists: t.exists } : fail(27497);
 	}(e, t.precondition)), n;
+}
+function __PRIVATE_fromMutation(e, t) {
+	const n = t.currentDocument ? function __PRIVATE_fromPrecondition(e) {
+		return void 0 !== e.updateTime ? Precondition.updateTime(__PRIVATE_fromVersion(e.updateTime)) : void 0 !== e.exists ? Precondition.exists(e.exists) : Precondition.none();
+	}(t.currentDocument) : Precondition.none(), r = t.updateTransforms ? t.updateTransforms.map(((t) => function __PRIVATE_fromFieldTransform(e, t) {
+		let n = null;
+		if ("setToServerValue" in t) __PRIVATE_hardAssert("REQUEST_TIME" === t.setToServerValue, 16630, { proto: t }), n = new __PRIVATE_ServerTimestampTransform();
+		else if ("appendMissingElements" in t) n = new __PRIVATE_ArrayUnionTransformOperation(t.appendMissingElements.values || []);
+		else if ("removeAllFromArray" in t) n = new __PRIVATE_ArrayRemoveTransformOperation(t.removeAllFromArray.values || []);
+		else "increment" in t ? n = new __PRIVATE_NumericIncrementTransformOperation(e, t.increment) : "minimum" in t ? n = new __PRIVATE_NumericMinimumTransformOperation(e, t.minimum) : "maximum" in t ? n = new __PRIVATE_NumericMaximumTransformOperation(e, t.maximum) : fail(16584, { proto: t });
+		return new FieldTransform(Me.fromServerFormat(t.fieldPath), n);
+	}(e, t))) : [];
+	if (t.update) {
+		t.update.name;
+		const i = fromName(e, t.update.name), s = new ObjectValue({ mapValue: { fields: t.update.fields } });
+		if (t.updateMask) return new __PRIVATE_PatchMutation(i, s, function __PRIVATE_fromDocumentMask(e) {
+			return new FieldMask((e.fieldPaths || []).map(((e) => Me.fromServerFormat(e))));
+		}(t.updateMask), n, r);
+		return new __PRIVATE_SetMutation(i, s, n, r);
+	}
+	if (t.delete) return new __PRIVATE_DeleteMutation(fromName(e, t.delete), n);
+	if (t.verify) return new __PRIVATE_VerifyMutation(fromName(e, t.verify), n);
+	return fail(1463, { proto: t });
 }
 function __PRIVATE_fromWriteResults(e, t) {
 	return e && e.length > 0 ? (__PRIVATE_hardAssert(void 0 !== t, 14353), e.map(((e) => function __PRIVATE_fromWriteResult(e, t) {
@@ -30474,12 +30831,354 @@ var Zt$1 = "The current tab is not in the required state to perform this operati
 * See the License for the specific language governing permissions and
 * limitations under the License.
 */
+var Xt$1 = "SimpleDb";
+/**
+* The maximum number of retry attempts for an IndexedDb transaction that fails
+* with a DOMException.
+*/
+/**
+* Wraps an IDBTransaction and exposes a store() method to get a handle to a
+* specific object store.
+*/
+var __PRIVATE_SimpleDbTransaction = class __PRIVATE_SimpleDbTransaction {
+	static open(e, t, n, r) {
+		try {
+			return new __PRIVATE_SimpleDbTransaction(t, e.transaction(r, n));
+		} catch (e) {
+			throw new __PRIVATE_IndexedDbTransactionError(t, e);
+		}
+	}
+	constructor(e, t) {
+		this.action = e, this.transaction = t, this.aborted = false, this.Lr = new __PRIVATE_Deferred(), this.transaction.oncomplete = () => {
+			this.Lr.resolve();
+		}, this.transaction.onabort = () => {
+			t.error ? this.Lr.reject(new __PRIVATE_IndexedDbTransactionError(e, t.error)) : this.Lr.resolve();
+		}, this.transaction.onerror = (t) => {
+			const n = __PRIVATE_checkForAndReportiOSError(t.target.error);
+			this.Lr.reject(new __PRIVATE_IndexedDbTransactionError(e, n));
+		};
+	}
+	get $r() {
+		return this.Lr.promise;
+	}
+	abort(e) {
+		e && this.Lr.reject(e), this.aborted || (__PRIVATE_logDebug(Xt$1, "Aborting transaction:", e ? e.message : "Client-initiated abort"), this.aborted = true, this.transaction.abort());
+	}
+	Ur() {
+		const e = this.transaction;
+		this.aborted || "function" != typeof e.commit || e.commit();
+	}
+	/**
+	* Returns a SimpleDbStore<KeyType, ValueType> for the specified store. All
+	* operations performed on the SimpleDbStore happen within the context of this
+	* transaction and it cannot be used anymore once the transaction is
+	* completed.
+	*
+	* Note that we can't actually enforce that the KeyType and ValueType are
+	* correct, but they allow type safety through the rest of the consuming code.
+	*/ store(e) {
+		return new __PRIVATE_SimpleDbStore(this.transaction.objectStore(e));
+	}
+};
+/**
+* Provides a wrapper around IndexedDb with a simplified interface that uses
+* Promise-like return values to chain operations. Real promises cannot be used
+* since .then() continuations are executed asynchronously (e.g. via
+* .setImmediate), which would cause IndexedDB to end the transaction.
+* See PersistencePromise for more details.
+*/ var __PRIVATE_SimpleDb = class __PRIVATE_SimpleDb {
+	/** Deletes the specified database. */
+	static delete(e) {
+		__PRIVATE_logDebug(Xt$1, "Removing database:", e);
+		return __PRIVATE_wrapRequest(getGlobal().indexedDB.deleteDatabase(e)).toPromise();
+	}
+	/** Returns true if IndexedDB is available in the current environment. */ static cn() {
+		if (!isIndexedDBAvailable()) return false;
+		if (__PRIVATE_SimpleDb.kr()) return true;
+		const e = getUA(), t = __PRIVATE_SimpleDb.Qr(e), n = 0 < t && t < 10, r = __PRIVATE_getAndroidVersion(e), i = 0 < r && r < 4.5;
+		return !(e.indexOf("MSIE ") > 0 || e.indexOf("Trident/") > 0 || e.indexOf("Edge/") > 0 || n || i);
+	}
+	/**
+	* Returns true if the backing IndexedDB store is the Node IndexedDBShim
+	* (see https://github.com/axemclion/IndexedDBShim).
+	*/ static kr() {
+		return "undefined" != typeof process && "YES" === process.__PRIVATE_env?.__PRIVATE_USE_MOCK_PERSISTENCE;
+	}
+	/** Helper to get a typed SimpleDbStore from a transaction. */ static qr(e, t) {
+		return e.store(t);
+	}
+	/** Parse User Agent to determine iOS version. Returns -1 if not found. */
+	static Qr(e) {
+		const t = e.match(/i(?:phone|pad|pod) os ([\d_]+)/i), n = t ? t[1].split("_").slice(0, 2).join(".") : "-1";
+		return Number(n);
+	}
+	constructor(e, t, n) {
+		this.name = e, this.version = t, this.Kr = n, this.Wr = null;
+		12.2 === __PRIVATE_SimpleDb.Qr(getUA()) && __PRIVATE_logError("Firestore persistence suffers from a bug in iOS 12.2 Safari that may cause your app to stop working. See https://stackoverflow.com/q/56496296/110915 for details and a potential workaround.");
+	}
+	/**
+	* Opens the specified database, creating or upgrading it if necessary.
+	*/ async Gr(e) {
+		return this.db || (__PRIVATE_logDebug(Xt$1, "Opening database:", this.name), this.db = await new Promise(((t, n) => {
+			const r = indexedDB.open(this.name, this.version);
+			r.onsuccess = (e) => {
+				t(e.target.result);
+			}, r.onblocked = () => {
+				n(new __PRIVATE_IndexedDbTransactionError(e, "Cannot upgrade IndexedDB schema while another tab is open. Close all tabs that access Firestore and reload this page to proceed."));
+			}, r.onerror = (t) => {
+				const r = t.target.error;
+				"VersionError" === r.name ? n(new J$1(K$1.FAILED_PRECONDITION, "A newer version of the Firestore SDK was previously used and so the persisted data is not compatible with the version of the SDK you are now using. The SDK will operate with persistence disabled. If you need persistence, please re-upgrade to a newer version of the SDK or else clear the persisted IndexedDB data for your app to start fresh.")) : "InvalidStateError" === r.name ? n(new J$1(K$1.FAILED_PRECONDITION, "Unable to open an IndexedDB connection. This could be due to running in a private browsing session on a browser whose private browsing sessions do not support IndexedDB: " + r)) : n(new __PRIVATE_IndexedDbTransactionError(e, r));
+			}, r.onupgradeneeded = (e) => {
+				__PRIVATE_logDebug(Xt$1, "Database \"" + this.name + "\" requires upgrade from version:", e.oldVersion);
+				const t = e.target.result;
+				this.Kr.jr(t, r.transaction, e.oldVersion, this.version).next((() => {
+					__PRIVATE_logDebug(Xt$1, "Database upgrade to version " + this.version + " complete");
+				}));
+			};
+		}))), this.zr && (this.db.onversionchange = (e) => this.zr(e)), this.db;
+	}
+	Hr(e) {
+		this.zr = e, this.db && (this.db.onversionchange = (t) => e(t));
+	}
+	async runTransaction(e, t, n, r) {
+		const i = "readonly" === t;
+		let s = 0;
+		for (;;) {
+			++s;
+			try {
+				this.db = await this.Gr(e);
+				const t = __PRIVATE_SimpleDbTransaction.open(this.db, e, i ? "readonly" : "readwrite", n), s = r(t).next(((e) => (t.Ur(), e))).catch(((e) => (t.abort(e), PersistencePromise.reject(e)))).toPromise();
+				return s.catch((() => {})), await t.$r, s;
+			} catch (e) {
+				const t = e, n = "FirebaseError" !== t.name && s < 3;
+				if (__PRIVATE_logDebug(Xt$1, "Transaction failed with error:", t.message, "Retrying:", n), this.close(), !n) return Promise.reject(t);
+			}
+		}
+	}
+	close() {
+		this.db && this.db.close(), this.db = void 0;
+	}
+};
 /** Parse User Agent to determine Android version. Returns -1 if not found. */ function __PRIVATE_getAndroidVersion(e) {
 	const t = e.match(/Android ([\d.]+)/i), n = t ? t[1].split(".").slice(0, 2).join(".") : "-1";
 	return Number(n);
 }
+/**
+* A controller for iterating over a key range or index. It allows an iterate
+* callback to delete the currently-referenced object, or jump to a new key
+* within the key range or index.
+*/ var __PRIVATE_IterationController = class {
+	constructor(e) {
+		this.Jr = e, this.Yr = false, this.Zr = null;
+	}
+	get isDone() {
+		return this.Yr;
+	}
+	get Xr() {
+		return this.Zr;
+	}
+	set cursor(e) {
+		this.Jr = e;
+	}
+	/**
+	* This function can be called to stop iteration at any point.
+	*/ done() {
+		this.Yr = true;
+	}
+	/**
+	* This function can be called to skip to that next key, which could be
+	* an index or a primary key.
+	*/ ei(e) {
+		this.Zr = e;
+	}
+	/**
+	* Delete the current cursor value from the object store.
+	*
+	* NOTE: You CANNOT do this with a keysOnly query.
+	*/ delete() {
+		return __PRIVATE_wrapRequest(this.Jr.delete());
+	}
+};
+/** An error that wraps exceptions that thrown during IndexedDB execution. */ var __PRIVATE_IndexedDbTransactionError = class extends J$1 {
+	constructor(e, t) {
+		super(K$1.UNAVAILABLE, `IndexedDB transaction '${e}' failed: ${t}`), this.name = "IndexedDbTransactionError";
+	}
+};
 /** Verifies whether `e` is an IndexedDbTransactionError. */ function __PRIVATE_isIndexedDbTransactionError(e) {
 	return "IndexedDbTransactionError" === e.name;
+}
+/**
+* A wrapper around an IDBObjectStore providing an API that:
+*
+* 1) Has generic KeyType / ValueType parameters to provide strongly-typed
+* methods for acting against the object store.
+* 2) Deals with IndexedDB's onsuccess / onerror event callbacks, making every
+* method return a PersistencePromise instead.
+* 3) Provides a higher-level API to avoid needing to do excessive wrapping of
+* intermediate IndexedDB types (IDBCursorWithValue, etc.)
+*/ var __PRIVATE_SimpleDbStore = class {
+	constructor(e) {
+		this.store = e;
+	}
+	put(e, t) {
+		let n;
+		return void 0 !== t ? (__PRIVATE_logDebug(Xt$1, "PUT", this.store.name, e, t), n = this.store.put(t, e)) : (__PRIVATE_logDebug(Xt$1, "PUT", this.store.name, "<auto-key>", e), n = this.store.put(e)), __PRIVATE_wrapRequest(n);
+	}
+	/**
+	* Adds a new value into an Object Store and returns the new key. Similar to
+	* IndexedDb's `add()`, this method will fail on primary key collisions.
+	*
+	* @param value - The object to write.
+	* @returns The key of the value to add.
+	*/ add(e) {
+		__PRIVATE_logDebug(Xt$1, "ADD", this.store.name, e, e);
+		return __PRIVATE_wrapRequest(this.store.add(e));
+	}
+	/**
+	* Gets the object with the specified key from the specified store, or null
+	* if no object exists with the specified key.
+	*
+	* @key The key of the object to get.
+	* @returns The object with the specified key or null if no object exists.
+	*/ get(e) {
+		return __PRIVATE_wrapRequest(this.store.get(e)).next(((t) => (void 0 === t && (t = null), __PRIVATE_logDebug(Xt$1, "GET", this.store.name, e, t), t)));
+	}
+	delete(e) {
+		__PRIVATE_logDebug(Xt$1, "DELETE", this.store.name, e);
+		return __PRIVATE_wrapRequest(this.store.delete(e));
+	}
+	/**
+	* If we ever need more of the count variants, we can add overloads. For now,
+	* all we need is to count everything in a store.
+	*
+	* Returns the number of rows in the store.
+	*/ count() {
+		__PRIVATE_logDebug(Xt$1, "COUNT", this.store.name);
+		return __PRIVATE_wrapRequest(this.store.count());
+	}
+	ti(e, t) {
+		const n = this.options(e, t), r = n.index ? this.store.index(n.index) : this.store;
+		if ("function" == typeof r.getAll) {
+			const e = r.getAll(n.range);
+			return new PersistencePromise(((t, n) => {
+				e.onerror = (e) => {
+					n(e.target.error);
+				}, e.onsuccess = (e) => {
+					t(e.target.result);
+				};
+			}));
+		}
+		{
+			const e = this.cursor(n), t = [];
+			return this.ni(e, ((e, n) => {
+				t.push(n);
+			})).next((() => t));
+		}
+	}
+	/**
+	* Loads the first `count` elements from the provided index range. Loads all
+	* elements if no limit is provided.
+	*/ ri(e, t) {
+		const n = this.store.getAll(e, null === t ? void 0 : t);
+		return new PersistencePromise(((e, t) => {
+			n.onerror = (e) => {
+				t(e.target.error);
+			}, n.onsuccess = (t) => {
+				e(t.target.result);
+			};
+		}));
+	}
+	ii(e, t) {
+		__PRIVATE_logDebug(Xt$1, "DELETE ALL", this.store.name);
+		const n = this.options(e, t);
+		n.si = false;
+		const r = this.cursor(n);
+		return this.ni(r, ((e, t, n) => n.delete()));
+	}
+	_i(e, t) {
+		let n;
+		t ? n = e : (n = {}, t = e);
+		const r = this.cursor(n);
+		return this.ni(r, t);
+	}
+	/**
+	* Iterates over a store, but waits for the given callback to complete for
+	* each entry before iterating the next entry. This allows the callback to do
+	* asynchronous work to determine if this iteration should continue.
+	*
+	* The provided callback should return `true` to continue iteration, and
+	* `false` otherwise.
+	*/ oi(e) {
+		const t = this.cursor({});
+		return new PersistencePromise(((n, r) => {
+			t.onerror = (e) => {
+				r(__PRIVATE_checkForAndReportiOSError(e.target.error));
+			}, t.onsuccess = (t) => {
+				const r = t.target.result;
+				r ? e(r.primaryKey, r.value).next(((e) => {
+					e ? r.continue() : n();
+				})) : n();
+			};
+		}));
+	}
+	ni(e, t) {
+		const n = [];
+		return new PersistencePromise(((r, i) => {
+			e.onerror = (e) => {
+				i(e.target.error);
+			}, e.onsuccess = (e) => {
+				const i = e.target.result;
+				if (!i) return void r();
+				const s = new __PRIVATE_IterationController(i), _ = t(i.primaryKey, i.value, s);
+				if (_ instanceof PersistencePromise) {
+					const e = _.catch(((e) => (s.done(), PersistencePromise.reject(e))));
+					n.push(e);
+				}
+				s.isDone ? r() : null === s.Xr ? i.continue() : i.continue(s.Xr);
+			};
+		})).next((() => PersistencePromise.waitFor(n)));
+	}
+	options(e, t) {
+		let n;
+		return void 0 !== e && ("string" == typeof e ? n = e : t = e), {
+			index: n,
+			range: t
+		};
+	}
+	cursor(e) {
+		let t = "next";
+		if (e.reverse && (t = "prev"), e.index) {
+			const n = this.store.index(e.index);
+			return e.si ? n.openKeyCursor(e.range, t) : n.openCursor(e.range, t);
+		}
+		return this.store.openCursor(e.range, t);
+	}
+};
+/**
+* Wraps an IDBRequest in a PersistencePromise, using the onsuccess / onerror
+* handlers to resolve / reject the PersistencePromise as appropriate.
+*/ function __PRIVATE_wrapRequest(e) {
+	return new PersistencePromise(((t, n) => {
+		e.onsuccess = (e) => {
+			t(e.target.result);
+		}, e.onerror = (e) => {
+			n(__PRIVATE_checkForAndReportiOSError(e.target.error));
+		};
+	}));
+}
+var en = false;
+function __PRIVATE_checkForAndReportiOSError(e) {
+	const t = __PRIVATE_SimpleDb.Qr(getUA());
+	if (t >= 12.2 && t < 13) {
+		const t = "An internal error was encountered in the Indexed Database server";
+		if (e.message.indexOf(t) >= 0) {
+			const e = new J$1("internal", `IOS_INDEXEDDB_BUG1: IndexedDb has thrown '${t}'. This is likely due to an unavoidable bug in iOS. See https://stackoverflow.com/q/56496296/110915 for details and a potential workaround.`);
+			return en || (en = true, setTimeout((() => {
+				throw e;
+			}), 0)), e;
+		}
+	}
+	return e;
 }
 /**
 * @license
@@ -35601,6 +36300,37 @@ function __PRIVATE_encodeResourcePath(e) {
 	return e + "";
 }
 /**
+* Decodes the given IndexedDb-compatible string form of a resource path into
+* a ResourcePath instance. Note that this method is not suitable for use with
+* decoding resource names from the server; those are One Platform format
+* strings.
+*/ function __PRIVATE_decodeResourcePath(e) {
+	const t = e.length;
+	if (__PRIVATE_hardAssert(t >= 2, 64408, { path: e }), 2 === t) return __PRIVATE_hardAssert(e.charAt(0) === dn && "" === e.charAt(1), 56145, { path: e }), ResourcePath.emptyPath();
+	const __PRIVATE_lastReasonableEscapeIndex = t - 2, n = [];
+	let r = "";
+	for (let i = 0; i < t;) {
+		const t = e.indexOf(dn, i);
+		(t < 0 || t > __PRIVATE_lastReasonableEscapeIndex) && fail(50515, { path: e });
+		switch (e.charAt(t + 1)) {
+			case "":
+				const s = e.substring(i, t);
+				let _;
+				0 === r.length ? _ = s : (r += s, _ = r, r = ""), n.push(_);
+				break;
+			case "":
+				r += e.substring(i, t), r += "\0";
+				break;
+			case "":
+				r += e.substring(i, t + 1);
+				break;
+			default: fail(61167, { path: e });
+		}
+		i = t + 2;
+	}
+	return new ResourcePath(n);
+}
+/**
 * @license
 * Copyright 2022 Google LLC
 *
@@ -35615,7 +36345,15 @@ function __PRIVATE_encodeResourcePath(e) {
 * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 * See the License for the specific language governing permissions and
 * limitations under the License.
-*/
+*/ var fn = "remoteDocuments";
+var mn = "owner";
+var pn = "owner";
+var gn = "mutationQueues";
+var yn = "userId";
+var wn = "mutations";
+var bn = "batchId";
+var Sn = "userMutationsIndex";
+var xn = ["userId", "batchId"];
 /**
 * @license
 * Copyright 2022 Google LLC
@@ -35632,6 +36370,160 @@ function __PRIVATE_encodeResourcePath(e) {
 * See the License for the specific language governing permissions and
 * limitations under the License.
 */
+/**
+* Name of the IndexedDb object store.
+*
+* Note that the name 'owner' is chosen to ensure backwards compatibility with
+* older clients that only supported single locked access to the persistence
+* layer.
+*/
+/**
+* Creates a [userId, encodedPath] key for use in the DbDocumentMutations
+* index to iterate over all at document mutations for a given path or lower.
+*/
+function __PRIVATE_newDbDocumentMutationPrefixForPath(e, t) {
+	return [e, __PRIVATE_encodeResourcePath(t)];
+}
+/**
+* Creates a full index key of [userId, encodedPath, batchId] for inserting
+* and deleting into the DbDocumentMutations index.
+*/ function __PRIVATE_newDbDocumentMutationKey(e, t, n) {
+	return [
+		e,
+		__PRIVATE_encodeResourcePath(t),
+		n
+	];
+}
+/**
+* Because we store all the useful information for this store in the key,
+* there is no useful information to store as the value. The raw (unencoded)
+* path cannot be stored because IndexedDb doesn't store prototype
+* information.
+*/ var vn = {};
+var Dn = "documentMutations";
+var Cn = "remoteDocumentsV14";
+var Fn = [
+	"prefixPath",
+	"collectionGroup",
+	"readTime",
+	"documentId"
+];
+var On = "documentKeyIndex";
+var Mn = [
+	"prefixPath",
+	"collectionGroup",
+	"documentId"
+];
+var Nn = "collectionGroupIndex";
+var Bn = [
+	"collectionGroup",
+	"readTime",
+	"prefixPath",
+	"documentId"
+];
+var Ln = "remoteDocumentGlobal";
+var $n = "remoteDocumentGlobalKey";
+var Un = "targets";
+var kn = "queryTargetsIndex";
+var Qn = ["canonicalId", "targetId"];
+var qn = "targetDocuments";
+var Kn = ["targetId", "path"];
+var Wn = "documentTargetsIndex";
+var Gn = ["path", "targetId"];
+var jn = "targetGlobalKey";
+var zn = "targetGlobal";
+var Hn = "collectionParents";
+var Jn = ["collectionId", "parent"];
+var Yn = "clientMetadata";
+var Zn = "clientId";
+var Xn = "bundles";
+var er = "bundleId";
+var tr = "namedQueries";
+var nr = "name";
+var rr = "indexConfiguration";
+var ir = "indexId";
+var sr = "collectionGroupIndex";
+var _r = "collectionGroup";
+var ar = "indexState";
+var ur = ["indexId", "uid"];
+var cr = "sequenceNumberIndex";
+var lr = ["uid", "sequenceNumber"];
+var Er = "indexEntries";
+var hr = [
+	"indexId",
+	"uid",
+	"arrayValue",
+	"directionalValue",
+	"orderedDocumentKey",
+	"documentKey"
+];
+var Tr = "documentKeyIndex";
+var Pr = [
+	"indexId",
+	"uid",
+	"orderedDocumentKey"
+];
+var Ir = "documentOverlays";
+var Rr = [
+	"userId",
+	"collectionPath",
+	"documentId"
+];
+var Ar = "collectionPathOverlayIndex";
+var Vr = [
+	"userId",
+	"collectionPath",
+	"largestBatchId"
+];
+var dr = "collectionGroupOverlayIndex";
+var fr = [
+	"userId",
+	"collectionGroup",
+	"largestBatchId"
+];
+var mr = "globals";
+var pr = "name";
+var gr = [
+	...[...[...[...[
+		gn,
+		wn,
+		Dn,
+		fn,
+		Un,
+		mn,
+		zn,
+		qn
+	], Yn], Ln], Hn],
+	Xn,
+	tr
+];
+var yr = [...gr, Ir];
+var wr = [
+	gn,
+	wn,
+	Dn,
+	Cn,
+	Un,
+	mn,
+	zn,
+	qn,
+	Yn,
+	Ln,
+	Hn,
+	Xn,
+	tr,
+	Ir
+];
+var br = wr;
+var Sr = [
+	...br,
+	rr,
+	ar,
+	Er
+];
+var xr = Sr;
+var vr = [...Sr, mr];
+var Dr = vr;
 /**
 * @license
 * Copyright 2020 Google LLC
@@ -35649,6 +36541,37 @@ function __PRIVATE_encodeResourcePath(e) {
 * limitations under the License.
 */
 /**
+* Delete a mutation batch and the associated document mutations.
+* @returns A PersistencePromise of the document mutations that were removed.
+*/
+function removeMutationBatch(e, t, n) {
+	const r = e.store(wn), i = e.store(Dn), s = [], _ = IDBKeyRange.only(n.batchId);
+	let o = 0;
+	const a = r._i({ range: _ }, ((e, t, n) => (o++, n.delete())));
+	s.push(a.next((() => {
+		__PRIVATE_hardAssert(1 === o, 47070, { batchId: n.batchId });
+	})));
+	const u = [];
+	for (const e of n.mutations) {
+		const r = __PRIVATE_newDbDocumentMutationKey(t, e.key.path, n.batchId);
+		s.push(i.delete(r)), u.push(e.key);
+	}
+	return PersistencePromise.waitFor(s).next((() => u));
+}
+/**
+* Returns an approximate size for the given document.
+*/ function __PRIVATE_dbDocumentSize(e) {
+	if (!e) return 0;
+	let t;
+	if (e.document) t = e.document;
+	else if (e.unknownDocument) t = e.unknownDocument;
+	else {
+		if (!e.noDocument) throw fail(14731);
+		t = e.noDocument;
+	}
+	return JSON.stringify(t).length;
+}
+/**
 * @license
 * Copyright 2020 Google LLC
 *
@@ -35663,7 +36586,15 @@ function __PRIVATE_encodeResourcePath(e) {
 * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 * See the License for the specific language governing permissions and
 * limitations under the License.
-*/
+*/ var __PRIVATE_IndexedDbTransaction = class extends PersistenceTransaction {
+	constructor(e, t) {
+		super(), this.Zi = e, this.currentSequenceNumber = t;
+	}
+};
+function __PRIVATE_getStore(e, t) {
+	const n = __PRIVATE_debugCast(e);
+	return __PRIVATE_SimpleDb.qr(n.Zi, t);
+}
 /**
 * @license
 * Copyright 2022 Google LLC
@@ -35763,6 +36694,112 @@ function __PRIVATE_encodeResourcePath(e) {
 		this.Xi = e;
 	}
 };
+/** Decodes a remote document from storage locally to a Document. */ function __PRIVATE_fromDbRemoteDocument(e, t) {
+	let n;
+	if (t.document) n = fromDocument(e.Xi, t.document, !!t.hasCommittedMutations);
+	else if (t.noDocument) {
+		const e = DocumentKey.fromSegments(t.noDocument.path), r = __PRIVATE_fromDbTimestamp(t.noDocument.readTime);
+		n = MutableDocument.newNoDocument(e, r), t.hasCommittedMutations && n.setHasCommittedMutations();
+	} else {
+		if (!t.unknownDocument) return fail(56709);
+		{
+			const e = DocumentKey.fromSegments(t.unknownDocument.path), r = __PRIVATE_fromDbTimestamp(t.unknownDocument.version);
+			n = MutableDocument.newUnknownDocument(e, r);
+		}
+	}
+	return t.readTime && n.setReadTime(function __PRIVATE_fromDbTimestampKey(e) {
+		const t = new Timestamp(e[0], e[1]);
+		return SnapshotVersion.fromTimestamp(t);
+	}(t.readTime)), n;
+}
+/** Encodes a document for storage locally. */ function __PRIVATE_toDbRemoteDocument(e, t) {
+	const n = t.key, r = {
+		prefixPath: n.getCollectionPath().popLast().toArray(),
+		collectionGroup: n.collectionGroup,
+		documentId: n.path.lastSegment(),
+		readTime: __PRIVATE_toDbTimestampKey(t.readTime),
+		hasCommittedMutations: t.hasCommittedMutations
+	};
+	if (t.isFoundDocument()) r.document = function __PRIVATE_toDocument(e, t) {
+		return {
+			name: __PRIVATE_toName(e, t.key),
+			fields: t.data.value.mapValue.fields,
+			updateTime: toTimestamp(e, t.version.toTimestamp()),
+			createTime: toTimestamp(e, t.createTime.toTimestamp())
+		};
+	}(e.Xi, t);
+	else if (t.isNoDocument()) r.noDocument = {
+		path: n.path.toArray(),
+		readTime: __PRIVATE_toDbTimestamp(t.version)
+	};
+	else {
+		if (!t.isUnknownDocument()) return fail(57904, { document: t });
+		r.unknownDocument = {
+			path: n.path.toArray(),
+			version: __PRIVATE_toDbTimestamp(t.version)
+		};
+	}
+	return r;
+}
+function __PRIVATE_toDbTimestampKey(e) {
+	const t = e.toTimestamp();
+	return [t.seconds, t.nanoseconds];
+}
+function __PRIVATE_toDbTimestamp(e) {
+	const t = e.toTimestamp();
+	return {
+		seconds: t.seconds,
+		nanoseconds: t.nanoseconds
+	};
+}
+function __PRIVATE_fromDbTimestamp(e) {
+	const t = new Timestamp(e.seconds, e.nanoseconds);
+	return SnapshotVersion.fromTimestamp(t);
+}
+/** Encodes a batch of mutations into a DbMutationBatch for local storage. */
+/** Decodes a DbMutationBatch into a MutationBatch */
+function __PRIVATE_fromDbMutationBatch(e, t) {
+	const n = (t.baseMutations || []).map(((t) => __PRIVATE_fromMutation(e.Xi, t)));
+	for (let e = 0; e < t.mutations.length - 1; ++e) {
+		const n = t.mutations[e];
+		if (e + 1 < t.mutations.length && void 0 !== t.mutations[e + 1].transform) n.updateTransforms = t.mutations[e + 1].transform.fieldTransforms, t.mutations.splice(e + 1, 1), ++e;
+	}
+	const r = t.mutations.map(((t) => __PRIVATE_fromMutation(e.Xi, t))), i = Timestamp.fromMillis(t.localWriteTimeMs);
+	return new MutationBatch(t.batchId, i, n, r);
+}
+/** Decodes a DbTarget into TargetData */ function __PRIVATE_fromDbTarget(e, t) {
+	const n = __PRIVATE_fromDbTimestamp(t.readTime), r = void 0 !== t.lastLimboFreeSnapshotVersion ? __PRIVATE_fromDbTimestamp(t.lastLimboFreeSnapshotVersion) : SnapshotVersion.min();
+	let i;
+	return i = function __PRIVATE_isPipelineQueryTarget(e) {
+		return void 0 !== e.structuredPipeline;
+	}(t.query) ? function __PRIVATE_fromPipelineTarget(e, t) {
+		const n = e.structuredPipeline;
+		__PRIVATE_hardAssert((n?.pipeline?.stages ?? []).length > 0, 1845);
+		return new CorePipeline(t, n?.pipeline?.stages.map(__PRIVATE_stageFromProto));
+	}(t.query, e.Xi) : function __PRIVATE_isDocumentQuery(e) {
+		return void 0 !== e.documents;
+	}(t.query) ? function __PRIVATE_fromDocumentsTarget(e) {
+		const t = e.documents.length;
+		return __PRIVATE_hardAssert(1 === t, 1966, { count: t }), __PRIVATE_queryToTarget(__PRIVATE_newQueryForPath(__PRIVATE_fromQueryPath(e.documents[0])));
+	}(t.query) : function __PRIVATE_fromQueryTarget(e) {
+		return __PRIVATE_queryToTarget(__PRIVATE_convertQueryTargetToQuery(e));
+	}(t.query), new TargetData(i, t.targetId, "TargetPurposeListen", t.lastListenSequenceNumber, n, r, ByteString.fromBase64String(t.resumeToken));
+}
+/** Encodes TargetData into a DbTarget for storage locally. */ function __PRIVATE_toDbTarget(e, t) {
+	const n = __PRIVATE_toDbTimestamp(t.snapshotVersion), r = __PRIVATE_toDbTimestamp(t.lastLimboFreeSnapshotVersion);
+	let i;
+	i = __PRIVATE_targetIsPipelineTarget(t.target) ? __PRIVATE_toPipelineTarget(e.Xi, t.target) : __PRIVATE_targetIsDocumentTarget(t.target) ? __PRIVATE_toDocumentsTarget(e.Xi, t.target) : __PRIVATE_toQueryTarget(e.Xi, t.target).Lt;
+	const s = t.resumeToken.toBase64();
+	return {
+		targetId: t.targetId,
+		canonicalId: __PRIVATE_canonifyTargetOrPipeline(t.target),
+		readTime: n,
+		resumeToken: s,
+		lastListenSequenceNumber: t.sequenceNumber,
+		lastLimboFreeSnapshotVersion: r,
+		query: i
+	};
+}
 /**
 * Encodes a `BundledQuery` from bundle proto to a Query object.
 *
@@ -35776,22 +36813,298 @@ function __PRIVATE_fromBundledQuery(e) {
 	});
 	return "LAST" === e.limitType ? __PRIVATE_queryWithLimit(t, t.limit, "L") : t;
 }
+/** Encodes a NamedQuery proto object to a NamedQuery model object. */
+/** Encodes a DbDocumentOverlay object to an Overlay model object. */
+function __PRIVATE_fromDbDocumentOverlay(e, t) {
+	return new Overlay(t.largestBatchId, __PRIVATE_fromMutation(e.Xi, t.overlayMutation));
+}
+/** Decodes an Overlay model object into a DbDocumentOverlay object. */
 /**
-* @license
-* Copyright 2017 Google LLC
-*
-* Licensed under the Apache License, Version 2.0 (the "License");
-* you may not use this file except in compliance with the License.
-* You may obtain a copy of the License at
-*
-*   http://www.apache.org/licenses/LICENSE-2.0
-*
-* Unless required by applicable law or agreed to in writing, software
-* distributed under the License is distributed on an "AS IS" BASIS,
-* WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-* See the License for the specific language governing permissions and
-* limitations under the License.
+* Returns the DbDocumentOverlayKey corresponding to the given user and
+* document key.
 */
+function __PRIVATE_toDbDocumentOverlayKey(e, t) {
+	const n = t.path.lastSegment();
+	return [
+		e,
+		__PRIVATE_encodeResourcePath(t.path.popLast()),
+		n
+	];
+}
+function __PRIVATE_toDbIndexState(e, t, n, r) {
+	return {
+		indexId: e,
+		uid: t,
+		sequenceNumber: n,
+		readTime: __PRIVATE_toDbTimestamp(r.readTime),
+		documentKey: __PRIVATE_encodeResourcePath(r.documentKey.path),
+		largestBatchId: r.largestBatchId
+	};
+}
+function __PRIVATE_stageFromProto(e) {
+	switch (e.name) {
+		case "collection": return new aa(e.args[0].referenceValue, {});
+		case "collection_group": return new sa(e.args[1].stringValue, {});
+		case "database": return new ea({});
+		case "documents": return new na(e.args.map(((e) => e.referenceValue)), {});
+		case "where": return new f$1(__PRIVATE_exprFromProto(e.args[0]), {});
+		case "limit": {
+			const t = e.args[0].integerValue ?? e.args[0].doubleValue;
+			return new x$2("number" == typeof t ? t : Number(t), {});
+		}
+		case "sort": return new M$1(e.args.map(((e) => function __PRIVATE_orderingFromProto(e) {
+			const t = e.mapValue?.fields;
+			return new Ordering(__PRIVATE_exprFromProto(t.expression), t.direction?.stringValue, "orderingFromProto");
+		}(e))), {});
+		default:
+ /**
+		* @license
+		* Copyright 2017 Google LLC
+		*
+		* Licensed under the Apache License, Version 2.0 (the "License");
+		* you may not use this file except in compliance with the License.
+		* You may obtain a copy of the License at
+		*
+		*   http://www.apache.org/licenses/LICENSE-2.0
+		*
+		* Unless required by applicable law or agreed to in writing, software
+		* distributed under the License is distributed on an "AS IS" BASIS,
+		* WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+		* See the License for the specific language governing permissions and
+		* limitations under the License.
+		*/
+		throw new Error(`Stage type: ${e.name} not supported.`);
+	}
+}
+function __PRIVATE_exprFromProto(e) {
+	return e.fieldReferenceValue ? new Field(X$2("_exprFromProto", e.fieldReferenceValue), "_exprFromProto") : e.functionValue ? function __PRIVATE_functionFromProto(e) {
+		return new p$1(e.functionValue.name, e.functionValue.args?.map(__PRIVATE_exprFromProto) || []);
+	}(e) : Constant._fromProto(e);
+}
+var __PRIVATE_IndexedDbMutationQueue = class __PRIVATE_IndexedDbMutationQueue {
+	constructor(e, t, n, r) {
+		this.userId = e, this.serializer = t, this.indexManager = n, this.referenceDelegate = r, this.es = {};
+	}
+	/**
+	* Creates a new mutation queue for the given user.
+	* @param user - The user for which to create a mutation queue.
+	* @param serializer - The serializer to use when persisting to IndexedDb.
+	*/ static ts(e, t, n, r) {
+		__PRIVATE_hardAssert("" !== e.uid, 64387);
+		const i = e.isAuthenticated() ? e.uid : "";
+		return new __PRIVATE_IndexedDbMutationQueue(i, t, n, r);
+	}
+	checkEmpty(e) {
+		let t = true;
+		const n = IDBKeyRange.bound([this.userId, Number.NEGATIVE_INFINITY], [this.userId, Number.POSITIVE_INFINITY]);
+		return __PRIVATE_mutationsStore(e)._i({
+			index: Sn,
+			range: n
+		}, ((e, n, r) => {
+			t = false, r.done();
+		})).next((() => t));
+	}
+	addMutationBatch(e, t, n, r) {
+		const i = __PRIVATE_documentMutationsStore(e), s = __PRIVATE_mutationsStore(e);
+		return s.add({}).next(((_) => {
+			__PRIVATE_hardAssert("number" == typeof _, 49019);
+			const o = new MutationBatch(_, t, n, r), a = function __PRIVATE_toDbMutationBatch(e, t, n) {
+				const r = n.baseMutations.map(((t) => toMutation(e.Xi, t))), i = n.mutations.map(((t) => toMutation(e.Xi, t)));
+				return {
+					userId: t,
+					batchId: n.batchId,
+					localWriteTimeMs: n.localWriteTime.toMillis(),
+					baseMutations: r,
+					mutations: i
+				};
+			}(this.serializer, this.userId, o), u = [];
+			let c = new SortedSet(((e, t) => __PRIVATE_primitiveComparator(e.canonicalString(), t.canonicalString())));
+			for (const e of r) {
+				const t = __PRIVATE_newDbDocumentMutationKey(this.userId, e.key.path, _);
+				c = c.add(e.key.path.popLast()), u.push(s.put(a)), u.push(i.put(t, vn));
+			}
+			return c.forEach(((t) => {
+				u.push(this.indexManager.addToCollectionParentIndex(e, t));
+			})), e.addOnCommittedListener((() => {
+				this.es[_] = o.keys();
+			})), PersistencePromise.waitFor(u).next((() => o));
+		}));
+	}
+	lookupMutationBatch(e, t) {
+		return __PRIVATE_mutationsStore(e).get(t).next(((e) => e ? (__PRIVATE_hardAssert(e.userId === this.userId, 48, "Unexpected user for mutation batch", {
+			userId: e.userId,
+			batchId: t
+		}), __PRIVATE_fromDbMutationBatch(this.serializer, e)) : null));
+	}
+	/**
+	* Returns the document keys for the mutation batch with the given batchId.
+	* For primary clients, this method returns `null` after
+	* `removeMutationBatches()` has been called. Secondary clients return a
+	* cached result until `removeCachedMutationKeys()` is invoked.
+	*/
+	ns(e, t) {
+		return this.es[t] ? PersistencePromise.resolve(this.es[t]) : this.lookupMutationBatch(e, t).next(((e) => {
+			if (e) {
+				const n = e.keys();
+				return this.es[t] = n, n;
+			}
+			return null;
+		}));
+	}
+	getNextMutationBatchAfterBatchId(e, t) {
+		const n = t + 1, r = IDBKeyRange.lowerBound([this.userId, n]);
+		let i = null;
+		return __PRIVATE_mutationsStore(e)._i({
+			index: Sn,
+			range: r
+		}, ((e, t, r) => {
+			t.userId === this.userId && (__PRIVATE_hardAssert(t.batchId >= n, 47524, { rs: n }), i = __PRIVATE_fromDbMutationBatch(this.serializer, t)), r.done();
+		})).next((() => i));
+	}
+	getHighestUnacknowledgedBatchId(e) {
+		const t = IDBKeyRange.upperBound([this.userId, Number.POSITIVE_INFINITY]);
+		let n = Je;
+		return __PRIVATE_mutationsStore(e)._i({
+			index: Sn,
+			range: t,
+			reverse: true
+		}, ((e, t, r) => {
+			n = t.batchId, r.done();
+		})).next((() => n));
+	}
+	getAllMutationBatches(e) {
+		const t = IDBKeyRange.bound([this.userId, Je], [this.userId, Number.POSITIVE_INFINITY]);
+		return __PRIVATE_mutationsStore(e).ti(Sn, t).next(((e) => e.map(((e) => __PRIVATE_fromDbMutationBatch(this.serializer, e)))));
+	}
+	getAllMutationBatchesAffectingDocumentKey(e, t) {
+		const n = __PRIVATE_newDbDocumentMutationPrefixForPath(this.userId, t.path), r = IDBKeyRange.lowerBound(n), i = [];
+		return __PRIVATE_documentMutationsStore(e)._i({ range: r }, ((n, r, s) => {
+			const [_, o, a] = n, u = __PRIVATE_decodeResourcePath(o);
+			if (_ === this.userId && t.path.isEqual(u)) return __PRIVATE_mutationsStore(e).get(a).next(((e) => {
+				if (!e) throw fail(61480, {
+					ss: n,
+					batchId: a
+				});
+				__PRIVATE_hardAssert(e.userId === this.userId, 10503, "Unexpected user for mutation batch", {
+					userId: e.userId,
+					batchId: a
+				}), i.push(__PRIVATE_fromDbMutationBatch(this.serializer, e));
+			}));
+			s.done();
+		})).next((() => i));
+	}
+	getAllMutationBatchesAffectingDocumentKeys(e, t) {
+		let n = new SortedSet(__PRIVATE_primitiveComparator);
+		const r = [];
+		return t.forEach(((t) => {
+			const i = __PRIVATE_newDbDocumentMutationPrefixForPath(this.userId, t.path), s = IDBKeyRange.lowerBound(i), _ = __PRIVATE_documentMutationsStore(e)._i({ range: s }, ((e, r, i) => {
+				const [s, _, o] = e, a = __PRIVATE_decodeResourcePath(_);
+				s === this.userId && t.path.isEqual(a) ? n = n.add(o) : i.done();
+			}));
+			r.push(_);
+		})), PersistencePromise.waitFor(r).next((() => this._s(e, n)));
+	}
+	getAllMutationBatchesAffectingQuery(e, t) {
+		const n = t.path, r = n.length + 1, i = __PRIVATE_newDbDocumentMutationPrefixForPath(this.userId, n), s = IDBKeyRange.lowerBound(i);
+		let _ = new SortedSet(__PRIVATE_primitiveComparator);
+		return __PRIVATE_documentMutationsStore(e)._i({ range: s }, ((e, t, i) => {
+			const [s, o, a] = e, u = __PRIVATE_decodeResourcePath(o);
+			s === this.userId && n.isPrefixOf(u) ? u.length === r && (_ = _.add(a)) : i.done();
+		})).next((() => this._s(e, _)));
+	}
+	_s(e, t) {
+		const n = [], r = [];
+		return t.forEach(((t) => {
+			r.push(__PRIVATE_mutationsStore(e).get(t).next(((e) => {
+				if (null === e) throw fail(35274, { batchId: t });
+				__PRIVATE_hardAssert(e.userId === this.userId, 9748, "Unexpected user for mutation batch", {
+					userId: e.userId,
+					batchId: t
+				}), n.push(__PRIVATE_fromDbMutationBatch(this.serializer, e));
+			})));
+		})), PersistencePromise.waitFor(r).next((() => n));
+	}
+	removeMutationBatch(e, t) {
+		return removeMutationBatch(e.Zi, this.userId, t).next(((n) => (e.addOnCommittedListener((() => {
+			this.us(t.batchId);
+		})), PersistencePromise.forEach(n, ((t) => this.referenceDelegate.markPotentiallyOrphaned(e, t))))));
+	}
+	/**
+	* Clears the cached keys for a mutation batch. This method should be
+	* called by secondary clients after they process mutation updates.
+	*
+	* Note that this method does not have to be called from primary clients as
+	* the corresponding cache entries are cleared when an acknowledged or
+	* rejected batch is removed from the mutation queue.
+	*/
+	us(e) {
+		delete this.es[e];
+	}
+	performConsistencyCheck(e) {
+		return this.checkEmpty(e).next(((t) => {
+			if (!t) return PersistencePromise.resolve();
+			const n = IDBKeyRange.lowerBound(
+				/**
+				* Creates a [userId] key for use in the DbDocumentMutations index to iterate
+				* over all of a user's document mutations.
+				*/
+				function __PRIVATE_newDbDocumentMutationPrefixForUser(e) {
+					return [e];
+				}(this.userId)
+			), r = [];
+			return __PRIVATE_documentMutationsStore(e)._i({ range: n }, ((e, t, n) => {
+				if (e[0] === this.userId) {
+					const t = __PRIVATE_decodeResourcePath(e[1]);
+					r.push(t);
+				} else n.done();
+			})).next((() => {
+				__PRIVATE_hardAssert(0 === r.length, 56720, { cs: r.map(((e) => e.canonicalString())) });
+			}));
+		}));
+	}
+	containsKey(e, t) {
+		return __PRIVATE_mutationQueueContainsKey(e, this.userId, t);
+	}
+	/** Returns the mutation queue's metadata from IndexedDb. */
+	ls(e) {
+		return __PRIVATE_mutationQueuesStore(e).get(this.userId).next(((e) => e || {
+			userId: this.userId,
+			lastAcknowledgedBatchId: Je,
+			lastStreamToken: ""
+		}));
+	}
+};
+/**
+* @returns true if the mutation queue for the given user contains a pending
+*         mutation for the given key.
+*/ function __PRIVATE_mutationQueueContainsKey(e, t, n) {
+	const r = __PRIVATE_newDbDocumentMutationPrefixForPath(t, n.path), i = r[1], s = IDBKeyRange.lowerBound(r);
+	let _ = false;
+	return __PRIVATE_documentMutationsStore(e)._i({
+		range: s,
+		si: true
+	}, ((e, n, r) => {
+		const [s, o, a] = e;
+		s === t && o === i && (_ = true), r.done();
+	})).next((() => _));
+}
+/** Returns true if any mutation queue contains the given document. */
+/**
+* Helper to get a typed SimpleDbStore for the mutations object store.
+*/
+function __PRIVATE_mutationsStore(e) {
+	return __PRIVATE_getStore(e, wn);
+}
+/**
+* Helper to get a typed SimpleDbStore for the mutationQueues object store.
+*/ function __PRIVATE_documentMutationsStore(e) {
+	return __PRIVATE_getStore(e, Dn);
+}
+/**
+* Helper to get a typed SimpleDbStore for the mutationQueues object store.
+*/ function __PRIVATE_mutationQueuesStore(e) {
+	return __PRIVATE_getStore(e, gn);
+}
 /**
 * @license
 * Copyright 2020 Google LLC
@@ -35807,7 +37120,58 @@ function __PRIVATE_fromBundledQuery(e) {
 * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 * See the License for the specific language governing permissions and
 * limitations under the License.
-*/
+*/ var __PRIVATE_IndexedDbBundleCache = class {
+	getBundleMetadata(e, t) {
+		return __PRIVATE_bundlesStore(e).get(t).next(((e) => {
+			if (e) return function __PRIVATE_fromDbBundle(e) {
+				return {
+					id: e.bundleId,
+					createTime: __PRIVATE_fromDbTimestamp(e.createTime),
+					version: e.version
+				};
+			}(e);
+		}));
+	}
+	saveBundleMetadata(e, t) {
+		return __PRIVATE_bundlesStore(e).put(function __PRIVATE_toDbBundle(e) {
+			return {
+				bundleId: e.id,
+				createTime: __PRIVATE_toDbTimestamp(__PRIVATE_fromVersion(e.createTime)),
+				version: e.version
+			};
+		}(t));
+	}
+	getNamedQuery(e, t) {
+		return __PRIVATE_namedQueriesStore(e).get(t).next(((e) => {
+			if (e) return function __PRIVATE_fromDbNamedQuery(e) {
+				return {
+					name: e.name,
+					query: __PRIVATE_fromBundledQuery(e.bundledQuery),
+					readTime: __PRIVATE_fromDbTimestamp(e.readTime)
+				};
+			}(e);
+		}));
+	}
+	saveNamedQuery(e, t) {
+		return __PRIVATE_namedQueriesStore(e).put(function __PRIVATE_toDbNamedQuery(e) {
+			return {
+				name: e.name,
+				readTime: __PRIVATE_toDbTimestamp(__PRIVATE_fromVersion(e.readTime)),
+				bundledQuery: e.bundledQuery
+			};
+		}(t));
+	}
+};
+/**
+* Helper to get a typed SimpleDbStore for the bundles object store.
+*/ function __PRIVATE_bundlesStore(e) {
+	return __PRIVATE_getStore(e, Xn);
+}
+/**
+* Helper to get a typed SimpleDbStore for the namedQueries object store.
+*/ function __PRIVATE_namedQueriesStore(e) {
+	return __PRIVATE_getStore(e, tr);
+}
 /**
 * @license
 * Copyright 2022 Google LLC
@@ -35825,6 +37189,117 @@ function __PRIVATE_fromBundledQuery(e) {
 * limitations under the License.
 */
 /**
+* Implementation of DocumentOverlayCache using IndexedDb.
+*/ var __PRIVATE_IndexedDbDocumentOverlayCache = class __PRIVATE_IndexedDbDocumentOverlayCache {
+	/**
+	* @param serializer - The document serializer.
+	* @param userId - The userId for which we are accessing overlays.
+	*/
+	constructor(e, t) {
+		this.serializer = e, this.userId = t;
+	}
+	static ts(e, t) {
+		const n = t.uid || "";
+		return new __PRIVATE_IndexedDbDocumentOverlayCache(e, n);
+	}
+	getOverlay(e, t) {
+		return __PRIVATE_documentOverlayStore(e).get(__PRIVATE_toDbDocumentOverlayKey(this.userId, t)).next(((e) => e ? __PRIVATE_fromDbDocumentOverlay(this.serializer, e) : null));
+	}
+	getOverlays(e, t) {
+		const n = __PRIVATE_newOverlayMap();
+		return PersistencePromise.forEach(t, ((t) => this.getOverlay(e, t).next(((e) => {
+			null !== e && n.set(t, e);
+		})))).next((() => n));
+	}
+	getAllOverlays(e, t) {
+		const n = __PRIVATE_newOverlayMap();
+		return __PRIVATE_documentOverlayStore(e)._i(((e, r) => {
+			const i = __PRIVATE_fromDbDocumentOverlay(this.serializer, r);
+			i.largestBatchId > t && n.set(i.getKey(), i);
+		})).next((() => n));
+	}
+	saveOverlays(e, t, n) {
+		const r = [];
+		return n.forEach(((n, i) => {
+			const s = new Overlay(t, i);
+			r.push(this.Es(e, s));
+		})), PersistencePromise.waitFor(r);
+	}
+	removeOverlaysForBatchId(e, t, n) {
+		const r = /* @__PURE__ */ new Set();
+		t.forEach(((e) => r.add(__PRIVATE_encodeResourcePath(e.getCollectionPath()))));
+		const i = [];
+		return r.forEach(((t) => {
+			const r = IDBKeyRange.bound([
+				this.userId,
+				t,
+				n
+			], [
+				this.userId,
+				t,
+				n + 1
+			], false, true);
+			i.push(__PRIVATE_documentOverlayStore(e).ii(Ar, r));
+		})), PersistencePromise.waitFor(i);
+	}
+	getOverlaysForCollection(e, t, n) {
+		const r = __PRIVATE_newOverlayMap(), i = __PRIVATE_encodeResourcePath(t), s = IDBKeyRange.bound([
+			this.userId,
+			i,
+			n
+		], [
+			this.userId,
+			i,
+			Number.POSITIVE_INFINITY
+		], true);
+		return __PRIVATE_documentOverlayStore(e).ti(Ar, s).next(((e) => {
+			for (const t of e) {
+				const e = __PRIVATE_fromDbDocumentOverlay(this.serializer, t);
+				r.set(e.getKey(), e);
+			}
+			return r;
+		}));
+	}
+	getOverlaysForCollectionGroup(e, t, n, r) {
+		const i = __PRIVATE_newOverlayMap();
+		let s;
+		const _ = IDBKeyRange.bound([
+			this.userId,
+			t,
+			n
+		], [
+			this.userId,
+			t,
+			Number.POSITIVE_INFINITY
+		], true);
+		return __PRIVATE_documentOverlayStore(e)._i({
+			index: dr,
+			range: _
+		}, ((e, t, n) => {
+			const _ = __PRIVATE_fromDbDocumentOverlay(this.serializer, t);
+			i.size() < r || _.largestBatchId === s ? (i.set(_.getKey(), _), s = _.largestBatchId) : n.done();
+		})).next((() => i));
+	}
+	Es(e, t) {
+		return __PRIVATE_documentOverlayStore(e).put(function __PRIVATE_toDbDocumentOverlay(e, t, n) {
+			const [r, i, s] = __PRIVATE_toDbDocumentOverlayKey(t, n.mutation.key);
+			return {
+				userId: t,
+				collectionPath: i,
+				documentId: s,
+				collectionGroup: n.mutation.key.getCollectionGroup(),
+				largestBatchId: n.largestBatchId,
+				overlayMutation: toMutation(e.Xi, n.mutation)
+			};
+		}(this.serializer, this.userId, t));
+	}
+};
+/**
+* Helper to get a typed SimpleDbStore for the document overlay object store.
+*/ function __PRIVATE_documentOverlayStore(e) {
+	return __PRIVATE_getStore(e, Ir);
+}
+/**
 * @license
 * Copyright 2024 Google LLC
 *
@@ -35839,7 +37314,23 @@ function __PRIVATE_fromBundledQuery(e) {
 * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 * See the License for the specific language governing permissions and
 * limitations under the License.
-*/
+*/ var __PRIVATE_IndexedDbGlobalsCache = class {
+	hs(e) {
+		return __PRIVATE_getStore(e, mr);
+	}
+	getSessionToken(e) {
+		return this.hs(e).get("sessionToken").next(((e) => {
+			const t = e?.value;
+			return t ? ByteString.fromUint8Array(t) : ByteString.EMPTY_BYTE_STRING;
+		}));
+	}
+	setSessionToken(e, t) {
+		return this.hs(e).put({
+			name: "sessionToken",
+			value: t.toUint8Array()
+		});
+	}
+};
 /**
 * @license
 * Copyright 2021 Google LLC
@@ -35982,6 +37473,396 @@ __PRIVATE_FirestoreIndexValueWriter.Ls = new __PRIVATE_FirestoreIndexValueWriter
 * See the License for the specific language governing permissions and
 * limitations under the License.
 */
+/** These constants are taken from the backend. */
+var Cr = 255;
+/**
+* Counts the number of zeros in a byte.
+*
+* Visible for testing.
+*/
+function __PRIVATE_numberOfLeadingZerosInByte(e) {
+	if (0 === e) return 8;
+	let t = 0;
+	return e >> 4 || (t += 4, e <<= 4), e >> 6 || (t += 2, e <<= 2), e >> 7 || (t += 1), t;
+}
+/** Counts the number of leading zeros in the given byte array. */
+/**
+* Returns the number of bytes required to store "value". Leading zero bytes
+* are skipped.
+*/
+function __PRIVATE_unsignedNumLength(e) {
+	const t = 64 - function __PRIVATE_numberOfLeadingZeros(e) {
+		let t = 0;
+		for (let n = 0; n < 8; ++n) {
+			const r = __PRIVATE_numberOfLeadingZerosInByte(255 & e[n]);
+			if (t += r, 8 !== r) break;
+		}
+		return t;
+	}(e);
+	return Math.ceil(t / 8);
+}
+/**
+* OrderedCodeWriter is a minimal-allocation implementation of the writing
+* behavior defined by the backend.
+*
+* The code is ported from its Java counterpart.
+*/ var __PRIVATE_OrderedCodeWriter = class {
+	constructor() {
+		this.buffer = /* @__PURE__ */ new Uint8Array(1024), this.position = 0;
+	}
+	$s(e) {
+		const t = e[Symbol.iterator]();
+		let n = t.next();
+		for (; !n.done;) this.Us(n.value), n = t.next();
+		this.ks();
+	}
+	Qs(e) {
+		const t = e[Symbol.iterator]();
+		let n = t.next();
+		for (; !n.done;) this.qs(n.value), n = t.next();
+		this.Ks();
+	}
+	/** Writes utf8 bytes into this byte sequence, ascending. */ Ws(e) {
+		for (const t of e) {
+			const e = t.charCodeAt(0);
+			if (e < 128) this.Us(e);
+			else if (e < 2048) this.Us(960 | e >>> 6), this.Us(128 | 63 & e);
+			else if (t < "\ud800" || "\udbff" < t) this.Us(480 | e >>> 12), this.Us(128 | 63 & e >>> 6), this.Us(128 | 63 & e);
+			else {
+				const e = t.codePointAt(0);
+				this.Us(240 | e >>> 18), this.Us(128 | 63 & e >>> 12), this.Us(128 | 63 & e >>> 6), this.Us(128 | 63 & e);
+			}
+		}
+		this.ks();
+	}
+	/** Writes utf8 bytes into this byte sequence, descending */ Gs(e) {
+		for (const t of e) {
+			const e = t.charCodeAt(0);
+			if (e < 128) this.qs(e);
+			else if (e < 2048) this.qs(960 | e >>> 6), this.qs(128 | 63 & e);
+			else if (t < "\ud800" || "\udbff" < t) this.qs(480 | e >>> 12), this.qs(128 | 63 & e >>> 6), this.qs(128 | 63 & e);
+			else {
+				const e = t.codePointAt(0);
+				this.qs(240 | e >>> 18), this.qs(128 | 63 & e >>> 12), this.qs(128 | 63 & e >>> 6), this.qs(128 | 63 & e);
+			}
+		}
+		this.Ks();
+	}
+	js(e) {
+		const t = this.zs(e), n = __PRIVATE_unsignedNumLength(t);
+		this.Hs(1 + n), this.buffer[this.position++] = 255 & n;
+		for (let e = t.length - n; e < t.length; ++e) this.buffer[this.position++] = 255 & t[e];
+	}
+	Js(e) {
+		const t = this.zs(e), n = __PRIVATE_unsignedNumLength(t);
+		this.Hs(1 + n), this.buffer[this.position++] = ~(255 & n);
+		for (let e = t.length - n; e < t.length; ++e) this.buffer[this.position++] = ~(255 & t[e]);
+	}
+	/**
+	* Writes the "infinity" byte sequence that sorts after all other byte
+	* sequences written in ascending order.
+	*/ Ys() {
+		this.Zs(Cr), this.Zs(255);
+	}
+	/**
+	* Writes the "infinity" byte sequence that sorts before all other byte
+	* sequences written in descending order.
+	*/ Xs() {
+		this.e_(Cr), this.e_(255);
+	}
+	/**
+	* Resets the buffer such that it is the same as when it was newly
+	* constructed.
+	*/ reset() {
+		this.position = 0;
+	}
+	seed(e) {
+		this.Hs(e.length), this.buffer.set(e, this.position), this.position += e.length;
+	}
+	/** Makes a copy of the encoded bytes in this buffer.  */ t_() {
+		return this.buffer.slice(0, this.position);
+	}
+	/**
+	* Encodes `val` into an encoding so that the order matches the IEEE 754
+	* floating-point comparison results with the following exceptions:
+	*   -0.0 < 0.0
+	*   all non-NaN < NaN
+	*   NaN = NaN
+	*/ zs(e) {
+		const t = function __PRIVATE_doubleToLongBits(e) {
+			const t = /* @__PURE__ */ new DataView(/* @__PURE__ */ new ArrayBuffer(8));
+			return t.setFloat64(0, e, false), new Uint8Array(t.buffer);
+		}(e), n = !!(128 & t[0]);
+		t[0] ^= n ? 255 : 128;
+		for (let e = 1; e < t.length; ++e) t[e] ^= n ? 255 : 0;
+		return t;
+	}
+	/** Writes a single byte ascending to the buffer. */ Us(e) {
+		const t = 255 & e;
+		0 === t ? (this.Zs(0), this.Zs(255)) : t === Cr ? (this.Zs(Cr), this.Zs(0)) : this.Zs(t);
+	}
+	/** Writes a single byte descending to the buffer.  */ qs(e) {
+		const t = 255 & e;
+		0 === t ? (this.e_(0), this.e_(255)) : t === Cr ? (this.e_(Cr), this.e_(0)) : this.e_(e);
+	}
+	ks() {
+		this.Zs(0), this.Zs(1);
+	}
+	Ks() {
+		this.e_(0), this.e_(1);
+	}
+	Zs(e) {
+		this.Hs(1), this.buffer[this.position++] = e;
+	}
+	e_(e) {
+		this.Hs(1), this.buffer[this.position++] = ~e;
+	}
+	Hs(e) {
+		const t = e + this.position;
+		if (t <= this.buffer.length) return;
+		let n = 2 * this.buffer.length;
+		n < t && (n = t);
+		const r = new Uint8Array(n);
+		r.set(this.buffer), this.buffer = r;
+	}
+};
+var __PRIVATE_AscendingIndexByteEncoder = class {
+	constructor(e) {
+		this.n_ = e;
+	}
+	gs(e) {
+		this.n_.$s(e);
+	}
+	Bs(e) {
+		this.n_.Ws(e);
+	}
+	As(e) {
+		this.n_.js(e);
+	}
+	Is() {
+		this.n_.Ys();
+	}
+};
+var __PRIVATE_DescendingIndexByteEncoder = class {
+	constructor(e) {
+		this.n_ = e;
+	}
+	gs(e) {
+		this.n_.Qs(e);
+	}
+	Bs(e) {
+		this.n_.Gs(e);
+	}
+	As(e) {
+		this.n_.Js(e);
+	}
+	Is() {
+		this.n_.Xs();
+	}
+};
+/**
+* Implements `DirectionalIndexByteEncoder` using `OrderedCodeWriter` for the
+* actual encoding.
+*/ var __PRIVATE_IndexByteEncoder = class {
+	constructor() {
+		this.n_ = new __PRIVATE_OrderedCodeWriter(), this.ascending = new __PRIVATE_AscendingIndexByteEncoder(this.n_), this.descending = new __PRIVATE_DescendingIndexByteEncoder(this.n_);
+	}
+	seed(e) {
+		this.n_.seed(e);
+	}
+	r_(e) {
+		return 0 === e ? this.ascending : this.descending;
+	}
+	t_() {
+		return this.n_.t_();
+	}
+	reset() {
+		this.n_.reset();
+	}
+};
+/**
+* @license
+* Copyright 2022 Google LLC
+*
+* Licensed under the Apache License, Version 2.0 (the "License");
+* you may not use this file except in compliance with the License.
+* You may obtain a copy of the License at
+*
+*   http://www.apache.org/licenses/LICENSE-2.0
+*
+* Unless required by applicable law or agreed to in writing, software
+* distributed under the License is distributed on an "AS IS" BASIS,
+* WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+* See the License for the specific language governing permissions and
+* limitations under the License.
+*/
+/** Represents an index entry saved by the SDK in persisted storage. */ var __PRIVATE_IndexEntry = class __PRIVATE_IndexEntry {
+	constructor(e, t, n, r) {
+		this.i_ = e, this.s_ = t, this.__ = n, this.o_ = r;
+	}
+	/**
+	* Returns an IndexEntry entry that sorts immediately after the current
+	* directional value.
+	*/ a_() {
+		const e = this.o_.length, t = 0 === e || 255 === this.o_[e - 1] ? e + 1 : e, n = new Uint8Array(t);
+		return n.set(this.o_, 0), t !== e ? n.set([0], this.o_.length) : ++n[n.length - 1], new __PRIVATE_IndexEntry(this.i_, this.s_, this.__, n);
+	}
+	u_(e, t, n) {
+		return {
+			indexId: this.i_,
+			uid: e,
+			arrayValue: __PRIVATE_encodeKeySafeBytes(this.__),
+			directionalValue: __PRIVATE_encodeKeySafeBytes(this.o_),
+			orderedDocumentKey: __PRIVATE_encodeKeySafeBytes(t),
+			documentKey: n.path.toArray()
+		};
+	}
+	c_(e, t, n) {
+		const r = this.u_(e, t, n);
+		return [
+			r.indexId,
+			r.uid,
+			r.arrayValue,
+			r.directionalValue,
+			r.orderedDocumentKey,
+			r.documentKey
+		];
+	}
+};
+function __PRIVATE_indexEntryComparator(e, t) {
+	let n = e.i_ - t.i_;
+	return 0 !== n ? n : (n = __PRIVATE_compareByteArrays(e.__, t.__), 0 !== n ? n : (n = __PRIVATE_compareByteArrays(e.o_, t.o_), 0 !== n ? n : DocumentKey.comparator(e.s_, t.s_)));
+}
+function __PRIVATE_compareByteArrays(e, t) {
+	for (let n = 0; n < e.length && n < t.length; ++n) {
+		const r = e[n] - t[n];
+		if (0 !== r) return r;
+	}
+	return e.length - t.length;
+}
+/**
+* Workaround for WebKit bug: https://bugs.webkit.org/show_bug.cgi?id=292721
+* Create a key safe representation of Uint8Array values.
+* If the browser is detected as Safari or WebKit, then
+* the input array will be converted to "sortable byte string".
+* Otherwise, the input array will be returned in its original type.
+*/ function __PRIVATE_encodeKeySafeBytes(e) {
+	return isSafariOrWebkit() ? function __PRIVATE_encodeUint8ArrayToSortableString(e) {
+		let t = "";
+		for (let n = 0; n < e.length; n++) t += String.fromCharCode(e[n]);
+		return t;
+	}(e) : e;
+}
+/**
+* Reverts the key safe representation of Uint8Array (created by
+* encodeKeySafeBytes) to a normal Uint8Array.
+*/ function __PRIVATE_decodeKeySafeBytes(e) {
+	return "string" != typeof e ? e : function __PRIVATE_decodeSortableStringToUint8Array(e) {
+		const t = new Uint8Array(e.length);
+		for (let n = 0; n < e.length; n++) t[n] = e.charCodeAt(n);
+		return t;
+	}(e);
+	/**
+	* @license
+	* Copyright 2022 Google LLC
+	*
+	* Licensed under the Apache License, Version 2.0 (the "License");
+	* you may not use this file except in compliance with the License.
+	* You may obtain a copy of the License at
+	*
+	*   http://www.apache.org/licenses/LICENSE-2.0
+	*
+	* Unless required by applicable law or agreed to in writing, software
+	* distributed under the License is distributed on an "AS IS" BASIS,
+	* WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+	* See the License for the specific language governing permissions and
+	* limitations under the License.
+	*/
+}
+var __PRIVATE_TargetIndexMatcher = class {
+	constructor(e) {
+		this.l_ = new SortedSet(((e, t) => Me.comparator(e.field, t.field))), this.collectionId = null != e.collectionGroup ? e.collectionGroup : e.path.lastSegment(), this.E_ = e.orderBy, this.h_ = [];
+		for (const t of e.filters) {
+			const e = t;
+			e.isInequality() ? this.l_ = this.l_.add(e) : this.h_.push(e);
+		}
+	}
+	get T_() {
+		return this.l_.size > 1;
+	}
+	/**
+	* Returns whether the index can be used to serve the TargetIndexMatcher's
+	* target.
+	*
+	* An index is considered capable of serving the target when:
+	* - The target uses all index segments for its filters and orderBy clauses.
+	*   The target can have additional filter and orderBy clauses, but not
+	*   fewer.
+	* - If an ArrayContains/ArrayContainsAnyfilter is used, the index must also
+	*   have a corresponding `CONTAINS` segment.
+	* - All directional index segments can be mapped to the target as a series of
+	*   equality filters, a single inequality filter and a series of orderBy
+	*   clauses.
+	* - The segments that represent the equality filters may appear out of order.
+	* - The optional segment for the inequality filter must appear after all
+	*   equality segments.
+	* - The segments that represent that orderBy clause of the target must appear
+	*   in order after all equality and inequality segments. Single orderBy
+	*   clauses cannot be skipped, but a continuous orderBy suffix may be
+	*   omitted.
+	*/ P_(e) {
+		if (__PRIVATE_hardAssert(e.collectionGroup === this.collectionId, 49279), this.T_) return false;
+		const t = __PRIVATE_fieldIndexGetArraySegment(e);
+		if (void 0 !== t && !this.I_(t)) return false;
+		const n = __PRIVATE_fieldIndexGetDirectionalSegments(e);
+		let r = /* @__PURE__ */ new Set(), i = 0, s = 0;
+		for (; i < n.length && this.I_(n[i]); ++i) r = r.add(n[i].fieldPath.canonicalString());
+		if (i === n.length) return true;
+		if (this.l_.size > 0) {
+			const e = this.l_.getIterator().getNext();
+			if (!r.has(e.field.canonicalString())) {
+				const t = n[i];
+				if (!this.R_(e, t) || !this.A_(this.E_[s++], t)) return false;
+			}
+			++i;
+		}
+		for (; i < n.length; ++i) {
+			const e = n[i];
+			if (s >= this.E_.length || !this.A_(this.E_[s++], e)) return false;
+		}
+		return true;
+	}
+	/**
+	* Returns a full matched field index for this target. Currently multiple
+	* inequality query is not supported so function returns null.
+	*/ V_() {
+		if (this.T_) return null;
+		let e = new SortedSet(Me.comparator);
+		const t = [];
+		for (const n of this.h_) {
+			if (n.field.isKeyField()) continue;
+			if ("array-contains" === n.op || "array-contains-any" === n.op) t.push(new IndexSegment(n.field, 2));
+			else {
+				if (e.has(n.field)) continue;
+				e = e.add(n.field), t.push(new IndexSegment(n.field, 0));
+			}
+		}
+		for (const n of this.E_) n.field.isKeyField() || e.has(n.field) || (e = e.add(n.field), t.push(new IndexSegment(n.field, "asc" === n.dir ? 0 : 1)));
+		return new FieldIndex(FieldIndex.UNKNOWN_ID, this.collectionId, t, IndexState.empty());
+	}
+	I_(e) {
+		for (const t of this.h_) if (this.R_(t, e)) return true;
+		return false;
+	}
+	R_(e, t) {
+		if (void 0 === e || !e.field.isEqual(t.fieldPath)) return false;
+		const n = "array-contains" === e.op || "array-contains-any" === e.op;
+		return 2 === t.kind === n;
+	}
+	A_(e, t) {
+		return !!e.field.isEqual(t.fieldPath) && (0 === t.kind && "asc" === e.dir || 1 === t.kind && "desc" === e.dir);
+	}
+};
 /**
 * @license
 * Copyright 2022 Google LLC
@@ -35999,37 +37880,107 @@ __PRIVATE_FirestoreIndexValueWriter.Ls = new __PRIVATE_FirestoreIndexValueWriter
 * limitations under the License.
 */
 /**
-* @license
-* Copyright 2022 Google LLC
-*
-* Licensed under the Apache License, Version 2.0 (the "License");
-* you may not use this file except in compliance with the License.
-* You may obtain a copy of the License at
-*
-*   http://www.apache.org/licenses/LICENSE-2.0
-*
-* Unless required by applicable law or agreed to in writing, software
-* distributed under the License is distributed on an "AS IS" BASIS,
-* WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-* See the License for the specific language governing permissions and
-* limitations under the License.
+* Provides utility functions that help with boolean logic transformations needed for handling
+* complex filters used in queries.
 */
 /**
-* @license
-* Copyright 2022 Google LLC
+* The `in` filter is only a syntactic sugar over a disjunction of equalities. For instance: `a in
+* [1,2,3]` is in fact `a==1 || a==2 || a==3`. This method expands any `in` filter in the given
+* input into a disjunction of equality filters and returns the expanded filter.
+*/ function __PRIVATE_computeInExpansion(e) {
+	if (__PRIVATE_hardAssert(e instanceof FieldFilter || e instanceof CompositeFilter, 20012), e instanceof FieldFilter) {
+		if (e instanceof __PRIVATE_InFilter) {
+			const t = e.value.arrayValue?.values?.map(((t) => FieldFilter.create(e.field, "==", t))) || [];
+			return CompositeFilter.create(t, "or");
+		}
+		return e;
+	}
+	const t = e.filters.map(((e) => __PRIVATE_computeInExpansion(e)));
+	return CompositeFilter.create(t, e.op);
+}
+/**
+* Given a composite filter, returns the list of terms in its disjunctive normal form.
 *
-* Licensed under the Apache License, Version 2.0 (the "License");
-* you may not use this file except in compliance with the License.
-* You may obtain a copy of the License at
+* <p>Each element in the return value is one term of the resulting DNF. For instance: For the
+* input: (A || B) && C, the DNF form is: (A && C) || (B && C), and the return value is a list
+* with two elements: a composite filter that performs (A && C), and a composite filter that
+* performs (B && C).
 *
-*   http://www.apache.org/licenses/LICENSE-2.0
+* @param filter - the composite filter to calculate DNF transform for.
+* @returns the terms in the DNF transform.
+*/ function __PRIVATE_getDnfTerms(e) {
+	if (0 === e.getFilters().length) return [];
+	const t = __PRIVATE_computeDistributedNormalForm(__PRIVATE_computeInExpansion(e));
+	return __PRIVATE_hardAssert(__PRIVATE_isDisjunctiveNormalForm(t), 7391), __PRIVATE_isSingleFieldFilter(t) || __PRIVATE_isFlatConjunction(t) ? [t] : t.getFilters();
+}
+/** Returns true if the given filter is a single field filter. e.g. (a == 10). */ function __PRIVATE_isSingleFieldFilter(e) {
+	return e instanceof FieldFilter;
+}
+/**
+* Returns true if the given filter is the conjunction of one or more field filters. e.g. (a == 10
+* && b == 20)
+*/ function __PRIVATE_isFlatConjunction(e) {
+	return e instanceof CompositeFilter && __PRIVATE_compositeFilterIsFlatConjunction(e);
+}
+/**
+* Returns whether or not the given filter is in disjunctive normal form (DNF).
 *
-* Unless required by applicable law or agreed to in writing, software
-* distributed under the License is distributed on an "AS IS" BASIS,
-* WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-* See the License for the specific language governing permissions and
-* limitations under the License.
-*/
+* <p>In boolean logic, a disjunctive normal form (DNF) is a canonical normal form of a logical
+* formula consisting of a disjunction of conjunctions; it can also be described as an OR of ANDs.
+*
+* <p>For more info, visit: https://en.wikipedia.org/wiki/Disjunctive_normal_form
+*/ function __PRIVATE_isDisjunctiveNormalForm(e) {
+	return __PRIVATE_isSingleFieldFilter(e) || __PRIVATE_isFlatConjunction(e) || function __PRIVATE_isDisjunctionOfFieldFiltersAndFlatConjunctions(e) {
+		if (e instanceof CompositeFilter && __PRIVATE_compositeFilterIsDisjunction(e)) {
+			for (const t of e.getFilters()) if (!__PRIVATE_isSingleFieldFilter(t) && !__PRIVATE_isFlatConjunction(t)) return false;
+			return true;
+		}
+		return false;
+	}(e);
+}
+function __PRIVATE_computeDistributedNormalForm(e) {
+	if (__PRIVATE_hardAssert(e instanceof FieldFilter || e instanceof CompositeFilter, 34018), e instanceof FieldFilter) return e;
+	if (1 === e.filters.length) return __PRIVATE_computeDistributedNormalForm(e.filters[0]);
+	const t = e.filters.map(((e) => __PRIVATE_computeDistributedNormalForm(e)));
+	let n = CompositeFilter.create(t, e.op);
+	return n = __PRIVATE_applyAssociation(n), __PRIVATE_isDisjunctiveNormalForm(n) ? n : (__PRIVATE_hardAssert(n instanceof CompositeFilter, 64498), __PRIVATE_hardAssert(__PRIVATE_compositeFilterIsConjunction(n), 40251), __PRIVATE_hardAssert(n.filters.length > 1, 57927), n.filters.reduce(((e, t) => __PRIVATE_applyDistribution(e, t))));
+}
+function __PRIVATE_applyDistribution(e, t) {
+	let n;
+	return __PRIVATE_hardAssert(e instanceof FieldFilter || e instanceof CompositeFilter, 38388), __PRIVATE_hardAssert(t instanceof FieldFilter || t instanceof CompositeFilter, 25473), n = e instanceof FieldFilter ? t instanceof FieldFilter ? function __PRIVATE_applyDistributionFieldFilters(e, t) {
+		return CompositeFilter.create([e, t], "and");
+	}(e, t) : __PRIVATE_applyDistributionFieldAndCompositeFilters(e, t) : t instanceof FieldFilter ? __PRIVATE_applyDistributionFieldAndCompositeFilters(t, e) : function __PRIVATE_applyDistributionCompositeFilters(e, t) {
+		if (__PRIVATE_hardAssert(e.filters.length > 0 && t.filters.length > 0, 48005), __PRIVATE_compositeFilterIsConjunction(e) && __PRIVATE_compositeFilterIsConjunction(t)) return __PRIVATE_compositeFilterWithAddedFilters(e, t.getFilters());
+		const n = __PRIVATE_compositeFilterIsDisjunction(e) ? e : t, r = __PRIVATE_compositeFilterIsDisjunction(e) ? t : e, i = n.filters.map(((e) => __PRIVATE_applyDistribution(e, r)));
+		return CompositeFilter.create(i, "or");
+	}(e, t), __PRIVATE_applyAssociation(n);
+}
+function __PRIVATE_applyDistributionFieldAndCompositeFilters(e, t) {
+	if (__PRIVATE_compositeFilterIsConjunction(t)) return __PRIVATE_compositeFilterWithAddedFilters(t, e.getFilters());
+	{
+		const n = t.filters.map(((t) => __PRIVATE_applyDistribution(e, t)));
+		return CompositeFilter.create(n, "or");
+	}
+}
+/**
+* Applies the associativity property to the given filter and returns the resulting filter.
+*
+* <ul>
+*   <li>A | (B | C) == (A | B) | C == (A | B | C)
+*   <li>A & (B & C) == (A & B) & C == (A & B & C)
+* </ul>
+*
+* <p>For more info, visit: https://en.wikipedia.org/wiki/Associative_property#Propositional_logic
+*/ function __PRIVATE_applyAssociation(e) {
+	if (__PRIVATE_hardAssert(e instanceof FieldFilter || e instanceof CompositeFilter, 11850), e instanceof FieldFilter) return e;
+	const t = e.getFilters();
+	if (1 === t.length) return __PRIVATE_applyAssociation(t[0]);
+	if (__PRIVATE_compositeFilterIsFlat(e)) return e;
+	const n = t.map(((e) => __PRIVATE_applyAssociation(e))), r = [];
+	return n.forEach(((t) => {
+		t instanceof FieldFilter ? r.push(t) : t instanceof CompositeFilter && (t.op === e.op ? r.push(...t.filters) : r.push(t));
+	})), 1 === r.length ? r[0] : CompositeFilter.create(r, e.op);
+}
 /**
 * @license
 * Copyright 2019 Google LLC
@@ -36130,7 +38081,425 @@ __PRIVATE_FirestoreIndexValueWriter.Ls = new __PRIVATE_FirestoreIndexValueWriter
 * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 * See the License for the specific language governing permissions and
 * limitations under the License.
+*/ var Fr = "IndexedDbIndexManager";
+var Or = /* @__PURE__ */ new Uint8Array(0);
+/**
+* A persisted implementation of IndexManager.
+*
+* PORTING NOTE: Unlike iOS and Android, the Web SDK does not memoize index
+* data as it supports multi-tab access.
 */
+var __PRIVATE_IndexedDbIndexManager = class {
+	constructor(e, t) {
+		this.databaseId = t, this.f_ = new __PRIVATE_MemoryCollectionParentIndex(), this.m_ = new ObjectMap(((e) => __PRIVATE_canonifyTarget(e)), ((e, t) => __PRIVATE_targetEquals(e, t))), this.uid = e.uid || "";
+	}
+	/**
+	* Adds a new entry to the collection parent index.
+	*
+	* Repeated calls for the same collectionPath should be avoided within a
+	* transaction as IndexedDbIndexManager only caches writes once a transaction
+	* has been committed.
+	*/ addToCollectionParentIndex(e, t) {
+		if (!this.f_.has(t)) {
+			const n = t.lastSegment(), r = t.popLast();
+			e.addOnCommittedListener((() => {
+				this.f_.add(t);
+			}));
+			const i = {
+				collectionId: n,
+				parent: __PRIVATE_encodeResourcePath(r)
+			};
+			return __PRIVATE_collectionParentsStore(e).put(i);
+		}
+		return PersistencePromise.resolve();
+	}
+	getCollectionParents(e, t) {
+		const n = [], r = IDBKeyRange.bound([t, ""], [__PRIVATE_immediateSuccessor(t), ""], false, true);
+		return __PRIVATE_collectionParentsStore(e).ti(r).next(((e) => {
+			for (const r of e) {
+				if (r.collectionId !== t) break;
+				n.push(__PRIVATE_decodeResourcePath(r.parent));
+			}
+			return n;
+		}));
+	}
+	addFieldIndex(e, t) {
+		const n = __PRIVATE_indexConfigurationStore(e), r = function __PRIVATE_toDbIndexConfiguration(e) {
+			return {
+				indexId: e.indexId,
+				collectionGroup: e.collectionGroup,
+				fields: e.fields.map(((e) => [e.fieldPath.canonicalString(), e.kind]))
+			};
+		}(t);
+		delete r.indexId;
+		const i = n.add(r);
+		if (t.indexState) {
+			const n = __PRIVATE_indexStateStore(e);
+			return i.next(((e) => {
+				n.put(__PRIVATE_toDbIndexState(e, this.uid, t.indexState.sequenceNumber, t.indexState.offset));
+			}));
+		}
+		return i.next();
+	}
+	deleteFieldIndex(e, t) {
+		const n = __PRIVATE_indexConfigurationStore(e), r = __PRIVATE_indexStateStore(e), i = __PRIVATE_indexEntriesStore(e);
+		return n.delete(t.indexId).next((() => r.delete(IDBKeyRange.bound([t.indexId], [t.indexId + 1], false, true)))).next((() => i.delete(IDBKeyRange.bound([t.indexId], [t.indexId + 1], false, true))));
+	}
+	deleteAllFieldIndexes(e) {
+		const t = __PRIVATE_indexConfigurationStore(e), n = __PRIVATE_indexEntriesStore(e), r = __PRIVATE_indexStateStore(e);
+		return t.ii().next((() => n.ii())).next((() => r.ii()));
+	}
+	createTargetIndexes(e, t) {
+		return PersistencePromise.forEach(this.p_(t), ((t) => this.getIndexType(e, t).next(((n) => {
+			if (0 === n || 1 === n) {
+				const n = new __PRIVATE_TargetIndexMatcher(t).V_();
+				if (null != n) return this.addFieldIndex(e, n);
+			}
+		}))));
+	}
+	getDocumentsMatchingTarget(e, t) {
+		const n = __PRIVATE_indexEntriesStore(e);
+		let r = true;
+		const i = /* @__PURE__ */ new Map();
+		return PersistencePromise.forEach(this.p_(t), ((t) => this.g_(e, t).next(((e) => {
+			r && (r = !!e), i.set(t, e);
+		})))).next((() => {
+			if (r) {
+				let e = __PRIVATE_documentKeySet();
+				const r = [];
+				return PersistencePromise.forEach(i, ((i, s) => {
+					__PRIVATE_logDebug(Fr, `Using index ${function __PRIVATE_fieldIndexToString(e) {
+						return `id=${e.indexId}|cg=${e.collectionGroup}|f=${e.fields.map(((e) => `${e.fieldPath}:${e.kind}`)).join(",")}`;
+					}(i)} to execute ${__PRIVATE_canonifyTarget(t)}`);
+					const _ = function __PRIVATE_targetGetArrayValues(e, t) {
+						const n = __PRIVATE_fieldIndexGetArraySegment(t);
+						if (void 0 === n) return null;
+						for (const t of __PRIVATE_targetGetFieldFiltersForPath(e, n.fieldPath)) switch (t.op) {
+							case "array-contains-any": return t.value.arrayValue.values || [];
+							case "array-contains": return [t.value];
+						}
+						return null;
+					}(s, i), o = function __PRIVATE_targetGetNotInValues(e, t) {
+						const n = /* @__PURE__ */ new Map();
+						for (const r of __PRIVATE_fieldIndexGetDirectionalSegments(t)) for (const t of __PRIVATE_targetGetFieldFiltersForPath(e, r.fieldPath)) switch (t.op) {
+							case "==":
+							case "in":
+								n.set(r.fieldPath.canonicalString(), t.value);
+								break;
+							case "not-in":
+							case "!=": return n.set(r.fieldPath.canonicalString(), t.value), Array.from(n.values());
+						}
+						return null;
+					}(s, i), a = function __PRIVATE_targetGetLowerBound(e, t) {
+						const n = [];
+						let r = true;
+						for (const i of __PRIVATE_fieldIndexGetDirectionalSegments(t)) {
+							const t = 0 === i.kind ? __PRIVATE_targetGetAscendingBound(e, i.fieldPath, e.startAt) : __PRIVATE_targetGetDescendingBound(e, i.fieldPath, e.startAt);
+							n.push(t.value), r && (r = t.inclusive);
+						}
+						return new Bound(n, r);
+					}(s, i), u = function __PRIVATE_targetGetUpperBound(e, t) {
+						const n = [];
+						let r = true;
+						for (const i of __PRIVATE_fieldIndexGetDirectionalSegments(t)) {
+							const t = 0 === i.kind ? __PRIVATE_targetGetDescendingBound(e, i.fieldPath, e.endAt) : __PRIVATE_targetGetAscendingBound(e, i.fieldPath, e.endAt);
+							n.push(t.value), r && (r = t.inclusive);
+						}
+						return new Bound(n, r);
+					}(s, i), c = this.y_(i, s, a), l = this.y_(i, s, u), E = this.w_(i, s, o), h = this.b_(i.indexId, _, c, a.inclusive, l, u.inclusive, E);
+					return PersistencePromise.forEach(h, ((i) => n.ri(i, t.limit).next(((t) => {
+						t.forEach(((t) => {
+							const n = DocumentKey.fromSegments(t.documentKey);
+							e.has(n) || (e = e.add(n), r.push(n));
+						}));
+					}))));
+				})).next((() => r));
+			}
+			return PersistencePromise.resolve(null);
+		}));
+	}
+	p_(e) {
+		let t = this.m_.get(e);
+		if (t) return t;
+		if (0 === e.filters.length) t = [e];
+		else t = __PRIVATE_getDnfTerms(CompositeFilter.create(e.filters, "and")).map(((t) => __PRIVATE_newTarget(e.path, e.collectionGroup, e.orderBy, t.getFilters(), e.limit, e.startAt, e.endAt)));
+		return this.m_.set(e, t), t;
+	}
+	/**
+	* Constructs a key range query on `DbIndexEntryStore` that unions all
+	* bounds.
+	*/ b_(e, t, n, r, i, s, _) {
+		const o = (null != t ? t.length : 1) * Math.max(n.length, i.length), a = o / (null != t ? t.length : 1), u = [];
+		for (let c = 0; c < o; ++c) {
+			const o = t ? this.S_(t[c / a]) : Or, l = this.x_(e, o, n[c % a], r), E = this.v_(e, o, i[c % a], s), h = _.map(((t) => this.x_(e, o, t, true)));
+			u.push(...this.createRange(l, E, h));
+		}
+		return u;
+	}
+	/** Generates the lower bound for `arrayValue` and `directionalValue`. */ x_(e, t, n, r) {
+		const i = new __PRIVATE_IndexEntry(e, DocumentKey.empty(), t, n);
+		return r ? i : i.a_();
+	}
+	/** Generates the upper bound for `arrayValue` and `directionalValue`. */ v_(e, t, n, r) {
+		const i = new __PRIVATE_IndexEntry(e, DocumentKey.empty(), t, n);
+		return r ? i.a_() : i;
+	}
+	g_(e, t) {
+		const n = new __PRIVATE_TargetIndexMatcher(t), r = null != t.collectionGroup ? t.collectionGroup : t.path.lastSegment();
+		return this.getFieldIndexes(e, r).next(((e) => {
+			let t = null;
+			for (const r of e) n.P_(r) && (!t || r.fields.length > t.fields.length) && (t = r);
+			return t;
+		}));
+	}
+	getIndexType(e, t) {
+		let n = 2;
+		const r = this.p_(t);
+		return PersistencePromise.forEach(r, ((t) => this.g_(e, t).next(((e) => {
+			e ? 0 !== n && e.fields.length < function __PRIVATE_targetGetSegmentCount(e) {
+				let t = new SortedSet(Me.comparator), n = false;
+				for (const r of e.filters) for (const e of r.getFlattenedFilters()) e.field.isKeyField() || ("array-contains" === e.op || "array-contains-any" === e.op ? n = true : t = t.add(e.field));
+				for (const n of e.orderBy) n.field.isKeyField() || (t = t.add(n.field));
+				return t.size + (n ? 1 : 0);
+			}(t) && (n = 1) : n = 0;
+		})))).next((() => function __PRIVATE_targetHasLimit(e) {
+			return null !== e.limit;
+		}(t) && r.length > 1 && 2 === n ? 1 : n));
+	}
+	/**
+	* Returns the byte encoded form of the directional values in the field index.
+	* Returns `null` if the document does not have all fields specified in the
+	* index.
+	*/ D_(e, t) {
+		const n = new __PRIVATE_IndexByteEncoder();
+		for (const r of __PRIVATE_fieldIndexGetDirectionalSegments(e)) {
+			const e = t.data.field(r.fieldPath);
+			if (null == e) return null;
+			const i = n.r_(r.kind);
+			__PRIVATE_FirestoreIndexValueWriter.Ls.Ts(e, i);
+		}
+		return n.t_();
+	}
+	/** Encodes a single value to the ascending index format. */ S_(e) {
+		const t = new __PRIVATE_IndexByteEncoder();
+		return __PRIVATE_FirestoreIndexValueWriter.Ls.Ts(e, t.r_(0)), t.t_();
+	}
+	/**
+	* Returns an encoded form of the document key that sorts based on the key
+	* ordering of the field index.
+	*/ C_(e, t) {
+		const n = new __PRIVATE_IndexByteEncoder();
+		return __PRIVATE_FirestoreIndexValueWriter.Ls.Ts(__PRIVATE_refValue(this.databaseId, t), n.r_(function __PRIVATE_fieldIndexGetKeyOrder(e) {
+			const t = __PRIVATE_fieldIndexGetDirectionalSegments(e);
+			return 0 === t.length ? 0 : t[t.length - 1].kind;
+		}(e))), n.t_();
+	}
+	/**
+	* Encodes the given field values according to the specification in `target`.
+	* For IN queries, a list of possible values is returned.
+	*/ w_(e, t, n) {
+		if (null === n) return [];
+		let r = [];
+		r.push(new __PRIVATE_IndexByteEncoder());
+		let i = 0;
+		for (const s of __PRIVATE_fieldIndexGetDirectionalSegments(e)) {
+			const e = n[i++];
+			for (const n of r) if (this.F_(t, s.fieldPath) && isArray(e)) r = this.O_(r, s, e);
+			else {
+				const t = n.r_(s.kind);
+				__PRIVATE_FirestoreIndexValueWriter.Ls.Ts(e, t);
+			}
+		}
+		return this.M_(r);
+	}
+	/**
+	* Encodes the given bounds according to the specification in `target`. For IN
+	* queries, a list of possible values is returned.
+	*/ y_(e, t, n) {
+		return this.w_(e, t, n.position);
+	}
+	/** Returns the byte representation for the provided encoders. */ M_(e) {
+		const t = [];
+		for (let n = 0; n < e.length; ++n) t[n] = e[n].t_();
+		return t;
+	}
+	/**
+	* Creates a separate encoder for each element of an array.
+	*
+	* The method appends each value to all existing encoders (e.g. filter("a",
+	* "==", "a1").filter("b", "in", ["b1", "b2"]) becomes ["a1,b1", "a1,b2"]). A
+	* list of new encoders is returned.
+	*/ O_(e, t, n) {
+		const r = [...e], i = [];
+		for (const e of n.arrayValue.values || []) for (const n of r) {
+			const r = new __PRIVATE_IndexByteEncoder();
+			r.seed(n.t_()), __PRIVATE_FirestoreIndexValueWriter.Ls.Ts(e, r.r_(t.kind)), i.push(r);
+		}
+		return i;
+	}
+	F_(e, t) {
+		return !!e.filters.find(((e) => e instanceof FieldFilter && e.field.isEqual(t) && ("in" === e.op || "not-in" === e.op)));
+	}
+	getFieldIndexes(e, t) {
+		const n = __PRIVATE_indexConfigurationStore(e), r = __PRIVATE_indexStateStore(e);
+		return (t ? n.ti(sr, IDBKeyRange.bound(t, t)) : n.ti()).next(((e) => {
+			const t = [];
+			return PersistencePromise.forEach(e, ((e) => r.get([e.indexId, this.uid]).next(((n) => {
+				t.push(function __PRIVATE_fromDbIndexConfiguration(e, t) {
+					const n = t ? new IndexState(t.sequenceNumber, new IndexOffset(__PRIVATE_fromDbTimestamp(t.readTime), new DocumentKey(__PRIVATE_decodeResourcePath(t.documentKey)), t.largestBatchId)) : IndexState.empty(), r = e.fields.map((([e, t]) => new IndexSegment(Me.fromServerFormat(e), t)));
+					return new FieldIndex(e.indexId, e.collectionGroup, r, n);
+				}(e, n));
+			})))).next((() => t));
+		}));
+	}
+	getNextCollectionGroupToUpdate(e) {
+		return this.getFieldIndexes(e).next(((e) => 0 === e.length ? null : (e.sort(((e, t) => {
+			const n = e.indexState.sequenceNumber - t.indexState.sequenceNumber;
+			return 0 !== n ? n : __PRIVATE_primitiveComparator(e.collectionGroup, t.collectionGroup);
+		})), e[0].collectionGroup)));
+	}
+	updateCollectionGroup(e, t, n) {
+		const r = __PRIVATE_indexConfigurationStore(e), i = __PRIVATE_indexStateStore(e);
+		return this.N_(e).next(((e) => r.ti(sr, IDBKeyRange.bound(t, t)).next(((t) => PersistencePromise.forEach(t, ((t) => i.put(__PRIVATE_toDbIndexState(t.indexId, this.uid, e, n))))))));
+	}
+	updateIndexEntries(e, t) {
+		const n = /* @__PURE__ */ new Map();
+		return PersistencePromise.forEach(t, ((t, r) => {
+			const i = n.get(t.collectionGroup);
+			return (i ? PersistencePromise.resolve(i) : this.getFieldIndexes(e, t.collectionGroup)).next(((i) => (n.set(t.collectionGroup, i), PersistencePromise.forEach(i, ((n) => this.B_(e, t, n).next(((t) => {
+				const i = this.L_(r, n);
+				return t.isEqual(i) ? PersistencePromise.resolve() : this.U_(e, r, n, t, i);
+			})))))));
+		}));
+	}
+	k_(e, t, n, r) {
+		return __PRIVATE_indexEntriesStore(e).put(r.u_(this.uid, this.C_(n, t.key), t.key));
+	}
+	Q_(e, t, n, r) {
+		return __PRIVATE_indexEntriesStore(e).delete(r.c_(this.uid, this.C_(n, t.key), t.key));
+	}
+	B_(e, t, n) {
+		const r = __PRIVATE_indexEntriesStore(e);
+		let i = new SortedSet(__PRIVATE_indexEntryComparator);
+		return r._i({
+			index: Tr,
+			range: IDBKeyRange.only([
+				n.indexId,
+				this.uid,
+				__PRIVATE_encodeKeySafeBytes(this.C_(n, t))
+			])
+		}, ((e, r) => {
+			i = i.add(new __PRIVATE_IndexEntry(n.indexId, t, __PRIVATE_decodeKeySafeBytes(r.arrayValue), __PRIVATE_decodeKeySafeBytes(r.directionalValue)));
+		})).next((() => i));
+	}
+	/** Creates the index entries for the given document. */ L_(e, t) {
+		let n = new SortedSet(__PRIVATE_indexEntryComparator);
+		const r = this.D_(t, e);
+		if (null == r) return n;
+		const i = __PRIVATE_fieldIndexGetArraySegment(t);
+		if (null != i) {
+			const s = e.data.field(i.fieldPath);
+			if (isArray(s)) for (const i of s.arrayValue.values || []) n = n.add(new __PRIVATE_IndexEntry(t.indexId, e.key, this.S_(i), r));
+		} else n = n.add(new __PRIVATE_IndexEntry(t.indexId, e.key, Or, r));
+		return n;
+	}
+	/**
+	* Updates the index entries for the provided document by deleting entries
+	* that are no longer referenced in `newEntries` and adding all newly added
+	* entries.
+	*/ U_(e, t, n, r, i) {
+		__PRIVATE_logDebug(Fr, "Updating index entries for document '%s'", t.key);
+		const s = [];
+		return function __PRIVATE_diffSortedSets(e, t, n, r, i) {
+			const s = e.getIterator(), _ = t.getIterator();
+			let o = __PRIVATE_advanceIterator(s), a = __PRIVATE_advanceIterator(_);
+			for (; o || a;) {
+				let e = false, t = false;
+				if (o && a) {
+					const r = n(o, a);
+					r < 0 ? t = true : r > 0 && (e = true);
+				} else null != o ? t = true : e = true;
+				e ? (r(a), a = __PRIVATE_advanceIterator(_)) : t ? (i(o), o = __PRIVATE_advanceIterator(s)) : (o = __PRIVATE_advanceIterator(s), a = __PRIVATE_advanceIterator(_));
+			}
+		}(r, i, __PRIVATE_indexEntryComparator, ((r) => {
+			s.push(this.k_(e, t, n, r));
+		}), ((r) => {
+			s.push(this.Q_(e, t, n, r));
+		})), PersistencePromise.waitFor(s);
+	}
+	N_(e) {
+		let t = 1;
+		return __PRIVATE_indexStateStore(e)._i({
+			index: cr,
+			reverse: true,
+			range: IDBKeyRange.upperBound([this.uid, Number.MAX_SAFE_INTEGER])
+		}, ((e, n, r) => {
+			r.done(), t = n.sequenceNumber + 1;
+		})).next((() => t));
+	}
+	/**
+	* Returns a new set of IDB ranges that splits the existing range and excludes
+	* any values that match the `notInValue` from these ranges. As an example,
+	* '[foo > 2 && foo != 3]` becomes  `[foo > 2 && < 3, foo > 3]`.
+	*/ createRange(e, t, n) {
+		n = n.sort(((e, t) => __PRIVATE_indexEntryComparator(e, t))).filter(((e, t, n) => !t || 0 !== __PRIVATE_indexEntryComparator(e, n[t - 1])));
+		const r = [];
+		r.push(e);
+		for (const i of n) {
+			const n = __PRIVATE_indexEntryComparator(i, e), s = __PRIVATE_indexEntryComparator(i, t);
+			if (0 === n) r[0] = e.a_();
+			else if (n > 0 && s < 0) r.push(i), r.push(i.a_());
+			else if (s > 0) break;
+		}
+		r.push(t);
+		const i = [];
+		for (let e = 0; e < r.length; e += 2) {
+			if (this.q_(r[e], r[e + 1])) return [];
+			const t = r[e].c_(this.uid, Or, DocumentKey.empty()), n = r[e + 1].c_(this.uid, Or, DocumentKey.empty());
+			i.push(IDBKeyRange.bound(t, n));
+		}
+		return i;
+	}
+	q_(e, t) {
+		return __PRIVATE_indexEntryComparator(e, t) > 0;
+	}
+	getMinOffsetFromCollectionGroup(e, t) {
+		return this.getFieldIndexes(e, t).next(__PRIVATE_getMinOffsetFromFieldIndexes);
+	}
+	getMinOffset(e, t) {
+		return PersistencePromise.mapArray(this.p_(t), ((t) => this.g_(e, t).next(((e) => e || fail(44426))))).next(__PRIVATE_getMinOffsetFromFieldIndexes);
+	}
+};
+/**
+* Helper to get a typed SimpleDbStore for the collectionParents
+* document store.
+*/ function __PRIVATE_collectionParentsStore(e) {
+	return __PRIVATE_getStore(e, Hn);
+}
+/**
+* Helper to get a typed SimpleDbStore for the index entry object store.
+*/ function __PRIVATE_indexEntriesStore(e) {
+	return __PRIVATE_getStore(e, Er);
+}
+/**
+* Helper to get a typed SimpleDbStore for the index configuration object store.
+*/ function __PRIVATE_indexConfigurationStore(e) {
+	return __PRIVATE_getStore(e, rr);
+}
+/**
+* Helper to get a typed SimpleDbStore for the index state object store.
+*/ function __PRIVATE_indexStateStore(e) {
+	return __PRIVATE_getStore(e, ar);
+}
+function __PRIVATE_getMinOffsetFromFieldIndexes(e) {
+	__PRIVATE_hardAssert(0 !== e.length, 28825);
+	let t = e[0].indexState.offset, n = t.largestBatchId;
+	for (let r = 1; r < e.length; r++) {
+		const i = e[r].indexState.offset;
+		__PRIVATE_indexOffsetComparator(i, t) < 0 && (t = i), n < i.largestBatchId && (n = i.largestBatchId);
+	}
+	return new IndexOffset(t.readTime, t.documentKey, n);
+}
 /**
 * @license
 * Copyright 2017 Google LLC
@@ -36191,7 +38560,152 @@ var __PRIVATE_TargetIdGenerator = class __PRIVATE_TargetIdGenerator {
 * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 * See the License for the specific language governing permissions and
 * limitations under the License.
-*/
+*/ var __PRIVATE_IndexedDbTargetCache = class {
+	constructor(e, t) {
+		this.referenceDelegate = e, this.serializer = t;
+	}
+	allocateTargetId(e) {
+		return this.j_(e).next(((t) => {
+			return t.highestTargetId = new __PRIVATE_TargetIdGenerator(t.highestTargetId).next(), this.z_(e, t).next((() => t.highestTargetId));
+		}));
+	}
+	getLastRemoteSnapshotVersion(e) {
+		return this.j_(e).next(((e) => SnapshotVersion.fromTimestamp(new Timestamp(e.lastRemoteSnapshotVersion.seconds, e.lastRemoteSnapshotVersion.nanoseconds))));
+	}
+	getHighestSequenceNumber(e) {
+		return this.j_(e).next(((e) => e.highestListenSequenceNumber));
+	}
+	setTargetsMetadata(e, t, n) {
+		return this.j_(e).next(((r) => (r.highestListenSequenceNumber = t, n && (r.lastRemoteSnapshotVersion = n.toTimestamp()), t > r.highestListenSequenceNumber && (r.highestListenSequenceNumber = t), this.z_(e, r))));
+	}
+	addTargetData(e, t) {
+		return this.H_(e, t).next((() => this.j_(e).next(((n) => (n.targetCount += 1, this.J_(t, n), this.z_(e, n))))));
+	}
+	updateTargetData(e, t) {
+		return this.H_(e, t);
+	}
+	removeTargetData(e, t) {
+		return this.removeMatchingKeysForTargetId(e, t.targetId).next((() => __PRIVATE_targetsStore(e).delete(t.targetId))).next((() => this.j_(e))).next(((t) => (__PRIVATE_hardAssert(t.targetCount > 0, 8065), t.targetCount -= 1, this.z_(e, t))));
+	}
+	/**
+	* Drops any targets with sequence number less than or equal to the upper bound, excepting those
+	* present in `activeTargetIds`. Document associations for the removed targets are also removed.
+	* Returns the number of targets removed.
+	*/ removeTargets(e, t, n) {
+		let r = 0;
+		const i = [];
+		return __PRIVATE_targetsStore(e)._i(((s, _) => {
+			const o = __PRIVATE_fromDbTarget(this.serializer, _);
+			o.sequenceNumber <= t && null === n.get(o.targetId) && (r++, i.push(this.removeTargetData(e, o)));
+		})).next((() => PersistencePromise.waitFor(i))).next((() => r));
+	}
+	/**
+	* Call provided function with each `TargetData` that we have cached.
+	*/ forEachTarget(e, t) {
+		return __PRIVATE_targetsStore(e)._i(((e, n) => {
+			t(__PRIVATE_fromDbTarget(this.serializer, n));
+		}));
+	}
+	j_(e) {
+		return __PRIVATE_globalTargetStore(e).get(jn).next(((e) => (__PRIVATE_hardAssert(null !== e, 2888), e)));
+	}
+	z_(e, t) {
+		return __PRIVATE_globalTargetStore(e).put(jn, t);
+	}
+	H_(e, t) {
+		return __PRIVATE_targetsStore(e).put(__PRIVATE_toDbTarget(this.serializer, t));
+	}
+	/**
+	* In-place updates the provided metadata to account for values in the given
+	* TargetData. Saving is done separately. Returns true if there were any
+	* changes to the metadata.
+	*/ J_(e, t) {
+		let n = false;
+		return e.targetId > t.highestTargetId && (t.highestTargetId = e.targetId, n = true), e.sequenceNumber > t.highestListenSequenceNumber && (t.highestListenSequenceNumber = e.sequenceNumber, n = true), n;
+	}
+	getTargetCount(e) {
+		return this.j_(e).next(((e) => e.targetCount));
+	}
+	getTargetData(e, t) {
+		const n = __PRIVATE_canonifyTargetOrPipeline(t), r = IDBKeyRange.bound([n, Number.NEGATIVE_INFINITY], [n, Number.POSITIVE_INFINITY]);
+		let i = null;
+		return __PRIVATE_targetsStore(e)._i({
+			range: r,
+			index: kn
+		}, ((e, n, r) => {
+			const s = __PRIVATE_fromDbTarget(this.serializer, n);
+			__PRIVATE_targetOrPipelineEqual(t, s.target) && (i = s, r.done());
+		})).next((() => i));
+	}
+	addMatchingKeys(e, t, n) {
+		const r = [], i = __PRIVATE_documentTargetStore(e);
+		return t.forEach(((t) => {
+			const s = __PRIVATE_encodeResourcePath(t.path);
+			r.push(i.put({
+				targetId: n,
+				path: s
+			})), r.push(this.referenceDelegate.addReference(e, n, t));
+		})), PersistencePromise.waitFor(r);
+	}
+	removeMatchingKeys(e, t, n) {
+		const r = __PRIVATE_documentTargetStore(e);
+		return PersistencePromise.forEach(t, ((t) => {
+			const i = __PRIVATE_encodeResourcePath(t.path);
+			return PersistencePromise.waitFor([r.delete([n, i]), this.referenceDelegate.removeReference(e, n, t)]);
+		}));
+	}
+	removeMatchingKeysForTargetId(e, t) {
+		const n = __PRIVATE_documentTargetStore(e), r = IDBKeyRange.bound([t], [t + 1], false, true);
+		return n.delete(r);
+	}
+	getMatchingKeysForTargetId(e, t) {
+		const n = IDBKeyRange.bound([t], [t + 1], false, true), r = __PRIVATE_documentTargetStore(e);
+		let i = __PRIVATE_documentKeySet();
+		return r._i({
+			range: n,
+			si: true
+		}, ((e, t, n) => {
+			const s = new DocumentKey(__PRIVATE_decodeResourcePath(e[1]));
+			i = i.add(s);
+		})).next((() => i));
+	}
+	containsKey(e, t) {
+		const n = __PRIVATE_encodeResourcePath(t.path), r = IDBKeyRange.bound([n], [__PRIVATE_immediateSuccessor(n)], false, true);
+		let i = 0;
+		return __PRIVATE_documentTargetStore(e)._i({
+			index: Wn,
+			si: true,
+			range: r
+		}, (([e, t], n, r) => {
+			0 !== e && (i++, r.done());
+		})).next((() => i > 0));
+	}
+	/**
+	* Looks up a TargetData entry by target ID.
+	*
+	* @param targetId - The target ID of the TargetData entry to look up.
+	* @returns The cached TargetData entry, or null if the cache has no entry for
+	* the target.
+	*/
+	Mt(e, t) {
+		return __PRIVATE_targetsStore(e).get(t).next(((e) => e ? __PRIVATE_fromDbTarget(this.serializer, e) : null));
+	}
+};
+/**
+* Helper to get a typed SimpleDbStore for the queries object store.
+*/ function __PRIVATE_targetsStore(e) {
+	return __PRIVATE_getStore(e, Un);
+}
+/**
+* Helper to get a typed SimpleDbStore for the target globals object store.
+*/ function __PRIVATE_globalTargetStore(e) {
+	return __PRIVATE_getStore(e, zn);
+}
+/**
+* Helper to get a typed SimpleDbStore for the document target object store.
+*/ function __PRIVATE_documentTargetStore(e) {
+	return __PRIVATE_getStore(e, qn);
+}
 /**
 * @license
 * Copyright 2020 Google LLC
@@ -36208,6 +38722,97 @@ var __PRIVATE_TargetIdGenerator = class __PRIVATE_TargetIdGenerator {
 * See the License for the specific language governing permissions and
 * limitations under the License.
 */
+/** Provides LRU functionality for IndexedDB persistence. */ var __PRIVATE_IndexedDbLruDelegateImpl = class {
+	constructor(e, t) {
+		this.db = e, this.garbageCollector = __PRIVATE_newLruGarbageCollector(this, t);
+	}
+	Pi(e) {
+		const t = this.Y_(e);
+		return this.db.getTargetCache().getTargetCount(e).next(((e) => t.next(((t) => e + t))));
+	}
+	Y_(e) {
+		let t = 0;
+		return this.Ii(e, ((e) => {
+			t++;
+		})).next((() => t));
+	}
+	forEachTarget(e, t) {
+		return this.db.getTargetCache().forEachTarget(e, t);
+	}
+	Ii(e, t) {
+		return this.Z_(e, ((e, n) => t(n)));
+	}
+	addReference(e, t, n) {
+		return __PRIVATE_writeSentinelKey(e, n);
+	}
+	removeReference(e, t, n) {
+		return __PRIVATE_writeSentinelKey(e, n);
+	}
+	removeTargets(e, t, n) {
+		return this.db.getTargetCache().removeTargets(e, t, n);
+	}
+	markPotentiallyOrphaned(e, t) {
+		return __PRIVATE_writeSentinelKey(e, t);
+	}
+	/**
+	* Returns true if anything would prevent this document from being garbage
+	* collected, given that the document in question is not present in any
+	* targets and has a sequence number less than or equal to the upper bound for
+	* the collection run.
+	*/ X_(e, t) {
+		return function __PRIVATE_mutationQueuesContainKey(e, t) {
+			let n = false;
+			return __PRIVATE_mutationQueuesStore(e).oi(((r) => __PRIVATE_mutationQueueContainsKey(e, r, t).next(((e) => (e && (n = true), PersistencePromise.resolve(!e)))))).next((() => n));
+		}(e, t);
+	}
+	removeOrphanedDocuments(e, t) {
+		const n = this.db.getRemoteDocumentCache().newChangeBuffer(), r = [];
+		let i = 0;
+		return this.Z_(e, ((s, _) => {
+			if (_ <= t) {
+				const t = this.X_(e, s).next(((t) => {
+					if (!t) return i++, n.getEntry(e, s).next((() => (n.removeEntry(s, SnapshotVersion.min()), __PRIVATE_documentTargetStore(e).delete(function __PRIVATE_sentinelKey$1(e) {
+						return [0, __PRIVATE_encodeResourcePath(e.path)];
+					}(s)))));
+				}));
+				r.push(t);
+			}
+		})).next((() => PersistencePromise.waitFor(r))).next((() => n.apply(e))).next((() => i));
+	}
+	removeTarget(e, t) {
+		const n = t.withSequenceNumber(e.currentSequenceNumber);
+		return this.db.getTargetCache().updateTargetData(e, n);
+	}
+	updateLimboDocument(e, t) {
+		return __PRIVATE_writeSentinelKey(e, t);
+	}
+	/**
+	* Call provided function for each document in the cache that is 'orphaned'. Orphaned
+	* means not a part of any target, so the only entry in the target-document index for
+	* that document will be the sentinel row (targetId 0), which will also have the sequence
+	* number for the last time the document was accessed.
+	*/ Z_(e, t) {
+		const n = __PRIVATE_documentTargetStore(e);
+		let r, i = __PRIVATE_ListenSequence.Br;
+		return n._i({ index: Wn }, (([e, n], { path: s, sequenceNumber: _ }) => {
+			0 === e ? (i !== __PRIVATE_ListenSequence.Br && t(new DocumentKey(__PRIVATE_decodeResourcePath(r)), i), i = _, r = s) : i = __PRIVATE_ListenSequence.Br;
+		})).next((() => {
+			i !== __PRIVATE_ListenSequence.Br && t(new DocumentKey(__PRIVATE_decodeResourcePath(r)), i);
+		}));
+	}
+	getCacheSize(e) {
+		return this.db.getRemoteDocumentCache().getSize(e);
+	}
+};
+function __PRIVATE_writeSentinelKey(e, t) {
+	return __PRIVATE_documentTargetStore(e).put(function __PRIVATE_sentinelRow(e, t) {
+		return {
+			targetId: 0,
+			path: __PRIVATE_encodeResourcePath(e.path),
+			sequenceNumber: t
+		};
+	}(t, e.currentSequenceNumber));
+}
 // Copyright 2024 Google LLC* @license
 function __PRIVATE_runPipeline(e, t) {
 	let n = t;
@@ -36382,6 +38987,281 @@ function __PRIVATE_getLastEffectiveLimit(e) {
 * See the License for the specific language governing permissions and
 * limitations under the License.
 */
+/**
+* The RemoteDocumentCache for IndexedDb. To construct, invoke
+* `newIndexedDbRemoteDocumentCache()`.
+*/ var __PRIVATE_IndexedDbRemoteDocumentCacheImpl = class {
+	constructor(e) {
+		this.serializer = e;
+	}
+	setIndexManager(e) {
+		this.indexManager = e;
+	}
+	/**
+	* Adds the supplied entries to the cache.
+	*
+	* All calls of `addEntry` are required to go through the RemoteDocumentChangeBuffer
+	* returned by `newChangeBuffer()` to ensure proper accounting of metadata.
+	*/ addEntry(e, t, n) {
+		return __PRIVATE_remoteDocumentsStore(e).put(n);
+	}
+	/**
+	* Removes a document from the cache.
+	*
+	* All calls of `removeEntry`  are required to go through the RemoteDocumentChangeBuffer
+	* returned by `newChangeBuffer()` to ensure proper accounting of metadata.
+	*/ removeEntry(e, t, n) {
+		return __PRIVATE_remoteDocumentsStore(e).delete(
+			/**
+			* Returns a key that can be used for document lookups via the primary key of
+			* the DbRemoteDocument object store.
+			*/
+			function __PRIVATE_dbReadTimeKey(e, t) {
+				const n = e.path.toArray();
+				return [
+					n.slice(0, n.length - 2),
+					n[n.length - 2],
+					__PRIVATE_toDbTimestampKey(t),
+					n[n.length - 1]
+				];
+			}(t, n)
+		);
+	}
+	/**
+	* Updates the current cache size.
+	*
+	* Callers to `addEntry()` and `removeEntry()` *must* call this afterwards to update the
+	* cache's metadata.
+	*/ updateMetadata(e, t) {
+		return this.getMetadata(e).next(((n) => (n.byteSize += t, this.no(e, n))));
+	}
+	getEntry(e, t) {
+		let n = MutableDocument.newInvalidDocument(t);
+		return __PRIVATE_remoteDocumentsStore(e)._i({
+			index: On,
+			range: IDBKeyRange.only(__PRIVATE_dbKey(t))
+		}, ((e, r) => {
+			n = this.ro(t, r);
+		})).next((() => n));
+	}
+	/**
+	* Looks up an entry in the cache.
+	*
+	* @param documentKey - The key of the entry to look up.
+	* @returns The cached document entry and its size.
+	*/ io(e, t) {
+		let n = {
+			size: 0,
+			document: MutableDocument.newInvalidDocument(t)
+		};
+		return __PRIVATE_remoteDocumentsStore(e)._i({
+			index: On,
+			range: IDBKeyRange.only(__PRIVATE_dbKey(t))
+		}, ((e, r) => {
+			n = {
+				document: this.ro(t, r),
+				size: __PRIVATE_dbDocumentSize(r)
+			};
+		})).next((() => n));
+	}
+	getEntries(e, t) {
+		let n = __PRIVATE_mutableDocumentMap();
+		return this.so(e, t, ((e, t) => {
+			const r = this.ro(e, t);
+			n = n.insert(e, r);
+		})).next((() => n));
+	}
+	getAllEntries(e) {
+		let t = __PRIVATE_mutableDocumentMap();
+		return __PRIVATE_remoteDocumentsStore(e)._i(((e, n) => {
+			const r = this.ro(DocumentKey.fromSegments(n.prefixPath.concat(n.collectionGroup, n.documentId)), n);
+			t = t.insert(r.key, r);
+		})).next((() => t));
+	}
+	/**
+	* Looks up several entries in the cache.
+	*
+	* @param documentKeys - The set of keys entries to look up.
+	* @returns A map of documents indexed by key and a map of sizes indexed by
+	*     key (zero if the document does not exist).
+	*/ _o(e, t) {
+		let n = __PRIVATE_mutableDocumentMap(), r = new SortedMap(DocumentKey.comparator);
+		return this.so(e, t, ((e, t) => {
+			const i = this.ro(e, t);
+			n = n.insert(e, i), r = r.insert(e, __PRIVATE_dbDocumentSize(t));
+		})).next((() => ({
+			documents: n,
+			oo: r
+		})));
+	}
+	so(e, t, n) {
+		if (t.isEmpty()) return PersistencePromise.resolve();
+		let r = new SortedSet(__PRIVATE_dbKeyComparator);
+		t.forEach(((e) => r = r.add(e)));
+		const i = IDBKeyRange.bound(__PRIVATE_dbKey(r.first()), __PRIVATE_dbKey(r.last())), s = r.getIterator();
+		let _ = s.getNext();
+		return __PRIVATE_remoteDocumentsStore(e)._i({
+			index: On,
+			range: i
+		}, ((e, t, r) => {
+			const i = DocumentKey.fromSegments([
+				...t.prefixPath,
+				t.collectionGroup,
+				t.documentId
+			]);
+			for (; _ && __PRIVATE_dbKeyComparator(_, i) < 0;) n(_, null), _ = s.getNext();
+			_ && _.isEqual(i) && (n(_, t), _ = s.hasNext() ? s.getNext() : null), _ ? r.ei(__PRIVATE_dbKey(_)) : r.done();
+		})).next((() => {
+			for (; _;) n(_, null), _ = s.hasNext() ? s.getNext() : null;
+		}));
+	}
+	getDocumentsMatchingQuery(e, t, n, r, i) {
+		const s = __PRIVATE_isPipeline(t) ? ResourcePath.fromString(getPipelineCollection(t)) : t.path, _ = [
+			s.popLast().toArray(),
+			s.lastSegment(),
+			__PRIVATE_toDbTimestampKey(n.readTime),
+			n.documentKey.path.isEmpty() ? "" : n.documentKey.path.lastSegment()
+		], o = [
+			s.popLast().toArray(),
+			s.lastSegment(),
+			[Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER],
+			""
+		];
+		return __PRIVATE_remoteDocumentsStore(e).ti(IDBKeyRange.bound(_, o, true)).next(((e) => {
+			i?.incrementDocumentReadCount(e.length);
+			let n = __PRIVATE_mutableDocumentMap();
+			for (const i of e) {
+				const e = this.ro(DocumentKey.fromSegments(i.prefixPath.concat(i.collectionGroup, i.documentId)), i);
+				e.isFoundDocument() && (__PRIVATE_queryOrPipelineMatches(t, e) || r.has(e.key)) && (n = n.insert(e.key, e));
+			}
+			return n;
+		}));
+	}
+	getAllFromCollectionGroup(e, t, n, r) {
+		let i = __PRIVATE_mutableDocumentMap();
+		const s = __PRIVATE_dbCollectionGroupKey(t, n), _ = __PRIVATE_dbCollectionGroupKey(t, IndexOffset.max());
+		return __PRIVATE_remoteDocumentsStore(e)._i({
+			index: Nn,
+			range: IDBKeyRange.bound(s, _, true)
+		}, ((e, t, n) => {
+			const s = this.ro(DocumentKey.fromSegments(t.prefixPath.concat(t.collectionGroup, t.documentId)), t);
+			i = i.insert(s.key, s), i.size === r && n.done();
+		})).next((() => i));
+	}
+	newChangeBuffer(e) {
+		return new __PRIVATE_IndexedDbRemoteDocumentChangeBuffer(this, !!e && e.trackRemovals);
+	}
+	getSize(e) {
+		return this.getMetadata(e).next(((e) => e.byteSize));
+	}
+	getMetadata(e) {
+		return __PRIVATE_documentGlobalStore(e).get($n).next(((e) => (__PRIVATE_hardAssert(!!e, 20021), e)));
+	}
+	no(e, t) {
+		return __PRIVATE_documentGlobalStore(e).put($n, t);
+	}
+	/**
+	* Decodes `dbRemoteDoc` and returns the document (or an invalid document if
+	* the document corresponds to the format used for sentinel deletes).
+	*/ ro(e, t) {
+		if (t) {
+			const e = __PRIVATE_fromDbRemoteDocument(this.serializer, t);
+			if (!(e.isNoDocument() && e.version.isEqual(SnapshotVersion.min()))) return e;
+		}
+		return MutableDocument.newInvalidDocument(e);
+	}
+};
+/** Creates a new IndexedDbRemoteDocumentCache. */ function __PRIVATE_newIndexedDbRemoteDocumentCache(e) {
+	return new __PRIVATE_IndexedDbRemoteDocumentCacheImpl(e);
+}
+/**
+* Handles the details of adding and updating documents in the IndexedDbRemoteDocumentCache.
+*
+* Unlike the MemoryRemoteDocumentChangeBuffer, the IndexedDb implementation computes the size
+* delta for all submitted changes. This avoids having to re-read all documents from IndexedDb
+* when we apply the changes.
+*/ var __PRIVATE_IndexedDbRemoteDocumentChangeBuffer = class extends RemoteDocumentChangeBuffer {
+	/**
+	* @param documentCache - The IndexedDbRemoteDocumentCache to apply the changes to.
+	* @param trackRemovals - Whether to create sentinel deletes that can be tracked by
+	* `getNewDocumentChanges()`.
+	*/
+	constructor(e, t) {
+		super(), this.ao = e, this.trackRemovals = t, this.uo = new ObjectMap(((e) => e.toString()), ((e, t) => e.isEqual(t)));
+	}
+	applyChanges(e) {
+		const t = [];
+		let n = 0, r = new SortedSet(((e, t) => __PRIVATE_primitiveComparator(e.canonicalString(), t.canonicalString())));
+		return this.changes.forEach(((i, s) => {
+			const _ = this.uo.get(i);
+			if (t.push(this.ao.removeEntry(e, i, _.readTime)), s.isValidDocument()) {
+				const o = __PRIVATE_toDbRemoteDocument(this.ao.serializer, s);
+				r = r.add(i.path.popLast());
+				const a = __PRIVATE_dbDocumentSize(o);
+				n += a - _.size, t.push(this.ao.addEntry(e, i, o));
+			} else if (n -= _.size, this.trackRemovals) {
+				const n = __PRIVATE_toDbRemoteDocument(this.ao.serializer, s.convertToNoDocument(SnapshotVersion.min()));
+				t.push(this.ao.addEntry(e, i, n));
+			}
+		})), r.forEach(((n) => {
+			t.push(this.ao.indexManager.addToCollectionParentIndex(e, n));
+		})), t.push(this.ao.updateMetadata(e, n)), PersistencePromise.waitFor(t);
+	}
+	getFromCache(e, t) {
+		return this.ao.io(e, t).next(((e) => (this.uo.set(t, {
+			size: e.size,
+			readTime: e.document.readTime
+		}), e.document)));
+	}
+	getAllFromCache(e, t) {
+		return this.ao._o(e, t).next((({ documents: e, oo: t }) => (t.forEach(((t, n) => {
+			this.uo.set(t, {
+				size: n,
+				readTime: e.get(t).readTime
+			});
+		})), e)));
+	}
+};
+function __PRIVATE_documentGlobalStore(e) {
+	return __PRIVATE_getStore(e, Ln);
+}
+/**
+* Helper to get a typed SimpleDbStore for the remoteDocuments object store.
+*/ function __PRIVATE_remoteDocumentsStore(e) {
+	return __PRIVATE_getStore(e, Cn);
+}
+/**
+* Returns a key that can be used for document lookups on the
+* `DbRemoteDocumentDocumentKeyIndex` index.
+*/ function __PRIVATE_dbKey(e) {
+	const t = e.path.toArray();
+	return [
+		t.slice(0, t.length - 2),
+		t[t.length - 2],
+		t[t.length - 1]
+	];
+}
+function __PRIVATE_dbCollectionGroupKey(e, t) {
+	const n = t.documentKey.path.toArray();
+	return [
+		e,
+		__PRIVATE_toDbTimestampKey(t.readTime),
+		n.slice(0, n.length - 2),
+		n.length > 0 ? n[n.length - 1] : ""
+	];
+}
+/**
+* Comparator that compares document keys according to the primary key sorting
+* used by the `DbRemoteDocumentDocument` store (by prefix path, collection id
+* and then document ID).
+*
+* Visible for testing.
+*/ function __PRIVATE_dbKeyComparator(e, t) {
+	const n = e.path.toArray(), r = t.path.toArray();
+	let i = 0;
+	for (let e = 0; e < n.length - 2 && e < r.length - 2; ++e) if (i = __PRIVATE_primitiveComparator(n[e], r[e]), i) return i;
+	return i = __PRIVATE_primitiveComparator(n.length, r.length), i || (i = __PRIVATE_primitiveComparator(n[n.length - 2], r[r.length - 2]), i || __PRIVATE_primitiveComparator(n[n.length - 1], r[r.length - 1]));
+}
 /**
 * @license
 * Copyright 2017 Google LLC
@@ -37504,22 +40384,559 @@ var __PRIVATE_MemoryLruDelegate = class __PRIVATE_MemoryLruDelegate {
 * See the License for the specific language governing permissions and
 * limitations under the License.
 */
+/** Performs database creation and schema upgrades. */ var __PRIVATE_SchemaConverter = class {
+	constructor(e) {
+		this.serializer = e;
+	}
+	/**
+	* Performs database creation and schema upgrades.
+	*
+	* Note that in production, this method is only ever used to upgrade the schema
+	* to SCHEMA_VERSION. Different values of toVersion are only used for testing
+	* and local feature development.
+	*/ jr(e, t, n, r) {
+		const i = new __PRIVATE_SimpleDbTransaction("createOrUpgrade", t);
+		n < 1 && r >= 1 && (function __PRIVATE_createPrimaryClientStore(e) {
+			e.createObjectStore(mn);
+		}(e), function __PRIVATE_createMutationQueue(e) {
+			e.createObjectStore(gn, { keyPath: yn });
+			e.createObjectStore(wn, {
+				keyPath: bn,
+				autoIncrement: true
+			}).createIndex(Sn, xn, { unique: true }), e.createObjectStore(Dn);
+		}(e), __PRIVATE_createQueryCache(e), function __PRIVATE_createLegacyRemoteDocumentCache(e) {
+			e.createObjectStore(fn);
+		}(e));
+		let s = PersistencePromise.resolve();
+		return n < 3 && r >= 3 && (0 !== n && (function __PRIVATE_dropQueryCache(e) {
+			e.deleteObjectStore(qn), e.deleteObjectStore(Un), e.deleteObjectStore(zn);
+		}(e), __PRIVATE_createQueryCache(e)), s = s.next((() => function __PRIVATE_writeEmptyTargetGlobalEntry(e) {
+			const t = e.store(zn), n = {
+				highestTargetId: 0,
+				highestListenSequenceNumber: 0,
+				lastRemoteSnapshotVersion: SnapshotVersion.min().toTimestamp(),
+				targetCount: 0
+			};
+			return t.put(jn, n);
+		}(i)))), n < 4 && r >= 4 && (0 !== n && (s = s.next((() => function __PRIVATE_upgradeMutationBatchSchemaAndMigrateData(e, t) {
+			return t.store(wn).ti().next(((n) => {
+				e.deleteObjectStore(wn);
+				e.createObjectStore(wn, {
+					keyPath: bn,
+					autoIncrement: true
+				}).createIndex(Sn, xn, { unique: true });
+				const r = t.store(wn), i = n.map(((e) => r.put(e)));
+				return PersistencePromise.waitFor(i);
+			}));
+		}(e, i)))), s = s.next((() => {
+			(function __PRIVATE_createClientMetadataStore(e) {
+				e.createObjectStore(Yn, { keyPath: Zn });
+			})(e);
+		}))), n < 5 && r >= 5 && (s = s.next((() => this.Xo(i)))), n < 6 && r >= 6 && (s = s.next((() => (function __PRIVATE_createDocumentGlobalStore(e) {
+			e.createObjectStore(Ln);
+		}(e), this.ea(i))))), n < 7 && r >= 7 && (s = s.next((() => this.ta(i)))), n < 8 && r >= 8 && (s = s.next((() => this.na(e, i)))), n < 9 && r >= 9 && (s = s.next((() => {
+			(function __PRIVATE_dropRemoteDocumentChangesStore(e) {
+				e.objectStoreNames.contains("remoteDocumentChanges") && e.deleteObjectStore("remoteDocumentChanges");
+			})(e);
+		}))), n < 10 && r >= 10 && (s = s.next((() => this.ra(i)))), n < 11 && r >= 11 && (s = s.next((() => {
+			(function __PRIVATE_createBundlesStore(e) {
+				e.createObjectStore(Xn, { keyPath: er });
+			})(e), function __PRIVATE_createNamedQueriesStore(e) {
+				e.createObjectStore(tr, { keyPath: nr });
+			}(e);
+		}))), n < 12 && r >= 12 && (s = s.next((() => {
+			(function __PRIVATE_createDocumentOverlayStore(e) {
+				const t = e.createObjectStore(Ir, { keyPath: Rr });
+				t.createIndex(Ar, Vr, { unique: false }), t.createIndex(dr, fr, { unique: false });
+			})(e);
+		}))), n < 13 && r >= 13 && (s = s.next((() => function __PRIVATE_createRemoteDocumentCache(e) {
+			const t = e.createObjectStore(Cn, { keyPath: Fn });
+			t.createIndex(On, Mn), t.createIndex(Nn, Bn);
+		}(e))).next((() => this.ia(e, i))).next((() => e.deleteObjectStore(fn)))), n < 14 && r >= 14 && (s = s.next((() => this.sa(e, i)))), n < 15 && r >= 15 && (s = s.next((() => function __PRIVATE_createFieldIndex(e) {
+			e.createObjectStore(rr, {
+				keyPath: ir,
+				autoIncrement: true
+			}).createIndex(sr, _r, { unique: false });
+			e.createObjectStore(ar, { keyPath: ur }).createIndex(cr, lr, { unique: false });
+			e.createObjectStore(Er, { keyPath: hr }).createIndex(Tr, Pr, { unique: false });
+		}(e)))), n < 16 && r >= 16 && (s = s.next((() => {
+			t.objectStore(ar).clear();
+		})).next((() => {
+			t.objectStore(Er).clear();
+		}))), n < 17 && r >= 17 && (s = s.next((() => {
+			(function __PRIVATE_createGlobalsStore(e) {
+				e.createObjectStore(mr, { keyPath: pr });
+			})(e);
+		}))), n < 18 && r >= 18 && isSafariOrWebkit() && (s = s.next((() => {
+			t.objectStore(ar).clear();
+		})).next((() => {
+			t.objectStore(Er).clear();
+		}))), s;
+	}
+	ea(e) {
+		let t = 0;
+		return e.store(fn)._i(((e, n) => {
+			t += __PRIVATE_dbDocumentSize(n);
+		})).next((() => {
+			const n = { byteSize: t };
+			return e.store(Ln).put($n, n);
+		}));
+	}
+	Xo(e) {
+		const t = e.store(gn), n = e.store(wn);
+		return t.ti().next(((t) => PersistencePromise.forEach(t, ((t) => {
+			const r = IDBKeyRange.bound([t.userId, Je], [t.userId, t.lastAcknowledgedBatchId]);
+			return n.ti(Sn, r).next(((n) => PersistencePromise.forEach(n, ((n) => {
+				__PRIVATE_hardAssert(n.userId === t.userId, 18650, "Cannot process batch from unexpected user", { batchId: n.batchId });
+				const r = __PRIVATE_fromDbMutationBatch(this.serializer, n);
+				return removeMutationBatch(e, t.userId, r).next((() => {}));
+			}))));
+		}))));
+	}
+	/**
+	* Ensures that every document in the remote document cache has a corresponding sentinel row
+	* with a sequence number. Missing rows are given the most recently used sequence number.
+	*/ ta(e) {
+		const t = e.store(qn), n = e.store(fn);
+		return e.store(zn).get(jn).next(((e) => {
+			const r = [];
+			return n._i(((n, i) => {
+				const s = new ResourcePath(n), _ = function __PRIVATE_sentinelKey(e) {
+					return [0, __PRIVATE_encodeResourcePath(e)];
+				}(s);
+				r.push(t.get(_).next(((n) => n ? PersistencePromise.resolve() : ((n) => t.put({
+					targetId: 0,
+					path: __PRIVATE_encodeResourcePath(n),
+					sequenceNumber: e.highestListenSequenceNumber
+				}))(s))));
+			})).next((() => PersistencePromise.waitFor(r)));
+		}));
+	}
+	na(e, t) {
+		e.createObjectStore(Hn, { keyPath: Jn });
+		const n = t.store(Hn), r = new __PRIVATE_MemoryCollectionParentIndex(), addEntry = (e) => {
+			if (r.add(e)) {
+				const t = e.lastSegment(), r = e.popLast();
+				return n.put({
+					collectionId: t,
+					parent: __PRIVATE_encodeResourcePath(r)
+				});
+			}
+		};
+		return t.store(fn)._i({ si: true }, ((e, t) => {
+			const n = new ResourcePath(e);
+			return addEntry(n.popLast());
+		})).next((() => t.store(Dn)._i({ si: true }, (([e, t, n], r) => {
+			const i = __PRIVATE_decodeResourcePath(t);
+			return addEntry(i.popLast());
+		}))));
+	}
+	ra(e) {
+		const t = e.store(Un);
+		return t._i(((e, n) => {
+			const r = __PRIVATE_fromDbTarget(this.serializer, n), i = __PRIVATE_toDbTarget(this.serializer, r);
+			return t.put(i);
+		}));
+	}
+	ia(e, t) {
+		const n = t.store(fn), r = [];
+		return n._i(((e, n) => {
+			const i = t.store(Cn), s = function __PRIVATE_extractKey(e) {
+				return e.document ? new DocumentKey(ResourcePath.fromString(e.document.name).popFirst(5)) : e.noDocument ? DocumentKey.fromSegments(e.noDocument.path) : e.unknownDocument ? DocumentKey.fromSegments(e.unknownDocument.path) : fail(36783);
+			}(n).path.toArray(), _ = {
+				prefixPath: s.slice(0, s.length - 2),
+				collectionGroup: s[s.length - 2],
+				documentId: s[s.length - 1],
+				readTime: n.readTime || [0, 0],
+				unknownDocument: n.unknownDocument,
+				noDocument: n.noDocument,
+				document: n.document,
+				hasCommittedMutations: !!n.hasCommittedMutations
+			};
+			/**
+			* @license
+			* Copyright 2017 Google LLC
+			*
+			* Licensed under the Apache License, Version 2.0 (the "License");
+			* you may not use this file except in compliance with the License.
+			* You may obtain a copy of the License at
+			*
+			*   http://www.apache.org/licenses/LICENSE-2.0
+			*
+			* Unless required by applicable law or agreed to in writing, software
+			* distributed under the License is distributed on an "AS IS" BASIS,
+			* WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+			* See the License for the specific language governing permissions and
+			* limitations under the License.
+			*/
+			r.push(i.put(_));
+		})).next((() => PersistencePromise.waitFor(r)));
+	}
+	sa(e, t) {
+		const n = t.store(wn), r = __PRIVATE_newIndexedDbRemoteDocumentCache(this.serializer), i = new __PRIVATE_MemoryPersistence(__PRIVATE_MemoryEagerDelegate.Ho, this.serializer.Xi);
+		return n.ti().next(((e) => {
+			const n = /* @__PURE__ */ new Map();
+			return e.forEach(((e) => {
+				let t = n.get(e.userId) ?? __PRIVATE_documentKeySet();
+				__PRIVATE_fromDbMutationBatch(this.serializer, e).keys().forEach(((e) => t = t.add(e))), n.set(e.userId, t);
+			})), PersistencePromise.forEach(n, ((e, n) => {
+				const s = new User(n), _ = __PRIVATE_IndexedDbDocumentOverlayCache.ts(this.serializer, s), o = i.getIndexManager(s), a = __PRIVATE_IndexedDbMutationQueue.ts(s, this.serializer, o, i.referenceDelegate);
+				return new LocalDocumentsView(r, a, _, o).recalculateAndSaveOverlaysForDocumentKeys(new __PRIVATE_IndexedDbTransaction(t, __PRIVATE_ListenSequence.Br), e).next();
+			}));
+		}));
+	}
+};
+function __PRIVATE_createQueryCache(e) {
+	e.createObjectStore(qn, { keyPath: Kn }).createIndex(Wn, Gn, { unique: true });
+	e.createObjectStore(Un, { keyPath: "targetId" }).createIndex(kn, Qn, { unique: true }), e.createObjectStore(zn);
+}
+var Mr = "IndexedDbPersistence";
+var Nr = 18e5;
+var Br = 5e3;
+var Lr = "Failed to obtain exclusive access to the persistence layer. To allow shared access, multi-tab synchronization has to be enabled in all tabs. If you are using `experimentalForceOwningTab:true`, make sure that only one tab has persistence enabled at any given time.";
+var $r = "main";
 /**
-* @license
-* Copyright 2017 Google LLC
-*
-* Licensed under the Apache License, Version 2.0 (the "License");
-* you may not use this file except in compliance with the License.
-* You may obtain a copy of the License at
-*
-*   http://www.apache.org/licenses/LICENSE-2.0
-*
-* Unless required by applicable law or agreed to in writing, software
-* distributed under the License is distributed on an "AS IS" BASIS,
-* WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-* See the License for the specific language governing permissions and
-* limitations under the License.
+* Oldest acceptable age in milliseconds for client metadata before the client
+* is considered inactive and its associated data is garbage collected.
 */
+/**
+* An IndexedDB-backed instance of Persistence. Data is stored persistently
+* across sessions.
+*
+* On Web only, the Firestore SDKs support shared access to its persistence
+* layer. This allows multiple browser tabs to read and write to IndexedDb and
+* to synchronize state even without network connectivity. Shared access is
+* currently optional and not enabled unless all clients invoke
+* `enablePersistence()` with `{synchronizeTabs:true}`.
+*
+* In multi-tab mode, if multiple clients are active at the same time, the SDK
+* will designate one client as the "primary client". An effort is made to pick
+* a visible, network-connected and active client, and this client is
+* responsible for letting other clients know about its presence. The primary
+* client writes a unique client-generated identifier (the client ID) to
+* IndexedDb’s "owner" store every 4 seconds. If the primary client fails to
+* update this entry, another client can acquire the lease and take over as
+* primary.
+*
+* Some persistence operations in the SDK are designated as primary-client only
+* operations. This includes the acknowledgment of mutations and all updates of
+* remote documents. The effects of these operations are written to persistence
+* and then broadcast to other tabs via LocalStorage (see
+* `WebStorageSharedClientState`), which then refresh their state from
+* persistence.
+*
+* Similarly, the primary client listens to notifications sent by secondary
+* clients to discover persistence changes written by secondary clients, such as
+* the addition of new mutations and query targets.
+*
+* If multi-tab is not enabled and another tab already obtained the primary
+* lease, IndexedDbPersistence enters a failed state and all subsequent
+* operations will automatically fail.
+*
+* Additionally, there is an optimization so that when a tab is closed, the
+* primary lease is released immediately (this is especially important to make
+* sure that a refreshed tab is able to immediately re-acquire the primary
+* lease). Unfortunately, IndexedDB cannot be reliably used in window.unload
+* since it is an asynchronous API. So in addition to attempting to give up the
+* lease, the leaseholder writes its client ID to a "zombiedClient" entry in
+* LocalStorage which acts as an indicator that another tab should go ahead and
+* take the primary lease immediately regardless of the current lease timestamp.
+*
+* TODO(b/114226234): Remove `synchronizeTabs` section when multi-tab is no
+* longer optional.
+*/
+var __PRIVATE_IndexedDbPersistence = class __PRIVATE_IndexedDbPersistence {
+	constructor(e, t, n, r, i, s, _, o, a, u, c = 18) {
+		if (this.allowTabSynchronization = e, this.persistenceKey = t, this.clientId = n, this.qn = i, this.window = s, this.document = _, this._a = a, this.oa = u, this.aa = c, this.Lo = null, this.$o = false, this.isPrimary = false, this.networkEnabled = true, this.ua = null, this.inForeground = false, this.ca = null, this.la = null, this.Ea = Number.NEGATIVE_INFINITY, this.ha = (e) => Promise.resolve(), !__PRIVATE_IndexedDbPersistence.cn()) throw new J$1(K$1.UNIMPLEMENTED, "This platform is either missing IndexedDB or is known to have an incomplete implementation. Offline persistence has been disabled.");
+		this.referenceDelegate = new __PRIVATE_IndexedDbLruDelegateImpl(this, r), this.Ta = t + $r, this.serializer = new __PRIVATE_LocalSerializer(o), this.Pa = new __PRIVATE_SimpleDb(this.Ta, this.aa, new __PRIVATE_SchemaConverter(this.serializer)), this.Uo = new __PRIVATE_IndexedDbGlobalsCache(), this.ko = new __PRIVATE_IndexedDbTargetCache(this.referenceDelegate, this.serializer), this.remoteDocumentCache = __PRIVATE_newIndexedDbRemoteDocumentCache(this.serializer), this.qo = new __PRIVATE_IndexedDbBundleCache(), this.window && this.window.localStorage ? this.Ia = this.window.localStorage : (this.Ia = null, false === u && __PRIVATE_logError(Mr, "LocalStorage is unavailable. As a result, persistence may not work reliably. In particular enablePersistence() could fail immediately after refreshing the page."));
+	}
+	/**
+	* Attempt to start IndexedDb persistence.
+	*
+	* @returns Whether persistence was enabled.
+	*/ start() {
+		return this.Ra().then((() => {
+			if (!this.isPrimary && !this.allowTabSynchronization) throw new J$1(K$1.FAILED_PRECONDITION, Lr);
+			return this.Aa(), this.Va(), this.da(), this.runTransaction("getHighestListenSequenceNumber", "readonly", ((e) => this.ko.getHighestSequenceNumber(e)));
+		})).then(((e) => {
+			this.Lo = new __PRIVATE_ListenSequence(e, this._a);
+		})).then((() => {
+			this.$o = true;
+		})).catch(((e) => (this.Pa && this.Pa.close(), Promise.reject(e))));
+	}
+	/**
+	* Registers a listener that gets called when the primary state of the
+	* instance changes. Upon registering, this listener is invoked immediately
+	* with the current primary state.
+	*
+	* PORTING NOTE: This is only used for Web multi-tab.
+	*/ fa(e) {
+		return this.ha = async (t) => {
+			if (this.started) return e(t);
+		}, e(this.isPrimary);
+	}
+	/**
+	* Registers a listener that gets called when the database receives a
+	* version change event indicating that it has deleted.
+	*
+	* PORTING NOTE: This is only used for Web multi-tab.
+	*/ setDatabaseDeletedListener(e) {
+		this.Pa.Hr((async (t) => {
+			null === t.newVersion && await e();
+		}));
+	}
+	/**
+	* Adjusts the current network state in the client's metadata, potentially
+	* affecting the primary lease.
+	*
+	* PORTING NOTE: This is only used for Web multi-tab.
+	*/ setNetworkEnabled(e) {
+		this.networkEnabled !== e && (this.networkEnabled = e, this.qn.enqueueAndForget((async () => {
+			this.started && await this.Ra();
+		})));
+	}
+	/**
+	* Updates the client metadata in IndexedDb and attempts to either obtain or
+	* extend the primary lease for the local client. Asynchronously notifies the
+	* primary state listener if the client either newly obtained or released its
+	* primary lease.
+	*/ Ra() {
+		return this.runTransaction("updateClientMetadataAndTryBecomePrimary", "readwrite", ((e) => __PRIVATE_clientMetadataStore(e).put({
+			clientId: this.clientId,
+			updateTimeMs: Date.now(),
+			networkEnabled: this.networkEnabled,
+			inForeground: this.inForeground
+		}).next((() => {
+			if (this.isPrimary) return this.ma(e).next(((e) => {
+				e || (this.isPrimary = false, this.qn.enqueueRetryable((() => this.ha(false))));
+			}));
+		})).next((() => this.pa(e))).next(((t) => this.isPrimary && !t ? this.ga(e).next((() => false)) : !!t && this.ya(e).next((() => true)))))).catch(((e) => {
+			if (__PRIVATE_isIndexedDbTransactionError(e)) return __PRIVATE_logDebug(Mr, "Failed to extend owner lease: ", e), this.isPrimary;
+			if (!this.allowTabSynchronization) throw e;
+			return __PRIVATE_logDebug(Mr, "Releasing owner lease after error during lease refresh", e), false;
+		})).then(((e) => {
+			this.isPrimary !== e && this.qn.enqueueRetryable((() => this.ha(e))), this.isPrimary = e;
+		}));
+	}
+	ma(e) {
+		return __PRIVATE_primaryClientStore(e).get(pn).next(((e) => PersistencePromise.resolve(this.wa(e))));
+	}
+	ba(e) {
+		return __PRIVATE_clientMetadataStore(e).delete(this.clientId);
+	}
+	/**
+	* If the garbage collection threshold has passed, prunes the
+	* RemoteDocumentChanges and the ClientMetadata store based on the last update
+	* time of all clients.
+	*/ async Sa() {
+		if (this.isPrimary && !this.xa(this.Ea, Nr)) {
+			this.Ea = Date.now();
+			const e = await this.runTransaction("maybeGarbageCollectMultiClientState", "readwrite-primary", ((e) => {
+				const t = __PRIVATE_getStore(e, Yn);
+				return t.ti().next(((e) => {
+					const n = this.va(e, Nr), r = e.filter(((e) => -1 === n.indexOf(e)));
+					return PersistencePromise.forEach(r, ((e) => t.delete(e.clientId))).next((() => r));
+				}));
+			})).catch((() => []));
+			if (this.Ia) for (const t of e) this.Ia.removeItem(this.Da(t.clientId));
+		}
+	}
+	/**
+	* Schedules a recurring timer to update the client metadata and to either
+	* extend or acquire the primary lease if the client is eligible.
+	*/ da() {
+		this.la = this.qn.enqueueAfterDelay("client_metadata_refresh", 4e3, (() => this.Ra().then((() => this.Sa())).then((() => this.da()))));
+	}
+	/** Checks whether `client` is the local client. */ wa(e) {
+		return !!e && e.ownerId === this.clientId;
+	}
+	/**
+	* Evaluate the state of all active clients and determine whether the local
+	* client is or can act as the holder of the primary lease. Returns whether
+	* the client is eligible for the lease, but does not actually acquire it.
+	* May return 'false' even if there is no active leaseholder and another
+	* (foreground) client should become leaseholder instead.
+	*/ pa(e) {
+		if (this.oa) return PersistencePromise.resolve(true);
+		return __PRIVATE_primaryClientStore(e).get(pn).next(((t) => {
+			if (null !== t && this.xa(t.leaseTimestampMs, Br) && !this.Ca(t.ownerId)) {
+				if (this.wa(t) && this.networkEnabled) return true;
+				if (!this.wa(t)) {
+					if (!t.allowTabSynchronization) throw new J$1(K$1.FAILED_PRECONDITION, Lr);
+					return false;
+				}
+			}
+			return !(!this.networkEnabled || !this.inForeground) || __PRIVATE_clientMetadataStore(e).ti().next(((e) => void 0 === this.va(e, Br).find(((e) => {
+				if (this.clientId !== e.clientId) {
+					const t = !this.networkEnabled && e.networkEnabled, n = !this.inForeground && e.inForeground, r = this.networkEnabled === e.networkEnabled;
+					if (t || n && r) return true;
+				}
+				return false;
+			}))));
+		})).next(((e) => (this.isPrimary !== e && __PRIVATE_logDebug(Mr, `Client ${e ? "is" : "is not"} eligible for a primary lease.`), e)));
+	}
+	async shutdown() {
+		this.$o = false, this.Fa(), this.la && (this.la.cancel(), this.la = null), this.Oa(), this.Ma(), await this.Pa.runTransaction("shutdown", "readwrite", [mn, Yn], ((e) => {
+			const t = new __PRIVATE_IndexedDbTransaction(e, __PRIVATE_ListenSequence.Br);
+			return this.ga(t).next((() => this.ba(t)));
+		})), this.Pa.close(), this.Na();
+	}
+	/**
+	* Returns clients that are not zombied and have an updateTime within the
+	* provided threshold.
+	*/ va(e, t) {
+		return e.filter(((e) => this.xa(e.updateTimeMs, t) && !this.Ca(e.clientId)));
+	}
+	/**
+	* Returns the IDs of the clients that are currently active. If multi-tab
+	* is not supported, returns an array that only contains the local client's
+	* ID.
+	*
+	* PORTING NOTE: This is only used for Web multi-tab.
+	*/ Ba() {
+		return this.runTransaction("getActiveClients", "readonly", ((e) => __PRIVATE_clientMetadataStore(e).ti().next(((e) => this.va(e, Nr).map(((e) => e.clientId))))));
+	}
+	get started() {
+		return this.$o;
+	}
+	getGlobalsCache() {
+		return this.Uo;
+	}
+	getMutationQueue(e, t) {
+		return __PRIVATE_IndexedDbMutationQueue.ts(e, this.serializer, t, this.referenceDelegate);
+	}
+	getTargetCache() {
+		return this.ko;
+	}
+	getRemoteDocumentCache() {
+		return this.remoteDocumentCache;
+	}
+	getIndexManager(e) {
+		return new __PRIVATE_IndexedDbIndexManager(e, this.serializer.Xi.databaseId);
+	}
+	getDocumentOverlayCache(e) {
+		return __PRIVATE_IndexedDbDocumentOverlayCache.ts(this.serializer, e);
+	}
+	getBundleCache() {
+		return this.qo;
+	}
+	runTransaction(e, t, n) {
+		__PRIVATE_logDebug(Mr, "Starting transaction:", e);
+		const r = "readonly" === t ? "readonly" : "readwrite", i = function __PRIVATE_getObjectStores(e) {
+			return 18 === e ? Dr : 17 === e ? vr : 16 === e ? xr : 15 === e ? Sr : 14 === e ? br : 13 === e ? wr : 12 === e ? yr : 11 === e ? gr : void fail(60245);
+		}(this.aa);
+		let s;
+		return this.Pa.runTransaction(e, r, i, ((r) => (s = new __PRIVATE_IndexedDbTransaction(r, this.Lo ? this.Lo.next() : __PRIVATE_ListenSequence.Br), "readwrite-primary" === t ? this.ma(s).next(((e) => !!e || this.pa(s))).next(((t) => {
+			if (!t) throw __PRIVATE_logError(`Failed to obtain primary lease for action '${e}'.`), this.isPrimary = false, this.qn.enqueueRetryable((() => this.ha(false))), new J$1(K$1.FAILED_PRECONDITION, Zt$1);
+			return n(s);
+		})).next(((e) => this.ya(s).next((() => e)))) : this.La(s).next((() => n(s)))))).then(((e) => (s.raiseOnCommittedEvent(), e)));
+	}
+	/**
+	* Verifies that the current tab is the primary leaseholder or alternatively
+	* that the leaseholder has opted into multi-tab synchronization.
+	*/
+	La(e) {
+		return __PRIVATE_primaryClientStore(e).get(pn).next(((e) => {
+			if (null !== e && this.xa(e.leaseTimestampMs, Br) && !this.Ca(e.ownerId) && !this.wa(e) && !(this.oa || this.allowTabSynchronization && e.allowTabSynchronization)) throw new J$1(K$1.FAILED_PRECONDITION, Lr);
+		}));
+	}
+	/**
+	* Obtains or extends the new primary lease for the local client. This
+	* method does not verify that the client is eligible for this lease.
+	*/ ya(e) {
+		const t = {
+			ownerId: this.clientId,
+			allowTabSynchronization: this.allowTabSynchronization,
+			leaseTimestampMs: Date.now()
+		};
+		return __PRIVATE_primaryClientStore(e).put(pn, t);
+	}
+	static cn() {
+		return __PRIVATE_SimpleDb.cn();
+	}
+	/** Checks the primary lease and removes it if we are the current primary. */ ga(e) {
+		const t = __PRIVATE_primaryClientStore(e);
+		return t.get(pn).next(((e) => this.wa(e) ? (__PRIVATE_logDebug(Mr, "Releasing primary lease."), t.delete(pn)) : PersistencePromise.resolve()));
+	}
+	/** Verifies that `updateTimeMs` is within `maxAgeMs`. */ xa(e, t) {
+		const n = Date.now();
+		return !(e < n - t) && (!(e > n) || (__PRIVATE_logError(`Detected an update time that is in the future: ${e} > ${n}`), false));
+	}
+	Aa() {
+		null !== this.document && "function" == typeof this.document.addEventListener && (this.ca = () => {
+			this.qn.enqueueAndForget((() => (this.inForeground = "visible" === this.document.visibilityState, this.Ra())));
+		}, this.document.addEventListener("visibilitychange", this.ca), this.inForeground = "visible" === this.document.visibilityState);
+	}
+	Oa() {
+		this.ca && (this.document.removeEventListener("visibilitychange", this.ca), this.ca = null);
+	}
+	/**
+	* Attaches a window.unload handler that will synchronously write our
+	* clientId to a "zombie client id" location in LocalStorage. This can be used
+	* by tabs trying to acquire the primary lease to determine that the lease
+	* is no longer valid even if the timestamp is recent. This is particularly
+	* important for the refresh case (so the tab correctly re-acquires the
+	* primary lease). LocalStorage is used for this rather than IndexedDb because
+	* it is a synchronous API and so can be used reliably from  an unload
+	* handler.
+	*/ Va() {
+		"function" == typeof this.window?.addEventListener && (this.ua = () => {
+			this.Fa();
+			const e = /(?:Version|Mobile)\/1[456]/;
+			isSafari() && (navigator.appVersion.match(e) || navigator.userAgent.match(e)) && this.qn.enterRestrictedMode(true), this.qn.enqueueAndForget((() => this.shutdown()));
+		}, this.window.addEventListener("pagehide", this.ua));
+	}
+	Ma() {
+		this.ua && (this.window.removeEventListener("pagehide", this.ua), this.ua = null);
+	}
+	/**
+	* Returns whether a client is "zombied" based on its LocalStorage entry.
+	* Clients become zombied when their tab closes without running all of the
+	* cleanup logic in `shutdown()`.
+	*/ Ca(e) {
+		try {
+			const t = null !== this.Ia?.getItem(this.Da(e));
+			return __PRIVATE_logDebug(Mr, `Client '${e}' ${t ? "is" : "is not"} zombied in LocalStorage`), t;
+		} catch (e) {
+			return __PRIVATE_logError(Mr, "Failed to get zombied client id.", e), false;
+		}
+	}
+	/**
+	* Record client as zombied (a client that had its tab closed). Zombied
+	* clients are ignored during primary tab selection.
+	*/ Fa() {
+		if (this.Ia) try {
+			this.Ia.setItem(this.Da(this.clientId), String(Date.now()));
+		} catch (e) {
+			__PRIVATE_logError("Failed to set zombie client id.", e);
+		}
+	}
+	/** Removes the zombied client entry if it exists. */ Na() {
+		if (this.Ia) try {
+			this.Ia.removeItem(this.Da(this.clientId));
+		} catch (e) {}
+	}
+	Da(e) {
+		return `firestore_zombie_${this.persistenceKey}_${e}`;
+	}
+};
+/**
+* Helper to get a typed SimpleDbStore for the primary client object store.
+*/ function __PRIVATE_primaryClientStore(e) {
+	return __PRIVATE_getStore(e, mn);
+}
+/**
+* Helper to get a typed SimpleDbStore for the client metadata object store.
+*/ function __PRIVATE_clientMetadataStore(e) {
+	return __PRIVATE_getStore(e, Yn);
+}
+/**
+* Generates a string used as a prefix when storing data in IndexedDB and
+* LocalStorage.
+*/ function __PRIVATE_indexedDbStoragePrefix(e, t) {
+	let n = e.projectId;
+	return e.isDefaultDatabase || (n += "." + e.database), "firestore/" + t + "/" + n + "/";
+}
 /**
 * @license
 * Copyright 2017 Google LLC
@@ -38011,6 +41428,20 @@ async function __PRIVATE_localStoreReleaseTarget(e, t, n) {
 		documents: e,
 		uu: s
 	})))));
+}
+function __PRIVATE_localStoreGetCachedTarget(e, t) {
+	const n = __PRIVATE_debugCast(e), r = __PRIVATE_debugCast(n.ko), i = n.tu.get(t);
+	return i ? Promise.resolve(i.target ?? null) : n.persistence.runTransaction("Get target data", "readonly", ((e) => r.Mt(e, t).next(((e) => e?.target ?? null))));
+}
+/**
+* Returns the set of documents that have been updated since the last call.
+* If this is the first call, returns the set of changes since client
+* initialization. Further invocations will return document that have changed
+* since the prior call.
+*/
+function __PRIVATE_localStoreGetNewDocumentChanges(e, t) {
+	const n = __PRIVATE_debugCast(e), r = n.ru.get(t) || SnapshotVersion.min();
+	return n.persistence.runTransaction("Get new document changes", "readonly", ((e) => n.iu.getAllFromCollectionGroup(e, t, __PRIVATE_newIndexOffsetSuccessorFromReadTime(r, St$1), Number.MAX_SAFE_INTEGER))).then(((e) => (__PRIVATE_setMaxReadTime(n, e), e)));
 }
 /** Sets the collection group's maximum read time from the given documents. */
 function __PRIVATE_setMaxReadTime(e, t) {
@@ -38569,6 +42000,69 @@ var DelayedOperation = class DelayedOperation {
 * limitations under the License.
 */
 /**
+*  Creates an instance of BundleReader without exposing the BundleReaderSyncImpl class type.
+*/ var qr = "IndexBackfiller";
+/** How long we wait to try running index backfill after SDK initialization. */
+/** This class is responsible for the scheduling of Index Backfiller. */
+var __PRIVATE_IndexBackfillerScheduler = class {
+	constructor(e, t) {
+		this.asyncQueue = e, this.zu = t, this.task = null;
+	}
+	start() {
+		this.Hu(15e3);
+	}
+	stop() {
+		this.task && (this.task.cancel(), this.task = null);
+	}
+	get started() {
+		return null !== this.task;
+	}
+	Hu(e) {
+		__PRIVATE_logDebug(qr, `Scheduled in ${e}ms`), this.task = this.asyncQueue.enqueueAfterDelay("index_backfill", e, (async () => {
+			this.task = null;
+			try {
+				__PRIVATE_logDebug(qr, `Documents written: ${await this.zu.Ju()}`);
+			} catch (e) {
+				__PRIVATE_isIndexedDbTransactionError(e) ? __PRIVATE_logDebug(qr, "Ignoring IndexedDB error during index backfill: ", e) : await __PRIVATE_ignoreIfPrimaryLeaseLoss(e);
+			}
+			await this.Hu(6e4);
+		}));
+	}
+};
+/** Implements the steps for backfilling indexes. */ var __PRIVATE_IndexBackfiller = class {
+	constructor(e, t) {
+		this.localStore = e, this.persistence = t;
+	}
+	async Ju(e = 50) {
+		return this.persistence.runTransaction("Backfill Indexes", "readwrite-primary", ((t) => this.Yu(t, e)));
+	}
+	/** Writes index entries until the cap is reached. Returns the number of documents processed. */ Yu(e, t) {
+		const n = /* @__PURE__ */ new Set();
+		let r = t, i = true;
+		return PersistencePromise.doWhile((() => true === i && r > 0), (() => this.localStore.indexManager.getNextCollectionGroupToUpdate(e).next(((t) => {
+			if (null !== t && !n.has(t)) return __PRIVATE_logDebug(qr, `Processing collection: ${t}`), this.Zu(e, t, r).next(((e) => {
+				r -= e, n.add(t);
+			}));
+			i = false;
+		})))).next((() => t - r));
+	}
+	/**
+	* Writes entries for the provided collection group. Returns the number of documents processed.
+	*/ Zu(e, t, n) {
+		return this.localStore.indexManager.getMinOffsetFromCollectionGroup(e, t).next(((r) => this.localStore.localDocuments.getNextDocuments(e, t, r, n).next(((n) => {
+			const i = n.changes;
+			return this.localStore.indexManager.updateIndexEntries(e, i).next((() => this.Xu(r, n))).next(((n) => (__PRIVATE_logDebug(qr, `Updating offset: ${n}`), this.localStore.indexManager.updateCollectionGroup(e, t, n)))).next((() => i.size));
+		}))));
+	}
+	/** Returns the next offset based on the provided documents. */ Xu(e, t) {
+		let n = e;
+		return t.changes.forEach(((e, t) => {
+			const r = __PRIVATE_newIndexOffsetFromDocument(t);
+			__PRIVATE_indexOffsetComparator(r, n) > 0 && (n = r);
+		})), new IndexOffset(n.readTime, n.documentKey, Math.max(t.batchId, e.largestBatchId));
+	}
+};
+/**
 * @license
 * Copyright 2019 Google LLC
 *
@@ -38584,6 +42078,19 @@ var DelayedOperation = class DelayedOperation {
 * See the License for the specific language governing permissions and
 * limitations under the License.
 */
+var Kr = "firestore_clients";
+/** Assembles the key for a client state in WebStorage */ function createWebStorageClientStateKey(e, t) {
+	return `${Kr}_${e}_${t}`;
+}
+var Wr = "firestore_mutations";
+/** Assembles the key for a mutation batch in WebStorage */ function createWebStorageMutationBatchKey(e, t, n) {
+	let r = `${Wr}_${e}_${n}`;
+	return t.isAuthenticated() && (r += `_${t.uid}`), r;
+}
+var Gr = "firestore_targets";
+/** Assembles the key for a query state in WebStorage */ function createWebStorageQueryTargetMetadataKey(e, t) {
+	return `${Gr}_${e}_${t}`;
+}
 /**
 * @license
 * Copyright 2018 Google LLC
@@ -38600,6 +42107,106 @@ var DelayedOperation = class DelayedOperation {
 * See the License for the specific language governing permissions and
 * limitations under the License.
 */
+var jr = "SharedClientState";
+/**
+* Holds the state of a mutation batch, including its user ID, batch ID and
+* whether the batch is 'pending', 'acknowledged' or 'rejected'.
+*/
+var __PRIVATE_MutationMetadata = class __PRIVATE_MutationMetadata {
+	constructor(e, t, n, r) {
+		this.user = e, this.batchId = t, this.state = n, this.error = r;
+	}
+	/**
+	* Parses a MutationMetadata from its JSON representation in WebStorage.
+	* Logs a warning and returns null if the format of the data is not valid.
+	*/ static ec(e, t, n) {
+		const r = JSON.parse(n);
+		let i, s = "object" == typeof r && -1 !== [
+			"pending",
+			"acknowledged",
+			"rejected"
+		].indexOf(r.state) && (void 0 === r.error || "object" == typeof r.error);
+		return s && r.error && (s = "string" == typeof r.error.message && "string" == typeof r.error.code, s && (i = new J$1(r.error.code, r.error.message))), s ? new __PRIVATE_MutationMetadata(e, t, r.state, i) : (__PRIVATE_logError(jr, `Failed to parse mutation state for ID '${t}': ${n}`), null);
+	}
+	tc() {
+		const e = {
+			state: this.state,
+			updateTimeMs: Date.now()
+		};
+		return this.error && (e.error = {
+			code: this.error.code,
+			message: this.error.message
+		}), JSON.stringify(e);
+	}
+};
+/**
+* Holds the state of a query target, including its target ID and whether the
+* target is 'not-current', 'current' or 'rejected'.
+*/
+var __PRIVATE_QueryTargetMetadata = class __PRIVATE_QueryTargetMetadata {
+	constructor(e, t, n) {
+		this.targetId = e, this.state = t, this.error = n;
+	}
+	/**
+	* Parses a QueryTargetMetadata from its JSON representation in WebStorage.
+	* Logs a warning and returns null if the format of the data is not valid.
+	*/ static ec(e, t) {
+		const n = JSON.parse(t);
+		let r, i = "object" == typeof n && -1 !== [
+			"not-current",
+			"current",
+			"rejected"
+		].indexOf(n.state) && (void 0 === n.error || "object" == typeof n.error);
+		return i && n.error && (i = "string" == typeof n.error.message && "string" == typeof n.error.code, i && (r = new J$1(n.error.code, n.error.message))), i ? new __PRIVATE_QueryTargetMetadata(e, n.state, r) : (__PRIVATE_logError(jr, `Failed to parse target state for ID '${e}': ${t}`), null);
+	}
+	tc() {
+		const e = {
+			state: this.state,
+			updateTimeMs: Date.now()
+		};
+		return this.error && (e.error = {
+			code: this.error.code,
+			message: this.error.message
+		}), JSON.stringify(e);
+	}
+};
+/**
+* This class represents the immutable ClientState for a client read from
+* WebStorage, containing the list of active query targets.
+*/ var __PRIVATE_RemoteClientState = class __PRIVATE_RemoteClientState {
+	constructor(e, t) {
+		this.clientId = e, this.activeTargetIds = t;
+	}
+	/**
+	* Parses a RemoteClientState from the JSON representation in WebStorage.
+	* Logs a warning and returns null if the format of the data is not valid.
+	*/ static ec(e, t) {
+		const n = JSON.parse(t);
+		let r = "object" == typeof n && n.activeTargetIds instanceof Array, i = __PRIVATE_targetIdSet();
+		for (let e = 0; r && e < n.activeTargetIds.length; ++e) r = isSafeInteger(n.activeTargetIds[e]), i = i.add(n.activeTargetIds[e]);
+		return r ? new __PRIVATE_RemoteClientState(e, i) : (__PRIVATE_logError(jr, `Failed to parse client data for instance '${e}': ${t}`), null);
+	}
+};
+/**
+* This class represents the online state for all clients participating in
+* multi-tab. The online state is only written to by the primary client, and
+* used in secondary clients to update their query views.
+*/ var __PRIVATE_SharedOnlineState = class __PRIVATE_SharedOnlineState {
+	constructor(e, t) {
+		this.clientId = e, this.onlineState = t;
+	}
+	/**
+	* Parses a SharedOnlineState from its JSON representation in WebStorage.
+	* Logs a warning and returns null if the format of the data is not valid.
+	*/ static ec(e) {
+		const t = JSON.parse(e);
+		return "object" == typeof t && -1 !== [
+			"Unknown",
+			"Online",
+			"Offline"
+		].indexOf(t.onlineState) && "string" == typeof t.clientId ? new __PRIVATE_SharedOnlineState(t.clientId, t.onlineState) : (__PRIVATE_logError(jr, `Failed to parse online state: ${e}`), null);
+	}
+};
 /**
 * Metadata state of the local client. Unlike `RemoteClientState`, this class is
 * mutable and keeps track of all pending mutations, which allows us to
@@ -38629,6 +42236,256 @@ var __PRIVATE_LocalClientState = class {
 			updateTimeMs: Date.now()
 		};
 		return JSON.stringify(e);
+	}
+};
+/**
+* `WebStorageSharedClientState` uses WebStorage (window.localStorage) as the
+* backing store for the SharedClientState. It keeps track of all active
+* clients and supports modifications of the local client's data.
+*/ var __PRIVATE_WebStorageSharedClientState = class {
+	constructor(e, t, n, r, i) {
+		this.window = e, this.qn = t, this.persistenceKey = n, this.sc = r, this.syncEngine = null, this.onlineStateHandler = null, this.sequenceNumberHandler = null, this._c = this.oc.bind(this), this.ac = new SortedMap(__PRIVATE_primitiveComparator), this.started = false, this.uc = [];
+		const s = n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+		this.storage = this.window.localStorage, this.currentUser = i, this.cc = createWebStorageClientStateKey(this.persistenceKey, this.sc), this.lc = function createWebStorageSequenceNumberKey(e) {
+			return `firestore_sequence_number_${e}`;
+		}(this.persistenceKey), this.ac = this.ac.insert(this.sc, new __PRIVATE_LocalClientState()), this.Ec = new RegExp(`^${Kr}_${s}_([^_]*)$`), this.hc = new RegExp(`^${Wr}_${s}_(\\d+)(?:_(.*))?$`), this.Tc = new RegExp(`^${Gr}_${s}_(\\d+)$`), this.Pc = function createWebStorageOnlineStateKey(e) {
+			return `firestore_online_state_${e}`;
+		}(this.persistenceKey), this.Ic = function createBundleLoadedKey(e) {
+			return `firestore_bundle_loaded_v2_${e}`;
+		}(this.persistenceKey), this.window.addEventListener("storage", this._c);
+	}
+	/** Returns 'true' if WebStorage is available in the current environment. */ static cn(e) {
+		return !(!e || !e.localStorage);
+	}
+	async start() {
+		const e = await this.syncEngine.Ba();
+		for (const t of e) {
+			if (t === this.sc) continue;
+			const e = this.getItem(createWebStorageClientStateKey(this.persistenceKey, t));
+			if (e) {
+				const n = __PRIVATE_RemoteClientState.ec(t, e);
+				n && (this.ac = this.ac.insert(n.clientId, n));
+			}
+		}
+		this.Rc();
+		const t = this.storage.getItem(this.Pc);
+		if (t) {
+			const e = this.Ac(t);
+			e && this.Vc(e);
+		}
+		for (const e of this.uc) this.oc(e);
+		this.uc = [], this.window.addEventListener("pagehide", (() => this.shutdown())), this.started = true;
+	}
+	writeSequenceNumber(e) {
+		this.setItem(this.lc, JSON.stringify(e));
+	}
+	getAllActiveQueryTargets() {
+		return this.dc(this.ac);
+	}
+	isActiveQueryTarget(e) {
+		let t = false;
+		return this.ac.forEach(((n, r) => {
+			r.activeTargetIds.has(e) && (t = true);
+		})), t;
+	}
+	addPendingMutation(e) {
+		this.fc(e, "pending");
+	}
+	updateMutationState(e, t, n) {
+		this.fc(e, t, n), this.mc(e);
+	}
+	addLocalQueryTarget(e, t = true) {
+		let n = "not-current";
+		if (this.isActiveQueryTarget(e)) {
+			const t = this.storage.getItem(createWebStorageQueryTargetMetadataKey(this.persistenceKey, e));
+			if (t) {
+				const r = __PRIVATE_QueryTargetMetadata.ec(e, t);
+				r && (n = r.state);
+			}
+		}
+		return t && this.gc.nc(e), this.Rc(), n;
+	}
+	removeLocalQueryTarget(e) {
+		this.gc.rc(e), this.Rc();
+	}
+	isLocalQueryTarget(e) {
+		return this.gc.activeTargetIds.has(e);
+	}
+	clearQueryState(e) {
+		this.removeItem(createWebStorageQueryTargetMetadataKey(this.persistenceKey, e));
+	}
+	updateQueryState(e, t, n) {
+		this.yc(e, t, n);
+	}
+	handleUserChange(e, t, n) {
+		t.forEach(((e) => {
+			this.mc(e);
+		})), this.currentUser = e, n.forEach(((e) => {
+			this.addPendingMutation(e);
+		}));
+	}
+	setOnlineState(e) {
+		this.wc(e);
+	}
+	notifyBundleLoaded(e) {
+		this.bc(e);
+	}
+	shutdown() {
+		this.started && (this.window.removeEventListener("storage", this._c), this.removeItem(this.cc), this.started = false);
+	}
+	getItem(e) {
+		const t = this.storage.getItem(e);
+		return __PRIVATE_logDebug(jr, "READ", e, t), t;
+	}
+	setItem(e, t) {
+		__PRIVATE_logDebug(jr, "SET", e, t), this.storage.setItem(e, t);
+	}
+	removeItem(e) {
+		__PRIVATE_logDebug(jr, "REMOVE", e), this.storage.removeItem(e);
+	}
+	oc(e) {
+		const t = e;
+		if (t.storageArea === this.storage) {
+			if (__PRIVATE_logDebug(jr, "EVENT", t.key, t.newValue), t.key === this.cc) return void __PRIVATE_logError("Received WebStorage notification for local change. Another client might have garbage-collected our state");
+			this.qn.enqueueRetryable((async () => {
+				if (this.started) {
+					if (null !== t.key) {
+						if (this.Ec.test(t.key)) {
+							if (null == t.newValue) {
+								const e = this.Sc(t.key);
+								return this.xc(e, null);
+							}
+							{
+								const e = this.vc(t.key, t.newValue);
+								if (e) return this.xc(e.clientId, e);
+							}
+						} else if (this.hc.test(t.key)) {
+							if (null !== t.newValue) {
+								const e = this.Dc(t.key, t.newValue);
+								if (e) return this.Cc(e);
+							}
+						} else if (this.Tc.test(t.key)) {
+							if (null !== t.newValue) {
+								const e = this.Fc(t.key, t.newValue);
+								if (e) return this.Oc(e);
+							}
+						} else if (t.key === this.Pc) {
+							if (null !== t.newValue) {
+								const e = this.Ac(t.newValue);
+								if (e) return this.Vc(e);
+							}
+						} else if (t.key === this.lc) {
+							const e = function __PRIVATE_fromWebStorageSequenceNumber(e) {
+								let t = __PRIVATE_ListenSequence.Br;
+								if (null != e) try {
+									const n = JSON.parse(e);
+									__PRIVATE_hardAssert("number" == typeof n, 30636, { Mc: e }), t = n;
+								} catch (e) {
+									__PRIVATE_logError(jr, "Failed to read sequence number from WebStorage", e);
+								}
+								return t;
+							}(t.newValue);
+							e !== __PRIVATE_ListenSequence.Br && this.sequenceNumberHandler(e);
+						} else if (t.key === this.Ic) {
+							const e = this.Nc(t.newValue);
+							await Promise.all(e.map(((e) => this.syncEngine.Bc(e))));
+						}
+					}
+				} else this.uc.push(t);
+			}));
+		}
+	}
+	get gc() {
+		return this.ac.get(this.sc);
+	}
+	Rc() {
+		this.setItem(this.cc, this.gc.tc());
+	}
+	fc(e, t, n) {
+		const r = new __PRIVATE_MutationMetadata(this.currentUser, e, t, n), i = createWebStorageMutationBatchKey(this.persistenceKey, this.currentUser, e);
+		this.setItem(i, r.tc());
+	}
+	mc(e) {
+		const t = createWebStorageMutationBatchKey(this.persistenceKey, this.currentUser, e);
+		this.removeItem(t);
+	}
+	wc(e) {
+		const t = {
+			clientId: this.sc,
+			onlineState: e
+		};
+		this.storage.setItem(this.Pc, JSON.stringify(t));
+	}
+	yc(e, t, n) {
+		const r = createWebStorageQueryTargetMetadataKey(this.persistenceKey, e), i = new __PRIVATE_QueryTargetMetadata(e, t, n);
+		this.setItem(r, i.tc());
+	}
+	bc(e) {
+		const t = JSON.stringify(Array.from(e));
+		this.setItem(this.Ic, t);
+	}
+	/**
+	* Parses a client state key in WebStorage. Returns null if the key does not
+	* match the expected key format.
+	*/ Sc(e) {
+		const t = this.Ec.exec(e);
+		return t ? t[1] : null;
+	}
+	/**
+	* Parses a client state in WebStorage. Returns 'null' if the value could not
+	* be parsed.
+	*/ vc(e, t) {
+		const n = this.Sc(e);
+		return __PRIVATE_RemoteClientState.ec(n, t);
+	}
+	/**
+	* Parses a mutation batch state in WebStorage. Returns 'null' if the value
+	* could not be parsed.
+	*/ Dc(e, t) {
+		const n = this.hc.exec(e), r = Number(n[1]), i = void 0 !== n[2] ? n[2] : null;
+		return __PRIVATE_MutationMetadata.ec(new User(i), r, t);
+	}
+	/**
+	* Parses a query target state from WebStorage. Returns 'null' if the value
+	* could not be parsed.
+	*/ Fc(e, t) {
+		const n = this.Tc.exec(e), r = Number(n[1]);
+		return __PRIVATE_QueryTargetMetadata.ec(r, t);
+	}
+	/**
+	* Parses an online state from WebStorage. Returns 'null' if the value
+	* could not be parsed.
+	*/ Ac(e) {
+		return __PRIVATE_SharedOnlineState.ec(e);
+	}
+	Nc(e) {
+		return JSON.parse(e);
+	}
+	async Cc(e) {
+		if (e.user.uid === this.currentUser.uid) return this.syncEngine.Lc(e.batchId, e.state, e.error);
+		__PRIVATE_logDebug(jr, `Ignoring mutation for non-active user ${e.user.uid}`);
+	}
+	Oc(e) {
+		return this.syncEngine.$c(e.targetId, e.state, e.error);
+	}
+	xc(e, t) {
+		const n = t ? this.ac.insert(e, t) : this.ac.remove(e), r = this.dc(this.ac), i = this.dc(n), s = [], _ = [];
+		return i.forEach(((e) => {
+			r.has(e) || s.push(e);
+		})), r.forEach(((e) => {
+			i.has(e) || _.push(e);
+		})), this.syncEngine.Uc(s, _).then((() => {
+			this.ac = n;
+		}));
+	}
+	Vc(e) {
+		this.ac.get(e.clientId) && this.onlineStateHandler(e.onlineState);
+	}
+	dc(e) {
+		let t = __PRIVATE_targetIdSet();
+		return e.forEach(((e, n) => {
+			t = t.unionWith(n.activeTargetIds);
+		})), t;
 	}
 };
 var __PRIVATE_MemorySharedClientState = class {
@@ -38683,6 +42540,9 @@ var __PRIVATE_MemorySharedClientState = class {
 * See the License for the specific language governing permissions and
 * limitations under the License.
 */
+/** The Platform's 'window' implementation or null if not available. */ function __PRIVATE_getWindow() {
+	return "undefined" != typeof window ? window : null;
+}
 /** The Platform's 'document' implementation or null if not available. */ function getDocument() {
 	return "undefined" != typeof document ? document : null;
 }
@@ -39625,6 +43485,140 @@ function __PRIVATE_syncEngineGetRemoteKeysForTarget(e, t) {
 		return e;
 	}
 }
+/**
+* Reconcile the list of synced documents in an existing view with those
+* from persistence.
+*/ async function __PRIVATE_synchronizeViewAndComputeSnapshot(e, t) {
+	const n = __PRIVATE_debugCast(e), r = await __PRIVATE_localStoreExecuteQuery(n.localStore, t.query, true), i = t.view.xl(r);
+	return n.isPrimaryClient && __PRIVATE_updateTrackedLimbos(n, t.targetId, i.bl), i;
+}
+/**
+* Retrieves newly changed documents from remote document cache and raises
+* snapshots if needed.
+*/
+async function __PRIVATE_syncEngineSynchronizeWithChangedDocuments(e, t) {
+	const n = __PRIVATE_debugCast(e);
+	return __PRIVATE_localStoreGetNewDocumentChanges(n.localStore, t).then(((e) => __PRIVATE_syncEngineEmitNewSnapsAndNotifyLocalStore(n, e)));
+}
+/** Applies a mutation state to an existing batch.  */
+async function __PRIVATE_syncEngineApplyBatchState(e, t, n, r) {
+	const i = __PRIVATE_debugCast(e), s = await function __PRIVATE_localStoreLookupMutationDocuments(e, t) {
+		const n = __PRIVATE_debugCast(e), r = __PRIVATE_debugCast(n.mutationQueue);
+		return n.persistence.runTransaction("Lookup mutation documents", "readonly", ((e) => r.ns(e, t).next(((t) => t ? n.localDocuments.getDocuments(e, t) : PersistencePromise.resolve(null)))));
+	}(i.localStore, t);
+	null !== s ? ("pending" === n ? await __PRIVATE_fillWritePipeline(i.remoteStore) : "acknowledged" === n || "rejected" === n ? (__PRIVATE_processUserCallback(i, t, r || null), __PRIVATE_triggerPendingWritesCallbacks(i, t), function __PRIVATE_localStoreRemoveCachedMutationBatchMetadata(e, t) {
+		__PRIVATE_debugCast(__PRIVATE_debugCast(e).mutationQueue).us(t);
+	}(i.localStore, t)) : fail(6720, "Unknown batchState", { Gl: n }), await __PRIVATE_syncEngineEmitNewSnapsAndNotifyLocalStore(i, s)) : __PRIVATE_logDebug(Hr, "Cannot apply mutation batch with id: " + t);
+}
+/** Applies a query target change from a different tab. */
+async function __PRIVATE_syncEngineApplyPrimaryState(e, t) {
+	const n = __PRIVATE_debugCast(e);
+	if (__PRIVATE_ensureWatchCallbacks(n), __PRIVATE_syncEngineEnsureWriteCallbacks(n), true === t && true !== n.Ql) {
+		const t = await __PRIVATE_synchronizeQueryViewsAndRaiseSnapshots(n, n.sharedClientState.getAllActiveQueryTargets().toArray());
+		n.Ql = true, await __PRIVATE_remoteStoreApplyPrimaryState(n.remoteStore, true);
+		for (const e of t) __PRIVATE_remoteStoreListen(n.remoteStore, e);
+	} else if (false === t && false !== n.Ql) {
+		const e = [];
+		let t = Promise.resolve();
+		n.Ol.forEach(((r, i) => {
+			n.sharedClientState.isLocalQueryTarget(i) ? e.push(i) : t = t.then((() => (__PRIVATE_removeAndCleanupTarget(n, i), __PRIVATE_localStoreReleaseTarget(n.localStore, i, true)))), __PRIVATE_remoteStoreUnlisten(n.remoteStore, i);
+		})), await t, await __PRIVATE_synchronizeQueryViewsAndRaiseSnapshots(n, e), function __PRIVATE_resetLimboDocuments(e) {
+			const t = __PRIVATE_debugCast(e);
+			t.Bl.forEach(((e, n) => {
+				__PRIVATE_remoteStoreUnlisten(t.remoteStore, n);
+			})), t.Ll.mo(), t.Bl = /* @__PURE__ */ new Map(), t.Nl = new SortedMap(DocumentKey.comparator);
+		}(n), n.Ql = false, await __PRIVATE_remoteStoreApplyPrimaryState(n.remoteStore, false);
+	}
+}
+async function __PRIVATE_synchronizeQueryViewsAndRaiseSnapshots(e, t, n) {
+	const r = __PRIVATE_debugCast(e), i = [], s = [];
+	for (const e of t) {
+		let t;
+		const n = r.Ol.get(e);
+		if (n && 0 !== n.length) {
+			t = await __PRIVATE_localStoreAllocateTarget(r.localStore, __PRIVATE_isPipeline(n[0]) ? n[0] : __PRIVATE_queryToTarget(n[0]));
+			for (const e of n) {
+				const n = await __PRIVATE_synchronizeViewAndComputeSnapshot(r, r.Fl.get(e));
+				n.snapshot && s.push(n.snapshot);
+			}
+		} else {
+			const n = await __PRIVATE_localStoreGetCachedTarget(r.localStore, e);
+			t = await __PRIVATE_localStoreAllocateTarget(r.localStore, n), await __PRIVATE_initializeViewAndComputeSnapshot(r, __PRIVATE_synthesizeTargetToQuery(n), e, false, t.resumeToken);
+		}
+		i.push(t);
+	}
+	return r.Cl.gr(s), i;
+}
+/**
+* Creates a `Query` object from the specified `Target`. There is no way to
+* obtain the original `Query`, so we synthesize a `Query` from the `Target`
+* object.
+*
+* The synthesized result might be different from the original `Query`, but
+* since the synthesized `Query` should return the same results as the
+* original one (only the presentation of results might differ), the potential
+* difference will not cause issues.
+*/
+function __PRIVATE_synthesizeTargetToQuery(e) {
+	return __PRIVATE_targetIsPipelineTarget(e) ? e : __PRIVATE_newQuery(e.path, e.collectionGroup, e.orderBy, e.filters, e.limit, "F", e.startAt, e.endAt);
+}
+/** Returns the IDs of the clients that are currently active. */
+function __PRIVATE_syncEngineGetActiveClients(e) {
+	return function __PRIVATE_localStoreGetActiveClients(e) {
+		return __PRIVATE_debugCast(__PRIVATE_debugCast(e).persistence).Ba();
+	}(__PRIVATE_debugCast(e).localStore);
+}
+/** Applies a query target change from a different tab. */
+async function __PRIVATE_syncEngineApplyTargetState(e, t, n, r) {
+	const i = __PRIVATE_debugCast(e);
+	if (i.Ql) return void __PRIVATE_logDebug(Hr, "Ignoring unexpected query state notification.");
+	const s = i.Ol.get(t);
+	if (s && s.length > 0) switch (n) {
+		case "current":
+		case "not-current": {
+			let e;
+			if (__PRIVATE_isPipeline(s[0])) switch (getPipelineSourceType(s[0])) {
+				case "collection_group":
+				case "collection":
+					e = await __PRIVATE_localStoreGetNewDocumentChanges(i.localStore, getPipelineCollectionId(s[0]));
+					break;
+				case "documents":
+					e = await function __PRIVATE_localStoreGetDocuments(e, t) {
+						const n = __PRIVATE_debugCast(e), r = __PRIVATE_documentKeySet(...getPipelineDocuments(t).map(((e) => DocumentKey.fromPath(e))));
+						return n.persistence.runTransaction("Get documents for pipeline", "readonly", ((e) => n.iu.getEntries(e, r))).then(((e) => e));
+					}(i.localStore, s[0]);
+					break;
+				default: __PRIVATE_logWarn(""), e = documentMap();
+			}
+			else e = await __PRIVATE_localStoreGetNewDocumentChanges(i.localStore, function __PRIVATE_queryCollectionGroup(e) {
+				return e.collectionGroup || (e.path.length % 2 == 1 ? e.path.lastSegment() : e.path.get(e.path.length - 2));
+			}(s[0]));
+			const r = RemoteEvent.createSynthesizedRemoteEventForCurrentChange(t, "current" === n, ByteString.EMPTY_BYTE_STRING);
+			await __PRIVATE_syncEngineEmitNewSnapsAndNotifyLocalStore(i, e, r);
+			break;
+		}
+		case "rejected":
+			await __PRIVATE_localStoreReleaseTarget(i.localStore, t, true), __PRIVATE_removeAndCleanupTarget(i, t, r);
+			break;
+		default: fail(64155, n);
+	}
+}
+/** Adds or removes Watch targets for queries from different tabs. */ async function __PRIVATE_syncEngineApplyActiveTargetsChange(e, t, n) {
+	const r = __PRIVATE_ensureWatchCallbacks(e);
+	if (r.Ql) {
+		for (const e of t) {
+			if (r.Ol.has(e) && r.sharedClientState.isActiveQueryTarget(e)) {
+				__PRIVATE_logDebug(Hr, "Adding an already active target " + e);
+				continue;
+			}
+			const t = await __PRIVATE_localStoreGetCachedTarget(r.localStore, e), n = await __PRIVATE_localStoreAllocateTarget(r.localStore, t);
+			await __PRIVATE_initializeViewAndComputeSnapshot(r, __PRIVATE_synthesizeTargetToQuery(t), n.targetId, false, n.resumeToken), __PRIVATE_remoteStoreListen(r.remoteStore, n);
+		}
+		for (const e of n) r.Ol.has(e) && await __PRIVATE_localStoreReleaseTarget(r.localStore, e, false).then((() => {
+			__PRIVATE_remoteStoreUnlisten(r.remoteStore, e), __PRIVATE_removeAndCleanupTarget(r, e);
+		})).catch(__PRIVATE_ignoreIfPrimaryLeaseLoss);
+	}
+}
 function __PRIVATE_ensureWatchCallbacks(e) {
 	const t = __PRIVATE_debugCast(e);
 	return t.remoteStore.remoteSyncer.applyRemoteEvent = __PRIVATE_syncEngineApplyRemoteEvent.bind(null, t), t.remoteStore.remoteSyncer.getRemoteKeysForTarget = __PRIVATE_syncEngineGetRemoteKeysForTarget.bind(null, t), t.remoteStore.remoteSyncer.rejectListen = __PRIVATE_syncEngineRejectListen.bind(null, t), t.Cl.gr = __PRIVATE_eventManagerOnWatchChange.bind(null, t.eventManager), t.Cl.Kl = __PRIVATE_eventManagerOnWatchError.bind(null, t.eventManager), t;
@@ -39687,6 +43681,64 @@ var __PRIVATE_LruGcMemoryOfflineComponentProvider = class extends __PRIVATE_Memo
 	zl(e) {
 		const t = void 0 !== this.cacheSizeBytes ? LruParams.withCacheSize(this.cacheSizeBytes) : LruParams.DEFAULT;
 		return new __PRIVATE_MemoryPersistence(((e) => __PRIVATE_MemoryLruDelegate.Ho(e, t)), this.serializer);
+	}
+};
+/**
+* Provides all components needed for Firestore with IndexedDB persistence.
+*/ var __PRIVATE_IndexedDbOfflineComponentProvider = class extends __PRIVATE_MemoryOfflineComponentProvider {
+	constructor(e, t, n) {
+		super(), this.Zl = e, this.cacheSizeBytes = t, this.forceOwnership = n, this.kind = "persistent", this.synchronizeTabs = false;
+	}
+	async initialize(e) {
+		await super.initialize(e), await this.Zl.initialize(this, e), await __PRIVATE_syncEngineEnsureWriteCallbacks(this.Zl.syncEngine), await __PRIVATE_fillWritePipeline(this.Zl.remoteStore), await this.persistence.fa((() => (this.gcScheduler && !this.gcScheduler.started && this.gcScheduler.start(), this.indexBackfillerScheduler && !this.indexBackfillerScheduler.started && this.indexBackfillerScheduler.start(), Promise.resolve())));
+	}
+	Hl(e) {
+		return __PRIVATE_newLocalStore(this.persistence, new __PRIVATE_QueryEngine(), e.initialUser, this.serializer);
+	}
+	Jl(e, t) {
+		return new __PRIVATE_LruScheduler(this.persistence.referenceDelegate.garbageCollector, e.asyncQueue, t);
+	}
+	Yl(e, t) {
+		const n = new __PRIVATE_IndexBackfiller(t, this.persistence);
+		return new __PRIVATE_IndexBackfillerScheduler(e.asyncQueue, n);
+	}
+	zl(e) {
+		const t = __PRIVATE_indexedDbStoragePrefix(e.databaseInfo.databaseId, e.databaseInfo.persistenceKey), n = void 0 !== this.cacheSizeBytes ? LruParams.withCacheSize(this.cacheSizeBytes) : LruParams.DEFAULT;
+		return new __PRIVATE_IndexedDbPersistence(this.synchronizeTabs, t, e.clientId, n, e.asyncQueue, __PRIVATE_getWindow(), getDocument(), this.serializer, this.sharedClientState, !!this.forceOwnership);
+	}
+	jl(e) {
+		return new __PRIVATE_MemorySharedClientState();
+	}
+};
+/**
+* Provides all components needed for Firestore with multi-tab IndexedDB
+* persistence.
+*
+* In the legacy client, this provider is used to provide both multi-tab and
+* non-multi-tab persistence since we cannot tell at build time whether
+* `synchronizeTabs` will be enabled.
+*/ var __PRIVATE_MultiTabOfflineComponentProvider = class extends __PRIVATE_IndexedDbOfflineComponentProvider {
+	constructor(e, t) {
+		super(e, t, false), this.Zl = e, this.cacheSizeBytes = t, this.synchronizeTabs = true;
+	}
+	async initialize(e) {
+		await super.initialize(e);
+		const t = this.Zl.syncEngine;
+		this.sharedClientState instanceof __PRIVATE_WebStorageSharedClientState && (this.sharedClientState.syncEngine = {
+			Lc: __PRIVATE_syncEngineApplyBatchState.bind(null, t),
+			$c: __PRIVATE_syncEngineApplyTargetState.bind(null, t),
+			Uc: __PRIVATE_syncEngineApplyActiveTargetsChange.bind(null, t),
+			Ba: __PRIVATE_syncEngineGetActiveClients.bind(null, t),
+			Bc: __PRIVATE_syncEngineSynchronizeWithChangedDocuments.bind(null, t)
+		}, await this.sharedClientState.start()), await this.persistence.fa((async (e) => {
+			await __PRIVATE_syncEngineApplyPrimaryState(this.Zl.syncEngine, e), this.gcScheduler && (e && !this.gcScheduler.started ? this.gcScheduler.start() : e || this.gcScheduler.stop()), this.indexBackfillerScheduler && (e && !this.indexBackfillerScheduler.started ? this.indexBackfillerScheduler.start() : e || this.indexBackfillerScheduler.stop());
+		}));
+	}
+	jl(e) {
+		const t = __PRIVATE_getWindow();
+		if (!__PRIVATE_WebStorageSharedClientState.cn(t)) throw new J$1(K$1.UNIMPLEMENTED, "IndexedDB persistence is only available on platforms that support LocalStorage.");
+		const n = __PRIVATE_indexedDbStoragePrefix(e.databaseInfo.databaseId, e.databaseInfo.persistenceKey);
+		return new __PRIVATE_WebStorageSharedClientState(t, e.asyncQueue, n, e.clientId, e.initialUser);
 	}
 };
 /**
@@ -39882,6 +43934,23 @@ async function __PRIVATE_getEventManager(e) {
 	return e.asyncQueue.enqueueAndForget((async () => __PRIVATE_eventManagerListen(await __PRIVATE_getEventManager(e), s))), () => {
 		i.Bu(), e.asyncQueue.enqueueAndForget((async () => __PRIVATE_eventManagerUnlisten(await __PRIVATE_getEventManager(e), s)));
 	};
+}
+function __PRIVATE_firestoreClientGetDocumentViaSnapshotListener(e, t, n = {}) {
+	const r = new __PRIVATE_Deferred();
+	return e.asyncQueue.enqueueAndForget((async () => function __PRIVATE_readDocumentViaSnapshotListener(e, t, n, r, i) {
+		const s = new __PRIVATE_AsyncObserver({
+			next: (o) => {
+				s.Bu(), t.enqueueAndForget((() => __PRIVATE_eventManagerUnlisten(e, _)));
+				const a = o.docs.has(n);
+				!a && o.fromCache ? i.reject(new J$1(K$1.UNAVAILABLE, "Failed to get document because the client is offline.")) : a && o.fromCache && r && "server" === r.source ? i.reject(new J$1(K$1.UNAVAILABLE, "Failed to get document from server. (However, this document does exist in the local cache. Run again without setting source to \"server\" to retrieve the cached document.)")) : i.resolve(o);
+			},
+			error: (e) => i.reject(e)
+		}), _ = new __PRIVATE_QueryListener(__PRIVATE_newQueryForPath(n.path), s, {
+			includeMetadataChanges: true,
+			waitForSyncWhenOnline: true
+		});
+		return __PRIVATE_eventManagerListen(e, _);
+	}(await __PRIVATE_getEventManager(e), e.asyncQueue, t, n, r))), r.promise;
 }
 function __PRIVATE_firestoreClientGetDocumentsViaSnapshotListener(e, t, n = {}) {
 	const r = new __PRIVATE_Deferred();
@@ -40364,6 +44433,32 @@ var __PRIVATE_AsyncQueueImpl = class {
 		}
 	}
 };
+/**
+* Initializes a new instance of {@link Firestore} with the provided settings.
+* Can only be called before any other function, including
+* {@link (getFirestore:1)}. If the custom settings are empty, this function is
+* equivalent to calling {@link (getFirestore:1)}.
+*
+* @param app - The {@link @firebase/app#FirebaseApp} with which the {@link Firestore} instance will
+* be associated.
+* @param settings - A settings object to configure the {@link Firestore} instance.
+* @param databaseId - The name of the database.
+* @returns A newly initialized {@link Firestore} instance.
+*/ function initializeFirestore(e, t, n) {
+	n || (n = qe$1);
+	const r = _getProvider(e, "firestore");
+	if (r.isInitialized(n)) {
+		const e = r.getImmediate({ identifier: n });
+		if (deepEqual(r.getOptions(n), t)) return e;
+		throw new J$1(K$1.FAILED_PRECONDITION, "initializeFirestore() has already been called with different options. To avoid this error, call initializeFirestore() with the same options as when it was originally called, or call getFirestore() to return the already initialized instance.");
+	}
+	if (void 0 !== t.cacheSizeBytes && void 0 !== t.localCache) throw new J$1(K$1.INVALID_ARGUMENT, "cache and cacheSizeBytes cannot be specified at the same time as cacheSizeBytes willbe deprecated. Instead, specify the cache size in the cache object");
+	if (void 0 !== t.cacheSizeBytes && -1 !== t.cacheSizeBytes && t.cacheSizeBytes < nn) throw new J$1(K$1.INVALID_ARGUMENT, "cacheSizeBytes must be at least 1048576");
+	return t.host && isCloudWorkstation(t.host) && pingServer(t.host), r.initialize({
+		options: t,
+		instanceIdentifier: n
+	});
+}
 function getFirestore(e, t) {
 	const n = "object" == typeof e ? e : getApp(), r = "string" == typeof e ? e : t || qe$1, i = _getProvider(n, "firestore").getImmediate({ identifier: r });
 	if (!i._initialized) {
@@ -40998,6 +45093,61 @@ function __PRIVATE_validateNewFieldFilter(e, t) {
 * See the License for the specific language governing permissions and
 * limitations under the License.
 */
+var __PRIVATE_PersistentLocalCacheImpl = class {
+	constructor(e) {
+		let t;
+		this.kind = "persistent", e?.tabManager ? (e.tabManager._initialize(e), t = e.tabManager) : (t = persistentSingleTabManager(void 0), t._initialize(e)), this._onlineComponentProvider = t._onlineComponentProvider, this._offlineComponentProvider = t._offlineComponentProvider;
+	}
+	toJSON() {
+		return { kind: this.kind };
+	}
+};
+/**
+* Creates an instance of `PersistentLocalCache`. The instance can be set to
+* `FirestoreSettings.cache` to tell the SDK which cache layer to use.
+*
+* Persistent cache cannot be used in a Node.js environment.
+*/ function persistentLocalCache(e) {
+	return new __PRIVATE_PersistentLocalCacheImpl(e);
+}
+var __PRIVATE_SingleTabManagerImpl = class {
+	constructor(e) {
+		this.forceOwnership = e, this.kind = "persistentSingleTab";
+	}
+	toJSON() {
+		return { kind: this.kind };
+	}
+	/**
+	* @internal
+	*/ _initialize(e) {
+		this._onlineComponentProvider = OnlineComponentProvider.provider, this._offlineComponentProvider = { build: (t) => new __PRIVATE_IndexedDbOfflineComponentProvider(t, e?.cacheSizeBytes, this.forceOwnership) };
+	}
+};
+var __PRIVATE_MultiTabManagerImpl = class {
+	constructor() {
+		this.kind = "PersistentMultipleTab";
+	}
+	toJSON() {
+		return { kind: this.kind };
+	}
+	/**
+	* @internal
+	*/ _initialize(e) {
+		this._onlineComponentProvider = OnlineComponentProvider.provider, this._offlineComponentProvider = { build: (t) => new __PRIVATE_MultiTabOfflineComponentProvider(t, e?.cacheSizeBytes) };
+	}
+};
+/**
+* Creates an instance of `PersistentSingleTabManager`.
+*
+* @param settings - Configures the created tab manager.
+*/ function persistentSingleTabManager(e) {
+	return new __PRIVATE_SingleTabManagerImpl(e?.forceOwnership);
+}
+/**
+* Creates an instance of `PersistentMultipleTabManager`.
+*/ function persistentMultipleTabManager() {
+	return new __PRIVATE_MultiTabManagerImpl();
+}
 /**
 * @license
 * Copyright 2022 Google LLC
@@ -41078,6 +45228,22 @@ function __PRIVATE_validateNewFieldFilter(e, t) {
 * See the License for the specific language governing permissions and
 * limitations under the License.
 */
+/**
+* Reads the document referred to by this `DocumentReference`.
+*
+* Note: `getDoc()` attempts to provide up-to-date data when possible by waiting
+* for data from the server, but it may return cached data or fail if you are
+* offline and the server cannot be reached. To specify this behavior, invoke
+* {@link getDocFromCache} or {@link getDocFromServer}.
+*
+* @param reference - The reference of the document to fetch.
+* @returns A `Promise` that resolves with a `DocumentSnapshot` containing the
+* document contents.
+*/ function getDoc(e) {
+	e = ua(e, ta);
+	const t = ua(e.firestore, fa);
+	return __PRIVATE_firestoreClientGetDocumentViaSnapshotListener(ha(t), e._key).then(((n) => __PRIVATE_convertToDocSnapshot(t, e, n)));
+}
 function getDocs(e) {
 	e = ua(e, Query);
 	const t = ua(e.firestore, fa), n = ha(t), r = new pa(t);
@@ -41271,11 +45437,20 @@ var firebase_applet_config_default = {
 	oAuthClientId: "41449749934-pb3k0nuuoh2m0uule37bi4di8jdtf9as.apps.googleusercontent.com",
 	recaptchaSiteKey: ""
 };
-var db = getFirestore(initializeApp(firebase_applet_config_default), firebase_applet_config_default.firestoreDatabaseId);
+// src/firebase.ts
+var app = initializeApp(firebase_applet_config_default);
+var firestoreDb;
+try {
+	firestoreDb = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) }, firebase_applet_config_default.firestoreDatabaseId);
+} catch {
+	firestoreDb = getFirestore(app, firebase_applet_config_default.firestoreDatabaseId);
+}
+var db = firestoreDb;
 // src/utils/firestoreService.ts
 var COLLECTION_NAME = "transactions";
 var USERS_COLLECTION = "users";
 var ORDERS_COLLECTION = "service_orders";
+var LOCALES_COLLECTION = "locales";
 /**
 * Strip undefined fields from any object before sending to Firebase Firestore.
 * Firestore throws an error if any property value is undefined!
@@ -41288,46 +45463,116 @@ function sanitizeForFirestore(obj) {
 	}
 	return clean;
 }
-async function fetchTransactionsFromFirestore() {
+function belongsToLocal(docLocalId, activeLocalId) {
+	const target = normalizeLocalCode(activeLocalId);
+	return normalizeLocalCode(docLocalId || "COMPUFAST") === target;
+}
+async function fetchLocalByCodeFromFirestore(rawCode) {
+	const code = normalizeLocalCode(rawCode);
+	try {
+		const snap = await getDoc(doc(db, LOCALES_COLLECTION, code));
+		if (snap.exists()) return {
+			...snap.data(),
+			id: code,
+			code
+		};
+		if (code === "COMPUFAST") {
+			await saveLocalToFirestore(DEFAULT_LOCAL);
+			return DEFAULT_LOCAL;
+		}
+		const usersSnap = await getDocs(collection(db, USERS_COLLECTION));
+		let hasUsersInLocal = false;
+		usersSnap.forEach((uSnap) => {
+			if (belongsToLocal(uSnap.data().localId, code)) hasUsersInLocal = true;
+		});
+		if (hasUsersInLocal) {
+			const recoveredLocal = {
+				id: code,
+				code,
+				name: `Compufast (${code})`,
+				createdAt: (/* @__PURE__ */ new Date()).toISOString()
+			};
+			await saveLocalToFirestore(recoveredLocal);
+			return recoveredLocal;
+		}
+		return null;
+	} catch (error) {
+		console.error("Error fetching local by code:", error);
+		if (code === "COMPUFAST") return DEFAULT_LOCAL;
+		return null;
+	}
+}
+async function saveLocalToFirestore(local) {
+	try {
+		const code = normalizeLocalCode(local.code || local.id);
+		await setDoc(doc(db, LOCALES_COLLECTION, code), sanitizeForFirestore({
+			...local,
+			id: code,
+			code
+		}), { merge: true });
+		return true;
+	} catch (error) {
+		console.error("Error saving local to Firestore:", error);
+		return false;
+	}
+}
+async function fetchTransactionsFromFirestore(localId = DEFAULT_LOCAL_ID) {
+	const codeLocal = normalizeLocalCode(localId);
 	try {
 		const snapshot = await getDocs(query(collection(db, COLLECTION_NAME), orderBy("createdAt", "desc")));
 		const txs = [];
 		snapshot.forEach((docSnap) => {
 			const data = docSnap.data();
-			txs.push({
+			if (belongsToLocal(data.localId, codeLocal)) txs.push({
 				...data,
 				id: data.id || docSnap.id,
+				localId: normalizeLocalCode(data.localId || "COMPUFAST"),
 				code: data.code || docSnap.id
 			});
 		});
+		if (txs.length === 0) {
+			const cached = getStoredTransactions(codeLocal);
+			if (cached.length > 0 && typeof navigator !== "undefined" && !navigator.onLine) return cached;
+		}
 		return txs;
 	} catch (error) {
 		console.error("Error fetching transactions from Firestore:", error);
-		return [];
+		return getStoredTransactions(codeLocal);
 	}
 }
-function subscribeToTransactionsFirestore(onUpdate) {
+function subscribeToTransactionsFirestore(localId, onUpdate) {
+	const codeLocal = normalizeLocalCode(localId);
 	return onSnapshot(query(collection(db, COLLECTION_NAME), orderBy("createdAt", "desc")), (snapshot) => {
 		const txs = [];
 		snapshot.forEach((docSnap) => {
 			const data = docSnap.data();
-			txs.push({
+			if (belongsToLocal(data.localId, codeLocal)) txs.push({
 				...data,
 				id: data.id || docSnap.id,
+				localId: normalizeLocalCode(data.localId || "COMPUFAST"),
 				code: data.code || docSnap.id
 			});
 		});
+		if (txs.length === 0 && (snapshot.metadata.fromCache || typeof navigator !== "undefined" && !navigator.onLine)) {
+			const localSaved = getStoredTransactions(codeLocal);
+			if (localSaved.length > 0) {
+				onUpdate(localSaved);
+				return;
+			}
+		}
 		onUpdate(txs);
 	}, (error) => {
 		console.error("Error on Firestore transactions listener:", error);
 	});
 }
-async function saveTransactionToFirestore(tx) {
+async function saveTransactionToFirestore(tx, localId) {
 	try {
+		const codeLocal = normalizeLocalCode(localId || tx.localId || "COMPUFAST");
 		const docId = tx.id || tx.code;
 		await setDoc(doc(db, COLLECTION_NAME, docId), sanitizeForFirestore({
 			...tx,
 			id: docId,
+			localId: codeLocal,
 			cliente: tx.cliente || "",
 			clienteTelefono: tx.clienteTelefono || "",
 			equipoDetalle: tx.equipoDetalle || "",
@@ -41349,46 +45594,63 @@ async function deleteTransactionFromFirestore(tx) {
 		return false;
 	}
 }
-async function fetchServiceOrdersFromFirestore() {
+async function fetchServiceOrdersFromFirestore(localId = DEFAULT_LOCAL_ID) {
+	const codeLocal = normalizeLocalCode(localId);
 	try {
 		const snapshot = await getDocs(query(collection(db, ORDERS_COLLECTION), orderBy("createdAt", "desc")));
 		const orders = [];
 		snapshot.forEach((docSnap) => {
 			const data = docSnap.data();
-			orders.push({
+			if (belongsToLocal(data.localId, codeLocal)) orders.push({
 				...data,
 				id: data.id || docSnap.id,
+				localId: normalizeLocalCode(data.localId || "COMPUFAST"),
 				code: data.code || docSnap.id
 			});
 		});
+		if (orders.length === 0) {
+			const cached = getStoredServiceOrders(codeLocal);
+			if (cached.length > 0 && typeof navigator !== "undefined" && !navigator.onLine) return cached;
+		}
 		return orders;
 	} catch (error) {
 		console.error("Error fetching service orders from Firestore:", error);
-		return [];
+		return getStoredServiceOrders(codeLocal);
 	}
 }
-function subscribeToServiceOrdersFirestore(onUpdate) {
+function subscribeToServiceOrdersFirestore(localId, onUpdate) {
+	const codeLocal = normalizeLocalCode(localId);
 	return onSnapshot(query(collection(db, ORDERS_COLLECTION), orderBy("createdAt", "desc")), (snapshot) => {
 		const orders = [];
 		snapshot.forEach((docSnap) => {
 			const data = docSnap.data();
-			orders.push({
+			if (belongsToLocal(data.localId, codeLocal)) orders.push({
 				...data,
 				id: data.id || docSnap.id,
+				localId: normalizeLocalCode(data.localId || "COMPUFAST"),
 				code: data.code || docSnap.id
 			});
 		});
+		if (orders.length === 0 && (snapshot.metadata.fromCache || typeof navigator !== "undefined" && !navigator.onLine)) {
+			const localSaved = getStoredServiceOrders(codeLocal);
+			if (localSaved.length > 0) {
+				onUpdate(localSaved);
+				return;
+			}
+		}
 		onUpdate(orders);
 	}, (error) => {
 		console.error("Error on Firestore service orders listener:", error);
 	});
 }
-async function saveServiceOrderToFirestore(order) {
+async function saveServiceOrderToFirestore(order, localId) {
 	try {
+		const codeLocal = normalizeLocalCode(localId || order.localId || "COMPUFAST");
 		const docId = order.id || order.code;
 		await setDoc(doc(db, ORDERS_COLLECTION, docId), sanitizeForFirestore({
 			...order,
 			id: docId,
+			localId: codeLocal,
 			cliente: order.cliente || "Cliente",
 			clienteTelefono: order.clienteTelefono || "",
 			equipoModelo: order.equipoModelo || order.tipoEquipo,
@@ -41413,18 +45675,45 @@ async function deleteServiceOrderFromFirestore(order) {
 		return false;
 	}
 }
-function subscribeToUsersFirestore(onUpdate) {
-	return onSnapshot(collection(db, USERS_COLLECTION), async (snapshot) => {
+async function fetchUsersFromFirestore(localId = DEFAULT_LOCAL_ID) {
+	const codeLocal = normalizeLocalCode(localId);
+	try {
+		const snapshot = await getDocs(collection(db, USERS_COLLECTION));
 		const users = [];
 		snapshot.forEach((docSnap) => {
 			const data = docSnap.data();
-			users.push({
+			if (belongsToLocal(data.localId, codeLocal)) users.push({
 				...data,
-				id: data.id || docSnap.id
+				id: data.id || docSnap.id,
+				localId: normalizeLocalCode(data.localId || "COMPUFAST")
+			});
+		});
+		if (users.length === 0) return getStoredUsers(codeLocal);
+		return users.sort((a, b) => {
+			if (a.role === "admin" && b.role !== "admin") return -1;
+			if (a.role !== "admin" && b.role === "admin") return 1;
+			return a.name.localeCompare(b.name);
+		});
+	} catch (error) {
+		console.error("Error fetching users from Firestore:", error);
+		return getStoredUsers(codeLocal);
+	}
+}
+function subscribeToUsersFirestore(localId, onUpdate) {
+	const codeLocal = normalizeLocalCode(localId);
+	return onSnapshot(collection(db, USERS_COLLECTION), (snapshot) => {
+		const users = [];
+		snapshot.forEach((docSnap) => {
+			const data = docSnap.data();
+			if (belongsToLocal(data.localId, codeLocal)) users.push({
+				...data,
+				id: data.id || docSnap.id,
+				localId: normalizeLocalCode(data.localId || "COMPUFAST")
 			});
 		});
 		if (users.length === 0) {
-			for (const u of DEFAULT_USERS) await saveUserToFirestore(u);
+			const stored = getStoredUsers(codeLocal);
+			if (stored.length > 0) onUpdate(stored);
 			return;
 		}
 		onUpdate(users.sort((a, b) => {
@@ -41436,9 +45725,13 @@ function subscribeToUsersFirestore(onUpdate) {
 		console.error("Error on Firestore users listener:", error);
 	});
 }
-async function saveUserToFirestore(user) {
+async function saveUserToFirestore(user, localId) {
 	try {
-		await setDoc(doc(db, USERS_COLLECTION, user.id), sanitizeForFirestore(user), { merge: true });
+		const codeLocal = normalizeLocalCode(localId || user.localId || "COMPUFAST");
+		await setDoc(doc(db, USERS_COLLECTION, user.id), sanitizeForFirestore({
+			...user,
+			localId: codeLocal
+		}), { merge: true });
 		return true;
 	} catch (error) {
 		console.error("Error saving user to Firestore:", error);
@@ -41728,6 +46021,34 @@ var ArrowUpRight = createLucideIcon("arrow-up-right", [["path", {
 * This source code is licensed under the ISC license.
 * See the LICENSE file in the root directory of this source tree.
 */
+var Building2 = createLucideIcon("building-2", [
+	["path", {
+		d: "M10 12h4",
+		key: "a56b0p"
+	}],
+	["path", {
+		d: "M10 8h4",
+		key: "1sr2af"
+	}],
+	["path", {
+		d: "M14 21v-3a2 2 0 0 0-4 0v3",
+		key: "1rgiei"
+	}],
+	["path", {
+		d: "M6 10H4a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-2",
+		key: "secmi2"
+	}],
+	["path", {
+		d: "M6 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16",
+		key: "16ra0t"
+	}]
+]);
+/**
+* @license lucide-react v0.546.0 - ISC
+*
+* This source code is licensed under the ISC license.
+* See the LICENSE file in the root directory of this source tree.
+*/
 var Calendar = createLucideIcon("calendar", [
 	["path", {
 		d: "M8 2v4",
@@ -41822,6 +46143,28 @@ var CircleCheck = createLucideIcon("circle-check", [["circle", {
 	d: "m9 12 2 2 4-4",
 	key: "dzmm74"
 }]]);
+/**
+* @license lucide-react v0.546.0 - ISC
+*
+* This source code is licensed under the ISC license.
+* See the LICENSE file in the root directory of this source tree.
+*/
+var CirclePlus = createLucideIcon("circle-plus", [
+	["circle", {
+		cx: "12",
+		cy: "12",
+		r: "10",
+		key: "1mglay"
+	}],
+	["path", {
+		d: "M8 12h8",
+		key: "1wcyev"
+	}],
+	["path", {
+		d: "M12 8v8",
+		key: "napkw2"
+	}]
+]);
 /**
 * @license lucide-react v0.546.0 - ISC
 *
@@ -42435,6 +46778,26 @@ var Square = createLucideIcon("square", [["rect", {
 * This source code is licensed under the ISC license.
 * See the LICENSE file in the root directory of this source tree.
 */
+var Store = createLucideIcon("store", [
+	["path", {
+		d: "M15 21v-5a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v5",
+		key: "slp6dd"
+	}],
+	["path", {
+		d: "M17.774 10.31a1.12 1.12 0 0 0-1.549 0 2.5 2.5 0 0 1-3.451 0 1.12 1.12 0 0 0-1.548 0 2.5 2.5 0 0 1-3.452 0 1.12 1.12 0 0 0-1.549 0 2.5 2.5 0 0 1-3.77-3.248l2.889-4.184A2 2 0 0 1 7 2h10a2 2 0 0 1 1.653.873l2.895 4.192a2.5 2.5 0 0 1-3.774 3.244",
+		key: "o0xfot"
+	}],
+	["path", {
+		d: "M4 10.95V19a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8.05",
+		key: "wn3emo"
+	}]
+]);
+/**
+* @license lucide-react v0.546.0 - ISC
+*
+* This source code is licensed under the ISC license.
+* See the LICENSE file in the root directory of this source tree.
+*/
 var Trash2 = createLucideIcon("trash-2", [
 	["path", {
 		d: "M10 11v6",
@@ -42681,31 +47044,41 @@ var require_react_jsx_runtime_production = /* @__PURE__ */ __commonJSMin(((expor
 var import_jsx_runtime = (/* @__PURE__ */ __commonJSMin(((exports, module) => {
 	module.exports = require_react_jsx_runtime_production();
 })))();
-var Header = ({ currentUser, onLogout, isOnline, currency }) => {
+var Header = ({ currentUser, activeLocal, onLogout, isOnline, currency }) => {
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("header", {
 		className: "bg-slate-900 text-white px-4 py-3 border-b border-slate-800 shrink-0",
 		children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 			className: "flex items-center justify-between gap-2",
 			children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-				className: "flex items-center gap-2.5",
+				className: "flex items-center gap-2.5 min-w-0",
 				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-					className: "w-9 h-9 rounded-xl bg-gradient-to-tr from-sky-600 to-cyan-500 flex items-center justify-center shadow-md shadow-sky-950/40",
+					className: "w-9 h-9 rounded-xl bg-gradient-to-tr from-sky-600 to-cyan-500 flex items-center justify-center shadow-md shadow-sky-950/40 shrink-0",
 					children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Laptop, { className: "w-5 h-5 text-white" })
-				}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-					className: "flex items-center gap-1.5",
-					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h1", {
-						className: "text-base font-bold tracking-tight text-white leading-none",
-						children: "Compufast"
-					}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-						className: "text-[10px] font-semibold text-sky-400 bg-sky-950/80 px-1.5 py-0.5 rounded border border-sky-800/60 leading-none",
-						children: currency
+				}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "min-w-0",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "flex items-center gap-1.5",
+						children: [
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h1", {
+								className: "text-sm sm:text-base font-bold tracking-tight text-white leading-none truncate max-w-[140px]",
+								children: activeLocal.name || "Compufast"
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+								className: "text-[9px] font-mono font-bold text-amber-300 bg-amber-950/80 px-1.5 py-0.5 rounded border border-amber-800/60 leading-none shrink-0",
+								children: activeLocal.code
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+								className: "text-[10px] font-semibold text-sky-400 bg-sky-950/80 px-1.5 py-0.5 rounded border border-sky-800/60 leading-none shrink-0 hidden sm:inline",
+								children: currency
+							})
+						]
+					}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+						className: "text-[11px] text-slate-400 leading-tight mt-0.5 flex items-center gap-1",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { className: `w-1.5 h-1.5 rounded-full ${isOnline ? "bg-emerald-400 animate-pulse" : "bg-amber-400"}` }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: isOnline ? "Nube en Tiempo Real" : "Modo Sin Internet" })]
 					})]
-				}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
-					className: "text-[11px] text-slate-400 leading-tight mt-0.5 flex items-center gap-1",
-					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { className: `w-1.5 h-1.5 rounded-full ${isOnline ? "bg-emerald-400 animate-pulse" : "bg-amber-400"}` }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: isOnline ? "Nube en Tiempo Real" : "Sin conexión" })]
-				})] })]
+				})]
 			}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-				className: "flex items-center gap-2",
+				className: "flex items-center gap-2 shrink-0",
 				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 					className: "flex items-center gap-1 text-[11px] text-slate-400 hidden sm:flex",
 					title: isOnline ? "Sincronizado en tiempo real" : "Modo sin conexión",
@@ -42721,7 +47094,7 @@ var Header = ({ currentUser, onLogout, isOnline, currency }) => {
 						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 							className: "text-left",
 							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-								className: "text-xs font-medium text-slate-200 block leading-tight max-w-[90px] truncate",
+								className: "text-xs font-medium text-slate-200 block leading-tight max-w-[85px] truncate",
 								children: currentUser.name.split(" ")[0]
 							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 								className: "text-[10px] text-sky-400 block leading-none font-semibold",
@@ -63189,7 +67562,7 @@ function le() {
 	}, t.allowFsRead = void 0, t.loadImageFile = t.loadFile;
 }(E.API), function(e) {
 	function r() {
-		return (i.html2canvas ? Promise.resolve(i.html2canvas) : __vitePreload(() => import("./html2canvas-C2NNOASZ.js").then((m) => /* @__PURE__ */ __toESM(m.default)), [])).catch(function(t) {
+		return (i.html2canvas ? Promise.resolve(i.html2canvas) : __vitePreload(() => import("./html2canvas-BrGJOZCX.js").then((m) => /* @__PURE__ */ __toESM(m.default)), [])).catch(function(t) {
 			return Promise.reject(/* @__PURE__ */ new Error("Could not load html2canvas: " + t));
 		}).then(function(t) {
 			return t.default ? t.default : t;
@@ -64356,7 +68729,7 @@ function le() {
 		ignoreAnimation: !0,
 		ignoreDimensions: !0
 	}, d = this;
-	return (i.canvg ? Promise.resolve(i.canvg) : __vitePreload(() => import("./index.es-ND1kEmrv.js"), [])).catch(function(t) {
+	return (i.canvg ? Promise.resolve(i.canvg) : __vitePreload(() => import("./index.es-BknrHjZk.js"), [])).catch(function(t) {
 		return Promise.reject(/* @__PURE__ */ new Error("Could not load canvg: " + t));
 	}).then(function(t) {
 		return t.default ? t.default : t;
@@ -68589,10 +72962,19 @@ var ServiceOrderModal = ({ isOpen, onClose, currentUser, currency, allTransactio
 	});
 };
 // src/components/LoginScreen.tsx
-var LoginScreen = ({ users, onLogin }) => {
+var LoginScreen = ({ users, activeLocal, onLogin, onConnectLocalByCode, onCreateNewLocal }) => {
 	const [selectedUser, setSelectedUser] = (0, import_react.useState)(null);
 	const [pin, setPin] = (0, import_react.useState)("");
 	const [errorMsg, setErrorMsg] = (0, import_react.useState)(null);
+	const [showLocalModal, setShowLocalModal] = (0, import_react.useState)(false);
+	const [localTab, setLocalTab] = (0, import_react.useState)("connect");
+	const [inputLocalCode, setInputLocalCode] = (0, import_react.useState)("");
+	const [newLocalCode, setNewLocalCode] = (0, import_react.useState)("");
+	const [newLocalName, setNewLocalName] = (0, import_react.useState)("");
+	const [newAdminName, setNewAdminName] = (0, import_react.useState)("");
+	const [newAdminPin, setNewAdminPin] = (0, import_react.useState)("");
+	const [localLoading, setLocalLoading] = (0, import_react.useState)(false);
+	const [localModalError, setLocalModalError] = (0, import_react.useState)(null);
 	const activeUsers = users.filter((u) => u.active !== false);
 	const handleSelectUser = (user) => {
 		setSelectedUser(user);
@@ -68636,145 +73018,404 @@ var LoginScreen = ({ users, onLogin }) => {
 			setPin("");
 		}
 	};
+	const handleConnectExistingLocal = async (e) => {
+		e.preventDefault();
+		const cleaned = normalizeLocalCode(inputLocalCode);
+		if (!cleaned || cleaned.length < 2) {
+			setLocalModalError("Ingresa un código de local válido");
+			return;
+		}
+		setLocalLoading(true);
+		setLocalModalError(null);
+		const res = await onConnectLocalByCode(cleaned);
+		setLocalLoading(false);
+		if (res.ok) {
+			setSelectedUser(null);
+			setShowLocalModal(false);
+			setInputLocalCode("");
+		} else setLocalModalError(res.message || "No se encontró un local con ese código");
+	};
+	const handleRegisterNewLocal = async (e) => {
+		e.preventDefault();
+		const cleanedCode = normalizeLocalCode(newLocalCode);
+		const cleanedName = newLocalName.trim();
+		const cleanedAdmin = newAdminName.trim();
+		const cleanedPin = newAdminPin.replace(/\D/g, "");
+		if (!cleanedCode || cleanedCode.length < 3) {
+			setLocalModalError("El código del local debe tener al menos 3 letras o números");
+			return;
+		}
+		if (!cleanedName) {
+			setLocalModalError("Ingresa el nombre comercial del taller o local");
+			return;
+		}
+		if (!cleanedAdmin) {
+			setLocalModalError("Ingresa el nombre del Administrador del local");
+			return;
+		}
+		if (cleanedPin.length !== 4) {
+			setLocalModalError("El PIN del Administrador debe tener exactamente 4 números");
+			return;
+		}
+		setLocalLoading(true);
+		setLocalModalError(null);
+		const res = await onCreateNewLocal({
+			code: cleanedCode,
+			name: cleanedName,
+			adminName: cleanedAdmin,
+			adminPin: cleanedPin
+		});
+		setLocalLoading(false);
+		if (res.ok) {
+			setShowLocalModal(false);
+			setNewLocalCode("");
+			setNewLocalName("");
+			setNewAdminName("");
+			setNewAdminPin("");
+		} else setLocalModalError(res.message || "No se pudo crear el local");
+	};
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 		className: "min-h-full bg-slate-950 text-slate-100 flex flex-col justify-between p-4 max-w-md mx-auto w-full overflow-y-auto",
-		children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-			className: "pt-5 pb-3 text-center",
-			children: [
-				/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-					className: "w-14 h-14 rounded-2xl bg-gradient-to-tr from-sky-600 to-cyan-500 mx-auto flex items-center justify-center shadow-lg shadow-sky-950/60 mb-2.5 border border-sky-400/30",
-					children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Laptop, { className: "w-8 h-8 text-white" })
-				}),
-				/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h1", {
-					className: "text-xl font-bold tracking-tight text-white",
-					children: "Compufast"
-				}),
-				/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-					className: "text-xs text-slate-400 mt-0.5",
-					children: "Servicio Técnico y Venta de Cómputo"
-				})
-			]
-		}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-			className: "flex-1 flex flex-col justify-center my-auto pb-4",
-			children: selectedUser ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-				className: "bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-2xl flex flex-col items-center animate-in fade-in zoom-in-95 duration-150",
+		children: [
+			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+				className: "pt-4 pb-2 text-center",
 				children: [
 					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-						className: "w-14 h-14 rounded-2xl flex items-center justify-center text-xl font-bold text-white shadow-md mb-2",
-						style: { backgroundColor: selectedUser.color || "#0284c7" },
-						children: selectedUser.name.charAt(0).toUpperCase()
+						className: "w-13 h-13 rounded-2xl bg-gradient-to-tr from-sky-600 to-cyan-500 mx-auto flex items-center justify-center shadow-lg shadow-sky-950/60 mb-2 border border-sky-400/30",
+						children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Laptop, { className: "w-7 h-7 text-white" })
 					}),
-					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", {
-						className: "text-base font-bold text-white",
-						children: selectedUser.name
+					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h1", {
+						className: "text-lg font-bold tracking-tight text-white",
+						children: activeLocal.name || "Compufast"
 					}),
-					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-						className: "text-[11px] font-semibold text-slate-400 mt-0.5",
-						children: selectedUser.role === "admin" ? "Administrador" : "Técnico"
-					}),
-					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-						className: "flex items-center gap-3.5 my-4",
-						children: [
-							0,
-							1,
-							2,
-							3
-						].map((idx) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", { className: `w-4 h-4 rounded-full border-2 transition-all ${pin.length > idx ? "bg-sky-500 border-sky-400 scale-110 shadow-sm shadow-sky-500" : "border-slate-700 bg-slate-950"}` }, idx))
-					}),
-					errorMsg ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-						className: "text-xs font-semibold text-rose-400 mb-3",
-						children: errorMsg
-					}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-						className: "text-[11px] text-slate-400 mb-3",
-						children: "Ingresa tu clave PIN de 4 dígitos"
+					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+						className: "text-[11px] text-slate-400 mt-0.5",
+						children: "Servicio Técnico y Venta de Cómputo"
 					}),
 					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "grid grid-cols-3 gap-2.5 w-full max-w-[260px]",
-						children: [
-							[
-								"1",
-								"2",
-								"3",
-								"4",
-								"5",
-								"6",
-								"7",
-								"8",
-								"9"
-							].map((digit) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-								type: "button",
-								onClick: () => handlePinDigit(digit),
-								className: "h-12 rounded-xl bg-slate-800/80 hover:bg-slate-700 active:bg-sky-600 text-lg font-bold text-white border border-slate-700/60 shadow-sm transition-colors cursor-pointer",
-								children: digit
-							}, digit)),
-							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-								type: "button",
-								onClick: () => setSelectedUser(null),
-								className: "h-12 rounded-xl bg-slate-950 hover:bg-slate-800 text-xs font-medium text-slate-400 transition-colors cursor-pointer",
-								children: "Volver"
-							}),
-							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-								type: "button",
-								onClick: () => handlePinDigit("0"),
-								className: "h-12 rounded-xl bg-slate-800/80 hover:bg-slate-700 active:bg-sky-600 text-lg font-bold text-white border border-slate-700/60 shadow-sm transition-colors cursor-pointer",
-								children: "0"
-							}),
-							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-								type: "button",
-								onClick: handlePinDelete,
-								className: "h-12 rounded-xl bg-slate-950 hover:bg-slate-800 text-slate-400 hover:text-white flex items-center justify-center transition-colors cursor-pointer",
-								"aria-label": "Borrar dígito",
-								children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Delete, { className: "w-5 h-5" })
-							})
-						]
-					}),
-					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-						onClick: handlePinSubmit,
-						disabled: pin.length === 0,
-						className: "mt-4 w-full py-2.5 bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 transition-colors cursor-pointer",
-						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Ingresar" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ArrowRight, { className: "w-4 h-4" })]
+						className: "mt-2.5 inline-flex items-center gap-2 bg-slate-900 border border-slate-800 px-3 py-1.5 rounded-xl",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+							className: "text-[11px] text-slate-300 flex items-center gap-1",
+							children: [
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Store, { className: "w-3.5 h-3.5 text-amber-400" }),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Código Local:" }),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", {
+									className: "font-mono text-amber-300",
+									children: activeLocal.code
+								})
+							]
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+							type: "button",
+							onClick: () => {
+								triggerHaptic(25);
+								setLocalModalError(null);
+								setShowLocalModal(true);
+							},
+							className: "text-[10px] font-bold text-sky-400 hover:text-sky-300 bg-sky-950/80 border border-sky-800/70 px-2 py-0.5 rounded-lg transition-colors cursor-pointer",
+							children: "Cambiar / Crear Local"
+						})]
 					})
 				]
-			}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-				className: "flex flex-col gap-2",
-				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-					className: "flex items-center justify-between px-1 mb-1",
-					children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-						className: "text-[11px] font-bold text-slate-400 uppercase tracking-wider",
-						children: "Selecciona tu usuario:"
-					})
-				}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+			}),
+			/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+				className: "flex-1 flex flex-col justify-center my-auto pb-4",
+				children: selectedUser ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-2xl flex flex-col items-center animate-in fade-in zoom-in-95 duration-150",
+					children: [
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+							className: "w-14 h-14 rounded-2xl flex items-center justify-center text-xl font-bold text-white shadow-md mb-2",
+							style: { backgroundColor: selectedUser.color || "#0284c7" },
+							children: selectedUser.name.charAt(0).toUpperCase()
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", {
+							className: "text-base font-bold text-white",
+							children: selectedUser.name
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+							className: "text-[11px] font-semibold text-slate-400 mt-0.5",
+							children: [
+								selectedUser.role === "admin" ? "Administrador" : "Técnico",
+								" · Local",
+								" ",
+								activeLocal.code
+							]
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+							className: "flex items-center gap-3.5 my-4",
+							children: [
+								0,
+								1,
+								2,
+								3
+							].map((idx) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", { className: `w-4 h-4 rounded-full border-2 transition-all ${pin.length > idx ? "bg-sky-500 border-sky-400 scale-110 shadow-sm shadow-sky-500" : "border-slate-700 bg-slate-950"}` }, idx))
+						}),
+						errorMsg ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+							className: "text-xs font-semibold text-rose-400 mb-3",
+							children: errorMsg
+						}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+							className: "text-[11px] text-slate-400 mb-3",
+							children: "Ingresa tu clave PIN de 4 dígitos"
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "grid grid-cols-3 gap-2.5 w-full max-w-[260px]",
+							children: [
+								[
+									"1",
+									"2",
+									"3",
+									"4",
+									"5",
+									"6",
+									"7",
+									"8",
+									"9"
+								].map((digit) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+									type: "button",
+									onClick: () => handlePinDigit(digit),
+									className: "h-12 rounded-xl bg-slate-800/80 hover:bg-slate-700 active:bg-sky-600 text-lg font-bold text-white border border-slate-700/60 shadow-sm transition-colors cursor-pointer",
+									children: digit
+								}, digit)),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+									type: "button",
+									onClick: () => setSelectedUser(null),
+									className: "h-12 rounded-xl bg-slate-950 hover:bg-slate-800 text-xs font-medium text-slate-400 transition-colors cursor-pointer",
+									children: "Volver"
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+									type: "button",
+									onClick: () => handlePinDigit("0"),
+									className: "h-12 rounded-xl bg-slate-800/80 hover:bg-slate-700 active:bg-sky-600 text-lg font-bold text-white border border-slate-700/60 shadow-sm transition-colors cursor-pointer",
+									children: "0"
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+									type: "button",
+									onClick: handlePinDelete,
+									className: "h-12 rounded-xl bg-slate-950 hover:bg-slate-800 text-slate-400 hover:text-white flex items-center justify-center transition-colors cursor-pointer",
+									"aria-label": "Borrar dígito",
+									children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Delete, { className: "w-5 h-5" })
+								})
+							]
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+							onClick: handlePinSubmit,
+							disabled: pin.length === 0,
+							className: "mt-4 w-full py-2.5 bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 transition-colors cursor-pointer",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Ingresar" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ArrowRight, { className: "w-4 h-4" })]
+						})
+					]
+				}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 					className: "flex flex-col gap-2",
-					children: activeUsers.map((user) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-						onClick: () => handleSelectUser(user),
-						className: "w-full bg-slate-900/90 hover:bg-slate-800/80 border border-slate-800 hover:border-slate-700 rounded-xl p-3 flex items-center justify-between text-left transition-all active:scale-[0.99] cursor-pointer shadow-sm group",
-						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: "flex items-center gap-3",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-								className: "w-10 h-10 rounded-xl flex items-center justify-center text-sm font-bold text-white shadow-md",
-								style: { backgroundColor: user.color || "#0284c7" },
-								children: user.name.charAt(0).toUpperCase()
-							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", {
-								className: "text-sm font-bold text-white group-hover:text-sky-300 transition-colors",
-								children: user.name
-							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-								className: "text-[11px] text-slate-400",
-								children: user.role === "admin" ? "Acceso Administrador" : "Registro de Servicios y Ventas"
-							})] })]
-						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-							className: "flex items-center gap-1.5",
-							children: user.role === "admin" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-								className: "text-[10px] font-bold text-sky-400 bg-sky-950/80 px-2 py-0.5 rounded-full border border-sky-800/50 flex items-center gap-1",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ShieldCheck, { className: "w-3 h-3" }), "Admin"]
-							}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-								className: "text-[10px] font-semibold text-emerald-400 bg-emerald-950/60 px-2 py-0.5 rounded-full border border-emerald-800/40 flex items-center gap-1",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Wrench, { className: "w-3 h-3" }), "Técnico"]
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+						className: "flex items-center justify-between px-1 mb-1",
+						children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+							className: "text-[11px] font-bold text-slate-400 uppercase tracking-wider",
+							children: [
+								"Personal del Local (",
+								activeLocal.code,
+								"):"
+							]
+						})
+					}), activeUsers.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "bg-slate-900 border border-slate-800 rounded-2xl p-5 text-center",
+						children: [
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+								className: "text-xs font-bold text-slate-200 mb-1",
+								children: [
+									"No se encontraron usuarios en el local \"",
+									activeLocal.code,
+									"\""
+								]
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+								className: "text-[11px] text-slate-400 mb-3",
+								children: "Verifica tu conexión a internet o selecciona otro Código de Local."
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+								type: "button",
+								onClick: () => setShowLocalModal(true),
+								className: "px-4 py-2 bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold rounded-xl cursor-pointer",
+								children: "Cambiar o Crear Local"
 							})
-						})]
-					}, user.id))
-				})]
+						]
+					}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+						className: "flex flex-col gap-2",
+						children: activeUsers.map((user) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+							onClick: () => handleSelectUser(user),
+							className: "w-full bg-slate-900/90 hover:bg-slate-800/80 border border-slate-800 hover:border-slate-700 rounded-xl p-3 flex items-center justify-between text-left transition-all active:scale-[0.99] cursor-pointer shadow-sm group",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "flex items-center gap-3",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+									className: "w-10 h-10 rounded-xl flex items-center justify-center text-sm font-bold text-white shadow-md",
+									style: { backgroundColor: user.color || "#0284c7" },
+									children: user.name.charAt(0).toUpperCase()
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", {
+									className: "text-sm font-bold text-white group-hover:text-sky-300 transition-colors",
+									children: user.name
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+									className: "text-[11px] text-slate-400",
+									children: user.role === "admin" ? "Acceso Administrador" : "Registro y Consulta del Local"
+								})] })]
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+								className: "flex items-center gap-1.5",
+								children: user.role === "admin" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+									className: "text-[10px] font-bold text-sky-400 bg-sky-950/80 px-2 py-0.5 rounded-full border border-sky-800/50 flex items-center gap-1",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ShieldCheck, { className: "w-3 h-3" }), "Admin"]
+								}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+									className: "text-[10px] font-semibold text-emerald-400 bg-emerald-950/60 px-2 py-0.5 rounded-full border border-emerald-800/40 flex items-center gap-1",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Wrench, { className: "w-3 h-3" }), "Técnico"]
+								})
+							})]
+						}, user.id))
+					})]
+				})
+			}),
+			showLocalModal && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+				className: "fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto",
+				children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "bg-slate-900 border border-slate-800 rounded-3xl p-5 max-w-sm w-full shadow-2xl my-auto flex flex-col gap-3",
+					children: [
+						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "flex items-center justify-between pb-2.5 border-b border-slate-800",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "flex items-center gap-2",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Building2, { className: "w-5 h-5 text-amber-400" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", {
+									className: "text-sm font-bold text-white",
+									children: "Configurar Local / Taller"
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+									className: "text-[11px] text-slate-400",
+									children: "Cada local maneja sus técnicos y ventas por separado"
+								})] })]
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+								type: "button",
+								onClick: () => setShowLocalModal(false),
+								className: "text-slate-400 hover:text-white text-xs font-bold px-2 py-1 cursor-pointer",
+								children: "✕"
+							})]
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "grid grid-cols-2 gap-1.5 p-1 bg-slate-950 rounded-xl border border-slate-800",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+								type: "button",
+								onClick: () => {
+									setLocalTab("connect");
+									setLocalModalError(null);
+								},
+								className: `py-2 text-xs font-bold rounded-lg transition-all cursor-pointer flex items-center justify-center gap-1 ${localTab === "connect" ? "bg-sky-600 text-white shadow" : "text-slate-400 hover:text-slate-200"}`,
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(KeyRound, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Ingresar Código" })]
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+								type: "button",
+								onClick: () => {
+									setLocalTab("create");
+									setLocalModalError(null);
+								},
+								className: `py-2 text-xs font-bold rounded-lg transition-all cursor-pointer flex items-center justify-center gap-1 ${localTab === "create" ? "bg-amber-500 text-slate-950 shadow" : "text-slate-400 hover:text-slate-200"}`,
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(CirclePlus, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Nuevo Local" })]
+							})]
+						}),
+						localTab === "connect" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("form", {
+							onSubmit: handleConnectExistingLocal,
+							className: "flex flex-col gap-3",
+							children: [
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "bg-slate-950/90 border border-slate-800 rounded-2xl p-3",
+									children: [
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
+											className: "text-[11px] font-bold text-sky-400 uppercase block mb-1",
+											children: "Código Privado de tu Local"
+										}),
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+											type: "text",
+											required: true,
+											value: inputLocalCode,
+											onChange: (e) => setInputLocalCode(e.target.value.toUpperCase()),
+											placeholder: "Ej: COMPUFAST o LOCAL-2",
+											className: "w-full bg-slate-900 text-amber-300 font-mono font-black uppercase text-sm px-3 py-2.5 rounded-xl border border-slate-800 focus:outline-none focus:border-sky-500"
+										}),
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+											className: "text-[11px] text-slate-400 mt-1.5 leading-snug",
+											children: "Ingresa el código que te dio el administrador de tu local. Este celular solo verá los usuarios y ventas de ese local."
+										})
+									]
+								}),
+								localModalError && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+									className: "bg-rose-950/90 border border-rose-800 text-rose-300 text-xs py-2 px-3 rounded-xl text-center font-semibold",
+									children: localModalError
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+									type: "submit",
+									disabled: localLoading,
+									className: "w-full py-3 bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white font-bold text-xs rounded-xl shadow-lg cursor-pointer",
+									children: localLoading ? "Verificando Local..." : "Conectar Celular a este Local"
+								})
+							]
+						}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("form", {
+							onSubmit: handleRegisterNewLocal,
+							className: "flex flex-col gap-2.5",
+							children: [
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
+									className: "text-[10px] font-bold text-amber-400 uppercase block mb-1",
+									children: "1. Crea un Código Único para tu Local"
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+									type: "text",
+									required: true,
+									value: newLocalCode,
+									onChange: (e) => setNewLocalCode(e.target.value.toUpperCase().replace(/[^A-Z0-9\-_]/g, "")),
+									placeholder: "Ej: TALLER-JUAN o LOCAL-SUR",
+									className: "w-full bg-slate-950 text-amber-300 font-mono font-black uppercase text-xs px-3 py-2 rounded-xl border border-slate-800 focus:outline-none focus:border-amber-500"
+								})] }),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
+									className: "text-[10px] font-bold text-slate-300 uppercase block mb-1",
+									children: "2. Nombre de tu Taller / Tienda"
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+									type: "text",
+									required: true,
+									value: newLocalName,
+									onChange: (e) => setNewLocalName(e.target.value),
+									placeholder: "Ej: Compufast Sede Norte",
+									className: "w-full bg-slate-950 text-white text-xs px-3 py-2 rounded-xl border border-slate-800 focus:outline-none focus:border-sky-500 font-semibold"
+								})] }),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "grid grid-cols-2 gap-2",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
+										className: "text-[10px] font-bold text-sky-400 uppercase block mb-1",
+										children: "3. Tu Nombre (Admin)"
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+										type: "text",
+										required: true,
+										value: newAdminName,
+										onChange: (e) => setNewAdminName(e.target.value),
+										placeholder: "Ej: Julio",
+										className: "w-full bg-slate-950 text-white text-xs px-3 py-2 rounded-xl border border-slate-800 focus:outline-none focus:border-sky-500 font-semibold"
+									})] }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
+										className: "text-[10px] font-bold text-emerald-400 uppercase block mb-1",
+										children: "4. Tu PIN (4 dígitos)"
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+										type: "text",
+										inputMode: "numeric",
+										maxLength: 4,
+										required: true,
+										value: newAdminPin,
+										onChange: (e) => setNewAdminPin(e.target.value.replace(/\D/g, "").slice(0, 4)),
+										placeholder: "1234",
+										className: "w-full bg-slate-950 text-amber-300 font-mono font-black tracking-widest text-xs px-3 py-2 rounded-xl border border-slate-800 focus:outline-none focus:border-sky-500"
+									})] })]
+								}),
+								localModalError && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+									className: "bg-rose-950/90 border border-rose-800 text-rose-300 text-xs py-2 px-3 rounded-xl text-center font-semibold",
+									children: localModalError
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+									type: "submit",
+									disabled: localLoading,
+									className: "w-full py-3 bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-black text-xs uppercase rounded-xl shadow-lg cursor-pointer mt-1",
+									children: localLoading ? "Creando Local..." : "Crear Local Independiente"
+								})
+							]
+						})
+					]
+				})
 			})
-		})]
+		]
 	});
 };
 // src/components/AdminDashboard.tsx
@@ -71348,12 +75989,14 @@ var USER_COLORS = [
 	"#ef4444",
 	"#6366f1"
 ];
-var AdminUserManager = ({ users, currentUser, onSaveUser, onDeleteUser }) => {
+var AdminUserManager = ({ users, currentUser, activeLocal, onSaveUser, onDeleteUser, onUpdateLocalName }) => {
 	const [editingUser, setEditingUser] = (0, import_react.useState)(null);
 	const [isCreating, setIsCreating] = (0, import_react.useState)(false);
 	const [deletingUser, setDeletingUser] = (0, import_react.useState)(null);
 	const [showPins, setShowPins] = (0, import_react.useState)({});
 	const [statusMsg, setStatusMsg] = (0, import_react.useState)(null);
+	const [isEditingLocalName, setIsEditingLocalName] = (0, import_react.useState)(false);
+	const [localNameInput, setLocalNameInput] = (0, import_react.useState)(activeLocal.name);
 	const [name, setName] = (0, import_react.useState)("");
 	const [pin, setPin] = (0, import_react.useState)("");
 	const [role, setRole] = (0, import_react.useState)("tecnico");
@@ -71400,7 +76043,8 @@ var AdminUserManager = ({ users, currentUser, onSaveUser, onDeleteUser }) => {
 			return;
 		}
 		const userObj = {
-			id: editingUser ? editingUser.id : `user_${Date.now()}_${Math.random().toString(36).substring(2, 5)}`,
+			id: editingUser ? editingUser.id : `user_${activeLocal.code}_${Date.now()}_${Math.random().toString(36).substring(2, 5)}`,
+			localId: activeLocal.code,
 			name: cleanName,
 			username: cleanName.toLowerCase().replace(/\s+/g, "_"),
 			pin: cleanPin,
@@ -71420,7 +76064,17 @@ var AdminUserManager = ({ users, currentUser, onSaveUser, onDeleteUser }) => {
 		await onDeleteUser(deletingUser.id);
 		const deletedName = deletingUser.name;
 		setDeletingUser(null);
-		setStatusMsg(`Usuario "${deletedName}" eliminado.`);
+		setStatusMsg(`Usuario "${deletedName}" eliminado de este local.`);
+		setTimeout(() => setStatusMsg(null), 3e3);
+	};
+	const handleSaveLocalName = async (e) => {
+		e.preventDefault();
+		const clean = localNameInput.trim();
+		if (!clean || !onUpdateLocalName) return;
+		triggerHaptic(40);
+		await onUpdateLocalName(clean);
+		setIsEditingLocalName(false);
+		setStatusMsg(`¡Nombre del local actualizado a "${clean}"!`);
 		setTimeout(() => setStatusMsg(null), 3e3);
 	};
 	const toggleShowPin = (id) => {
@@ -71430,6 +76084,7 @@ var AdminUserManager = ({ users, currentUser, onSaveUser, onDeleteUser }) => {
 		}));
 	};
 	const adminsCount = users.filter((u) => u.role === "admin" && u.active !== false).length;
+	const inviteWhatsAppUrl = `https://wa.me/?text=${encodeURIComponent(`Hola, para ingresar al sistema de *${activeLocal.name}* en tu celular:\n1. Abre la app\n2. En "Cambiar / Crear Local" escribe el Código de Local: *${activeLocal.code}*\n3. Selecciona tu nombre e ingresa tu PIN de 4 dígitos.`)}`;
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 		className: "flex flex-col h-full bg-slate-950 text-slate-100 overflow-y-auto pb-6",
 		children: [
@@ -71437,12 +76092,16 @@ var AdminUserManager = ({ users, currentUser, onSaveUser, onDeleteUser }) => {
 				className: "p-4 border-b border-slate-900 bg-slate-900/40 sticky top-0 z-10 backdrop-blur-md",
 				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 					className: "flex items-center justify-between",
-					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", {
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("h2", {
 						className: "text-base font-bold text-white tracking-tight",
-						children: "Administración de Personal"
-					}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+						children: [
+							"Personal del Local (",
+							activeLocal.code,
+							")"
+						]
+					}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
 						className: "text-[11px] text-slate-400",
-						children: "Gestiona administradores y técnicos en todos los celulares"
+						children: ["Admins y técnicos exclusivos de ", activeLocal.name]
 					})] }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 						onClick: openCreateModal,
 						className: "flex items-center gap-1.5 px-3 py-2 bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold rounded-xl shadow-lg shadow-sky-950/50 transition-colors cursor-pointer",
@@ -71453,79 +76112,160 @@ var AdminUserManager = ({ users, currentUser, onSaveUser, onDeleteUser }) => {
 					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: statusMsg }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Check, { className: "w-3.5 h-3.5 text-emerald-400" })]
 				})]
 			}),
-			/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-				className: "p-4 flex flex-col gap-2.5 max-w-md mx-auto w-full",
-				children: users.map((u) => {
-					const isSelf = u.id === currentUser.id;
-					const isOnlyAdmin = u.role === "admin" && adminsCount <= 1;
-					const isPinVisible = !!showPins[u.id];
-					return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: `bg-slate-900/90 border rounded-2xl p-3.5 flex items-center justify-between gap-3 transition-colors ${u.active === false ? "border-slate-800/50 opacity-60" : u.role === "admin" ? "border-sky-800/70" : "border-slate-800"}`,
+			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+				className: "p-4 flex flex-col gap-3 max-w-md mx-auto w-full",
+				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "bg-slate-900 border border-amber-800/60 rounded-2xl p-3.5 flex flex-col gap-2",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "flex items-center justify-between",
 						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: "flex items-center gap-3 min-w-0",
+							className: "flex items-center gap-2",
 							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-								className: "w-10 h-10 rounded-xl flex items-center justify-center text-white font-black text-sm shadow-inner shrink-0",
-								style: { backgroundColor: u.color || "#0284c7" },
-								children: u.name.charAt(0).toUpperCase()
-							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-								className: "min-w-0",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-									className: "flex items-center gap-1.5 flex-wrap",
-									children: [
-										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", {
-											className: "text-xs font-bold text-white truncate",
-											children: u.name
-										}),
-										u.role === "admin" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-											className: "text-[10px] font-bold text-sky-300 bg-sky-950/90 border border-sky-800 px-1.5 py-0.5 rounded flex items-center gap-0.5",
-											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ShieldCheck, { className: "w-3 h-3 text-sky-400" }), "Admin"]
-										}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-											className: "text-[10px] font-semibold text-emerald-300 bg-emerald-950/80 border border-emerald-800/70 px-1.5 py-0.5 rounded flex items-center gap-0.5",
-											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Wrench, { className: "w-2.5 h-2.5 text-emerald-400" }), "Técnico"]
-										}),
-										u.active === false && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-											className: "text-[10px] font-bold text-rose-400 bg-rose-950/80 px-1.5 py-0.5 rounded",
-											children: "Inactivo"
-										})
-									]
+								className: "w-9 h-9 rounded-xl bg-amber-950 border border-amber-700/70 flex items-center justify-center text-amber-400",
+								children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Store, { className: "w-5 h-5" })
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+								className: "text-[10px] font-bold uppercase text-amber-400 block",
+								children: "Local Activo en este Celular"
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", {
+								className: "text-sm font-bold text-white",
+								children: activeLocal.name
+							})] })]
+						}), onUpdateLocalName && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+							type: "button",
+							onClick: () => {
+								setLocalNameInput(activeLocal.name);
+								setIsEditingLocalName(true);
+							},
+							className: "px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-sky-300 text-[11px] font-bold rounded-lg border border-slate-700 flex items-center gap-1 cursor-pointer",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Pen, { className: "w-3 h-3" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Nombre" })]
+						})]
+					}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "bg-slate-950 border border-slate-800 rounded-xl p-2.5 flex items-center justify-between",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+							className: "text-[10px] text-slate-400 block",
+							children: "Código Privado para conectar celulares a este local:"
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+							className: "font-mono font-black text-sm text-amber-300 tracking-wider",
+							children: activeLocal.code
+						})] }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("a", {
+							href: inviteWhatsAppUrl,
+							target: "_blank",
+							rel: "noopener noreferrer",
+							className: "px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold rounded-xl flex items-center gap-1 cursor-pointer no-underline",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(MessageCircle, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Invitar Técnico" })]
+						})]
+					})]
+				}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+					className: "flex flex-col gap-2.5",
+					children: users.map((u) => {
+						const isSelf = u.id === currentUser.id;
+						const isOnlyAdmin = u.role === "admin" && adminsCount <= 1;
+						const isPinVisible = !!showPins[u.id];
+						return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: `bg-slate-900/90 border rounded-2xl p-3.5 flex items-center justify-between gap-3 transition-colors ${u.active === false ? "border-slate-800/50 opacity-60" : u.role === "admin" ? "border-sky-800/70" : "border-slate-800"}`,
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "flex items-center gap-3 min-w-0",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+									className: "w-10 h-10 rounded-xl flex items-center justify-center text-white font-black text-sm shadow-inner shrink-0",
+									style: { backgroundColor: u.color || "#0284c7" },
+									children: u.name.charAt(0).toUpperCase()
 								}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-									className: "flex items-center gap-2 mt-1 text-xs",
-									children: [
-										/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-											className: "text-[11px] text-slate-400 flex items-center gap-1",
-											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(KeyRound, { className: "w-3 h-3 text-amber-400" }), "PIN:"]
-										}),
-										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-											className: "font-mono font-bold text-amber-300 tracking-widest bg-slate-950 px-2 py-0.5 rounded border border-slate-800",
-											children: isPinVisible ? u.pin : "••••"
-										}),
-										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-											type: "button",
-											onClick: () => toggleShowPin(u.id),
-											className: "text-slate-400 hover:text-white p-0.5 cursor-pointer",
-											title: isPinVisible ? "Ocultar PIN" : "Ver PIN",
-											children: isPinVisible ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(EyeOff, { className: "w-3.5 h-3.5" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Eye, { className: "w-3.5 h-3.5" })
-										})
-									]
+									className: "min-w-0",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										className: "flex items-center gap-1.5 flex-wrap",
+										children: [
+											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", {
+												className: "text-xs font-bold text-white truncate",
+												children: u.name
+											}),
+											u.role === "admin" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+												className: "text-[10px] font-bold text-sky-300 bg-sky-950/90 border border-sky-800 px-1.5 py-0.5 rounded flex items-center gap-0.5",
+												children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ShieldCheck, { className: "w-3 h-3 text-sky-400" }), "Admin"]
+											}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+												className: "text-[10px] font-semibold text-emerald-300 bg-emerald-950/80 border border-emerald-800/70 px-1.5 py-0.5 rounded flex items-center gap-0.5",
+												children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Wrench, { className: "w-2.5 h-2.5 text-emerald-400" }), "Técnico"]
+											}),
+											u.active === false && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+												className: "text-[10px] font-bold text-rose-400 bg-rose-950/80 px-1.5 py-0.5 rounded",
+												children: "Inactivo"
+											})
+										]
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										className: "flex items-center gap-2 mt-1 text-xs",
+										children: [
+											/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+												className: "text-[11px] text-slate-400 flex items-center gap-1",
+												children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(KeyRound, { className: "w-3 h-3 text-amber-400" }), "PIN:"]
+											}),
+											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+												className: "font-mono font-bold text-amber-300 tracking-widest bg-slate-950 px-2 py-0.5 rounded border border-slate-800",
+												children: isPinVisible ? u.pin : "••••"
+											}),
+											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+												type: "button",
+												onClick: () => toggleShowPin(u.id),
+												className: "text-slate-400 hover:text-white p-0.5 cursor-pointer",
+												title: isPinVisible ? "Ocultar PIN" : "Ver PIN",
+												children: isPinVisible ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(EyeOff, { className: "w-3.5 h-3.5" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Eye, { className: "w-3.5 h-3.5" })
+											})
+										]
+									})]
+								})]
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "flex items-center gap-1 shrink-0",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+									type: "button",
+									onClick: () => openEditModal(u),
+									className: "px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-sky-300 text-xs font-bold rounded-xl border border-slate-700 flex items-center gap-1 transition-colors cursor-pointer",
+									title: "Cambiar nombre, PIN o rol",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Pen, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Editar" })]
+								}), !isOnlyAdmin && !isSelf && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+									type: "button",
+									onClick: () => setDeletingUser(u),
+									className: "p-1.5 text-slate-400 hover:text-rose-400 hover:bg-rose-950/40 rounded-xl transition-colors cursor-pointer",
+									title: "Eliminar usuario",
+									children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Trash2, { className: "w-4 h-4" })
 								})]
 							})]
+						}, u.id);
+					})
+				})]
+			}),
+			isEditingLocalName && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+				className: "fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4",
+				children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "bg-slate-900 border border-slate-800 rounded-2xl p-5 max-w-xs w-full shadow-2xl",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("h3", {
+						className: "text-sm font-bold text-white mb-2",
+						children: [
+							"Nombre Comercial del Local (",
+							activeLocal.code,
+							")"
+						]
+					}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("form", {
+						onSubmit: handleSaveLocalName,
+						className: "flex flex-col gap-3",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+							type: "text",
+							required: true,
+							value: localNameInput,
+							onChange: (e) => setLocalNameInput(e.target.value),
+							placeholder: "Ej: Compufast Principal",
+							className: "w-full bg-slate-950 text-white border border-slate-800 rounded-xl px-3 py-2 text-xs font-bold focus:outline-none focus:border-sky-500"
 						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: "flex items-center gap-1 shrink-0",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+							className: "flex items-center justify-end gap-2",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 								type: "button",
-								onClick: () => openEditModal(u),
-								className: "px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-sky-300 text-xs font-bold rounded-xl border border-slate-700 flex items-center gap-1 transition-colors cursor-pointer",
-								title: "Cambiar nombre, PIN o rol",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Pen, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Editar" })]
-							}), !isOnlyAdmin && !isSelf && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-								type: "button",
-								onClick: () => setDeletingUser(u),
-								className: "p-1.5 text-slate-400 hover:text-rose-400 hover:bg-rose-950/40 rounded-xl transition-colors cursor-pointer",
-								title: "Eliminar usuario",
-								children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Trash2, { className: "w-4 h-4" })
+								onClick: () => setIsEditingLocalName(false),
+								className: "px-3 py-1.5 text-xs text-slate-400 hover:text-white cursor-pointer",
+								children: "Cancelar"
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+								type: "submit",
+								className: "px-4 py-2 bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold rounded-xl cursor-pointer",
+								children: "Guardar"
 							})]
 						})]
-					}, u.id);
+					})]
 				})
 			}),
 			(isCreating || editingUser) && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
@@ -71536,7 +76276,7 @@ var AdminUserManager = ({ users, currentUser, onSaveUser, onDeleteUser }) => {
 						className: "flex items-center justify-between pb-2.5 border-b border-slate-800 mb-3",
 						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", {
 							className: "text-sm font-bold text-white",
-							children: editingUser ? `Editar a ${editingUser.name}` : "Nuevo Integrante"
+							children: editingUser ? `Editar a ${editingUser.name}` : `Nuevo Integrante (${activeLocal.code})`
 						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 							onClick: closeModal,
 							className: "text-slate-400 hover:text-white cursor-pointer",
@@ -71579,7 +76319,7 @@ var AdminUserManager = ({ users, currentUser, onSaveUser, onDeleteUser }) => {
 									type: "button",
 									onClick: () => setRole("tecnico"),
 									className: `py-2 px-2 rounded-xl text-xs font-bold border flex items-center justify-center gap-1.5 transition-all cursor-pointer ${role === "tecnico" ? "bg-emerald-600 text-white border-emerald-500 shadow" : "bg-slate-950 text-slate-400 border-slate-800"}`,
-									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Wrench, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Técnico (Solo registra)" })]
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Wrench, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Técnico" })]
 								}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 									type: "button",
 									onClick: () => setRole("admin"),
@@ -71645,9 +76385,13 @@ var AdminUserManager = ({ users, currentUser, onSaveUser, onDeleteUser }) => {
 								"?"
 							]
 						}),
-						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
 							className: "text-xs text-slate-400 mb-4",
-							children: "Este usuario ya no aparecerá en la pantalla de ingreso de los celulares. Sus registros anteriores se conservarán en el historial."
+							children: [
+								"Este usuario ya no aparecerá en el local ",
+								activeLocal.code,
+								". Sus registros anteriores se conservarán en el historial."
+							]
 						}),
 						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 							className: "flex items-center justify-end gap-2",
@@ -71857,6 +76601,7 @@ var SuccessReceiptModal = ({ transaction, allTransactions, currency, onClose, on
 };
 // src/App.tsx
 function App() {
+	const [activeLocal, setActiveLocalState] = (0, import_react.useState)(() => getActiveLocal());
 	const [currentUser, setCurrentUserLocal] = (0, import_react.useState)(null);
 	const [users, setUsers] = (0, import_react.useState)([]);
 	const [transactions, setTransactions] = (0, import_react.useState)([]);
@@ -71868,39 +76613,52 @@ function App() {
 	const [isServiceOrderModalOpen, setIsServiceOrderModalOpen] = (0, import_react.useState)(false);
 	const [lastSavedTx, setLastSavedTx] = (0, import_react.useState)(null);
 	const [isOnline, setIsOnline] = (0, import_react.useState)(true);
+	const localCode = normalizeLocalCode(activeLocal.code);
 	(0, import_react.useEffect)(() => {
-		const loadedUsers = getStoredUsers();
+		const loadedUsers = getStoredUsers(localCode);
 		setUsers(loadedUsers);
-		const loadedTx = getStoredTransactions();
+		const loadedTx = getStoredTransactions(localCode);
 		setTransactions(loadedTx);
-		const loadedOrders = getStoredServiceOrders();
+		const loadedOrders = getStoredServiceOrders(localCode);
 		setServiceOrders(loadedOrders);
-		const activeUser = getCurrentUser();
-		if (activeUser) setCurrentUserLocal(activeUser);
+		const savedUser = getCurrentUser();
+		if (savedUser && normalizeLocalCode(savedUser.localId || "COMPUFAST") === localCode) setCurrentUserLocal(savedUser);
+		else if (savedUser) {
+			setCurrentUser(null);
+			setCurrentUserLocal(null);
+		}
 		setCurrencyState(getCurrency());
-		fetchTransactionsFromFirestore().then(async (cloudTxs) => {
+		fetchLocalByCodeFromFirestore(localCode).then((cloudLocal) => {
+			if (cloudLocal) {
+				setActiveLocal(cloudLocal);
+				setActiveLocalState((prev) => prev.name !== cloudLocal.name || prev.code !== cloudLocal.code ? cloudLocal : prev);
+			}
+		});
+		fetchTransactionsFromFirestore(localCode).then(async (cloudTxs) => {
 			const cloudCodes = new Set(cloudTxs.map((t) => t.code));
-			const localNow = getStoredTransactions();
-			for (const localItem of localNow) if (!cloudCodes.has(localItem.code)) await saveTransactionToFirestore(localItem);
+			const localNow = getStoredTransactions(localCode);
+			for (const localItem of localNow) if (!cloudCodes.has(localItem.code)) await saveTransactionToFirestore(localItem, localCode);
 		});
-		fetchServiceOrdersFromFirestore().then(async (cloudOrders) => {
+		fetchServiceOrdersFromFirestore(localCode).then(async (cloudOrders) => {
 			const cloudCodes = new Set(cloudOrders.map((o) => o.code));
-			const localOrdersNow = getStoredServiceOrders();
-			for (const localOrd of localOrdersNow) if (!cloudCodes.has(localOrd.code)) await saveServiceOrderToFirestore(localOrd);
+			const localOrdersNow = getStoredServiceOrders(localCode);
+			for (const localOrd of localOrdersNow) if (!cloudCodes.has(localOrd.code)) await saveServiceOrderToFirestore(localOrd, localCode);
 		});
-		const unsubTransactions = subscribeToTransactionsFirestore((firestoreTxs) => {
+		const unsubTransactions = subscribeToTransactionsFirestore(localCode, (firestoreTxs) => {
 			setTransactions(firestoreTxs);
-			saveStoredTransactions(firestoreTxs);
+			saveStoredTransactions(firestoreTxs, localCode);
 		});
-		const unsubOrders = subscribeToServiceOrdersFirestore((firestoreOrders) => {
+		const unsubOrders = subscribeToServiceOrdersFirestore(localCode, (firestoreOrders) => {
 			setServiceOrders(firestoreOrders);
-			saveStoredServiceOrders(firestoreOrders);
+			saveStoredServiceOrders(firestoreOrders, localCode);
 		});
-		const unsubUsers = subscribeToUsersFirestore((firestoreUsers) => {
-			setUsers(firestoreUsers);
-			saveStoredUsers(firestoreUsers);
+		const unsubUsers = subscribeToUsersFirestore(localCode, (firestoreUsers) => {
+			if (firestoreUsers.length > 0) {
+				setUsers(firestoreUsers);
+				saveStoredUsers(firestoreUsers, localCode);
+			}
 			const cur = getCurrentUser();
-			if (cur) {
+			if (cur && normalizeLocalCode(cur.localId || "COMPUFAST") === localCode) {
 				const updatedSelf = firestoreUsers.find((u) => u.id === cur.id);
 				if (updatedSelf) {
 					if (updatedSelf.active === false) {
@@ -71932,18 +76690,99 @@ function App() {
 			unsubOrders();
 			unsubUsers();
 		};
-	}, []);
-	const handleLogin = (user) => {
-		setCurrentUser(user);
-		setCurrentUserLocal(user);
+	}, [localCode]);
+	const handleConnectLocalByCode = async (rawCode) => {
+		const code = normalizeLocalCode(rawCode);
+		const foundLocal = await fetchLocalByCodeFromFirestore(code);
+		if (!foundLocal) {
+			if (getStoredUsers(code).length === 0) return {
+				ok: false,
+				message: `El código de local "${code}" no existe. Si eres nuevo, usa la pestaña "Nuevo Local".`
+			};
+			const offlineLocal = {
+				id: code,
+				code,
+				name: `Compufast (${code})`,
+				createdAt: (/* @__PURE__ */ new Date()).toISOString()
+			};
+			setCurrentUser(null);
+			setCurrentUserLocal(null);
+			setActiveLocal(offlineLocal);
+			setActiveLocalState(offlineLocal);
+			return { ok: true };
+		}
+		setCurrentUser(null);
+		setCurrentUserLocal(null);
+		setActiveLocal(foundLocal);
+		setActiveLocalState(foundLocal);
+		const cloudUsers = await fetchUsersFromFirestore(code);
+		if (cloudUsers.length > 0) {
+			setUsers(cloudUsers);
+			saveStoredUsers(cloudUsers, code);
+		}
+		return { ok: true };
+	};
+	const handleCreateNewLocal = async (data) => {
+		const code = normalizeLocalCode(data.code);
+		if (await fetchLocalByCodeFromFirestore(code)) return {
+			ok: false,
+			message: `El código "${code}" ya está registrado por otro local. Elige un código distinto.`
+		};
+		const newLocal = {
+			id: code,
+			code,
+			name: data.name.trim(),
+			createdAt: (/* @__PURE__ */ new Date()).toISOString()
+		};
+		const newAdmin = {
+			id: `user_${code}_admin_${Date.now()}`,
+			localId: code,
+			name: data.adminName.trim(),
+			username: data.adminName.trim().toLowerCase().replace(/\s+/g, "_"),
+			pin: data.adminPin,
+			role: "admin",
+			color: "#0284c7",
+			active: true
+		};
+		await saveLocalToFirestore(newLocal);
+		await saveUserToFirestore(newAdmin, code);
+		saveStoredUsers([newAdmin], code);
+		saveStoredTransactions([], code);
+		saveStoredServiceOrders([], code);
+		setActiveLocal(newLocal);
+		setActiveLocalState(newLocal);
+		setUsers([newAdmin]);
+		setTransactions([]);
+		setServiceOrders([]);
+		setCurrentUser(newAdmin);
+		setCurrentUserLocal(newAdmin);
 		setAdminTab("registro");
-		fetchTransactionsFromFirestore().then((firestoreTxs) => {
+		return { ok: true };
+	};
+	const handleUpdateLocalName = async (newName) => {
+		const updated = {
+			...activeLocal,
+			name: newName
+		};
+		setActiveLocal(updated);
+		setActiveLocalState(updated);
+		await saveLocalToFirestore(updated);
+	};
+	const handleLogin = (user) => {
+		const userWithLocal = {
+			...user,
+			localId: localCode
+		};
+		setCurrentUser(userWithLocal);
+		setCurrentUserLocal(userWithLocal);
+		setAdminTab("registro");
+		fetchTransactionsFromFirestore(localCode).then((firestoreTxs) => {
 			setTransactions(firestoreTxs);
-			saveStoredTransactions(firestoreTxs);
+			saveStoredTransactions(firestoreTxs, localCode);
 		});
-		fetchServiceOrdersFromFirestore().then((firestoreOrders) => {
+		fetchServiceOrdersFromFirestore(localCode).then((firestoreOrders) => {
 			setServiceOrders(firestoreOrders);
-			saveStoredServiceOrders(firestoreOrders);
+			saveStoredServiceOrders(firestoreOrders, localCode);
 		});
 	};
 	const handleLogout = () => {
@@ -71951,53 +76790,78 @@ function App() {
 		setCurrentUserLocal(null);
 	};
 	const handleSaveTransaction = async (data) => {
-		const newTx = addTransaction(data);
-		const updated = getStoredTransactions();
+		const newTx = addTransaction({
+			...data,
+			localId: localCode
+		}, localCode);
+		const updated = getStoredTransactions(localCode);
 		setTransactions(updated);
 		setLastSavedTx(newTx);
-		await saveTransactionToFirestore(newTx);
+		await saveTransactionToFirestore(newTx, localCode);
 	};
 	const handleUpdateTransaction = async (tx) => {
-		updateTransaction(tx);
-		setTransactions(getStoredTransactions());
-		await saveTransactionToFirestore(tx);
+		const tagged = {
+			...tx,
+			localId: localCode
+		};
+		updateTransaction(tagged, localCode);
+		setTransactions(getStoredTransactions(localCode));
+		await saveTransactionToFirestore(tagged, localCode);
 	};
 	const handleDeleteTransaction = async (id) => {
 		const tx = transactions.find((t) => t.id === id || t.code === id);
-		deleteTransaction(id);
-		setTransactions(getStoredTransactions());
+		deleteTransaction(id, localCode);
+		setTransactions(getStoredTransactions(localCode));
 		if (tx) await deleteTransactionFromFirestore(tx);
 	};
 	const handleSaveServiceOrder = async (data) => {
-		const newOrder = addServiceOrder(data);
-		setServiceOrders(getStoredServiceOrders());
-		await saveServiceOrderToFirestore(newOrder);
+		const newOrder = addServiceOrder({
+			...data,
+			localId: localCode
+		}, localCode);
+		setServiceOrders(getStoredServiceOrders(localCode));
+		await saveServiceOrderToFirestore(newOrder, localCode);
 		return newOrder;
 	};
 	const handleUpdateServiceOrder = async (order) => {
-		updateServiceOrder(order);
-		setServiceOrders(getStoredServiceOrders());
-		await saveServiceOrderToFirestore(order);
+		const tagged = {
+			...order,
+			localId: localCode
+		};
+		updateServiceOrder(tagged, localCode);
+		setServiceOrders(getStoredServiceOrders(localCode));
+		await saveServiceOrderToFirestore(tagged, localCode);
 	};
 	const handleDeleteServiceOrder = async (idOrCode) => {
 		const target = serviceOrders.find((o) => o.id === idOrCode || o.code === idOrCode);
-		deleteServiceOrder(idOrCode);
-		setServiceOrders(getStoredServiceOrders());
+		deleteServiceOrder(idOrCode, localCode);
+		setServiceOrders(getStoredServiceOrders(localCode));
 		if (target) await deleteServiceOrderFromFirestore(target);
 	};
 	const handleSaveUser = async (user) => {
-		await saveUserToFirestore(user);
+		const tagged = {
+			...user,
+			localId: localCode
+		};
+		const currentList = getStoredUsers(localCode);
+		const nextList = currentList.some((u) => u.id === tagged.id) ? currentList.map((u) => u.id === tagged.id ? tagged : u) : [...currentList, tagged];
+		saveStoredUsers(nextList, localCode);
+		setUsers(nextList);
+		await saveUserToFirestore(tagged, localCode);
 	};
 	const handleDeleteUser = async (userId) => {
+		const currentList = getStoredUsers(localCode).filter((u) => u.id !== userId);
+		saveStoredUsers(currentList, localCode);
+		setUsers(currentList);
 		await deleteUserFromFirestore(userId);
 	};
 	const handleSyncAll = async () => {
-		const localNow = getStoredTransactions();
-		for (const tx of localNow) await saveTransactionToFirestore(tx);
-		const firestoreTxs = await fetchTransactionsFromFirestore();
+		const localNow = getStoredTransactions(localCode);
+		for (const tx of localNow) await saveTransactionToFirestore(tx, localCode);
+		const firestoreTxs = await fetchTransactionsFromFirestore(localCode);
 		setTransactions(firestoreTxs);
-		saveStoredTransactions(firestoreTxs);
-		return `¡Actualizado! ${firestoreTxs.length} registro(s) en tiempo real.`;
+		saveStoredTransactions(firestoreTxs, localCode);
+		return `¡Local ${localCode} actualizado! ${firestoreTxs.length} registro(s).`;
 	};
 	const handleOpenCustomerProfile = (customerName) => {
 		setSelectedCustomerForHistory(customerName);
@@ -72010,10 +76874,14 @@ function App() {
 			children: [
 				!currentUser ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(LoginScreen, {
 					users,
-					onLogin: handleLogin
+					activeLocal,
+					onLogin: handleLogin,
+					onConnectLocalByCode: handleConnectLocalByCode,
+					onCreateNewLocal: handleCreateNewLocal
 				}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
 					/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Header, {
 						currentUser,
+						activeLocal,
 						onLogout: handleLogout,
 						isOnline,
 						currency
@@ -72060,8 +76928,10 @@ function App() {
 							adminTab === "equipo" && currentUser.role === "admin" && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(AdminUserManager, {
 								users,
 								currentUser,
+								activeLocal,
 								onSaveUser: handleSaveUser,
-								onDeleteUser: handleDeleteUser
+								onDeleteUser: handleDeleteUser,
+								onUpdateLocalName: handleUpdateLocalName
 							})
 						]
 					}),

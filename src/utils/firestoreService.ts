@@ -2,6 +2,7 @@ import { db } from '../firebase';
 import {
   collection,
   getDocs,
+  getDoc,
   doc,
   setDoc,
   deleteDoc,
@@ -9,12 +10,20 @@ import {
   orderBy,
   onSnapshot,
 } from 'firebase/firestore';
-import { Transaction, User, ServiceOrder } from '../types';
-import { DEFAULT_USERS } from './storage';
+import { Transaction, User, ServiceOrder, StoreLocal } from '../types';
+import {
+  DEFAULT_LOCAL_ID,
+  DEFAULT_LOCAL,
+  normalizeLocalCode,
+  getStoredUsers,
+  getStoredTransactions,
+  getStoredServiceOrders,
+} from './storage';
 
 const COLLECTION_NAME = 'transactions';
 const USERS_COLLECTION = 'users';
 const ORDERS_COLLECTION = 'service_orders';
+const LOCALES_COLLECTION = 'locales';
 
 /**
  * Strip undefined fields from any object before sending to Firebase Firestore.
@@ -31,33 +40,125 @@ function sanitizeForFirestore<T extends Record<string, any>>(obj: T): Record<str
   return clean;
 }
 
+function belongsToLocal(docLocalId: string | undefined, activeLocalId: string): boolean {
+  const target = normalizeLocalCode(activeLocalId);
+  const actual = normalizeLocalCode(docLocalId || DEFAULT_LOCAL_ID);
+  return actual === target;
+}
+
 // ==========================================
-// TRANSACTIONS FIRESTORE SYNC (MULTI-DEVICE)
+// LOCALES / BRANCHES FIRESTORE MANAGEMENT
 // ==========================================
 
-export async function fetchTransactionsFromFirestore(): Promise<Transaction[]> {
+export async function fetchLocalByCodeFromFirestore(
+  rawCode: string
+): Promise<StoreLocal | null> {
+  const code = normalizeLocalCode(rawCode);
+  try {
+    const docRef = doc(db, LOCALES_COLLECTION, code);
+    const snap = await getDoc(docRef);
+    if (snap.exists()) {
+      const data = snap.data() as StoreLocal;
+      return {
+        ...data,
+        id: code,
+        code,
+      };
+    }
+
+    // If querying the main 'COMPUFAST' local and it wasn't registered in 'locales' yet, return DEFAULT_LOCAL
+    if (code === DEFAULT_LOCAL_ID) {
+      await saveLocalToFirestore(DEFAULT_LOCAL);
+      return DEFAULT_LOCAL;
+    }
+
+    // Also check if any user exists with this localId
+    const usersSnap = await getDocs(collection(db, USERS_COLLECTION));
+    let hasUsersInLocal = false;
+    usersSnap.forEach((uSnap) => {
+      const u = uSnap.data() as User;
+      if (belongsToLocal(u.localId, code)) {
+        hasUsersInLocal = true;
+      }
+    });
+
+    if (hasUsersInLocal) {
+      const recoveredLocal: StoreLocal = {
+        id: code,
+        code,
+        name: `Compufast (${code})`,
+        createdAt: new Date().toISOString(),
+      };
+      await saveLocalToFirestore(recoveredLocal);
+      return recoveredLocal;
+    }
+
+    return null;
+  } catch (error) {
+    console.error('Error fetching local by code:', error);
+    if (code === DEFAULT_LOCAL_ID) return DEFAULT_LOCAL;
+    return null;
+  }
+}
+
+export async function saveLocalToFirestore(local: StoreLocal): Promise<boolean> {
+  try {
+    const code = normalizeLocalCode(local.code || local.id);
+    const docRef = doc(db, LOCALES_COLLECTION, code);
+    const payload = sanitizeForFirestore({
+      ...local,
+      id: code,
+      code,
+    });
+    await setDoc(docRef, payload, { merge: true });
+    return true;
+  } catch (error) {
+    console.error('Error saving local to Firestore:', error);
+    return false;
+  }
+}
+
+// ==========================================
+// TRANSACTIONS FIRESTORE SYNC (ISOLATED PER LOCAL)
+// ==========================================
+
+export async function fetchTransactionsFromFirestore(
+  localId = DEFAULT_LOCAL_ID
+): Promise<Transaction[]> {
+  const codeLocal = normalizeLocalCode(localId);
   try {
     const q = query(collection(db, COLLECTION_NAME), orderBy('createdAt', 'desc'));
     const snapshot = await getDocs(q);
     const txs: Transaction[] = [];
     snapshot.forEach((docSnap) => {
       const data = docSnap.data() as Transaction;
-      txs.push({
-        ...data,
-        id: data.id || docSnap.id,
-        code: data.code || docSnap.id,
-      });
+      if (belongsToLocal(data.localId, codeLocal)) {
+        txs.push({
+          ...data,
+          id: data.id || docSnap.id,
+          localId: normalizeLocalCode(data.localId || DEFAULT_LOCAL_ID),
+          code: data.code || docSnap.id,
+        });
+      }
     });
+    if (txs.length === 0) {
+      const cached = getStoredTransactions(codeLocal);
+      if (cached.length > 0 && typeof navigator !== 'undefined' && !navigator.onLine) {
+        return cached;
+      }
+    }
     return txs;
   } catch (error) {
     console.error('Error fetching transactions from Firestore:', error);
-    return [];
+    return getStoredTransactions(codeLocal);
   }
 }
 
 export function subscribeToTransactionsFirestore(
+  localId: string,
   onUpdate: (txs: Transaction[]) => void
 ): () => void {
+  const codeLocal = normalizeLocalCode(localId);
   const q = query(collection(db, COLLECTION_NAME), orderBy('createdAt', 'desc'));
   return onSnapshot(
     q,
@@ -65,12 +166,28 @@ export function subscribeToTransactionsFirestore(
       const txs: Transaction[] = [];
       snapshot.forEach((docSnap) => {
         const data = docSnap.data() as Transaction;
-        txs.push({
-          ...data,
-          id: data.id || docSnap.id,
-          code: data.code || docSnap.id,
-        });
+        if (belongsToLocal(data.localId, codeLocal)) {
+          txs.push({
+            ...data,
+            id: data.id || docSnap.id,
+            localId: normalizeLocalCode(data.localId || DEFAULT_LOCAL_ID),
+            code: data.code || docSnap.id,
+          });
+        }
       });
+
+      // Protect offline startup: never wipe local transactions if snapshot is empty while offline
+      if (
+        txs.length === 0 &&
+        (snapshot.metadata.fromCache || (typeof navigator !== 'undefined' && !navigator.onLine))
+      ) {
+        const localSaved = getStoredTransactions(codeLocal);
+        if (localSaved.length > 0) {
+          onUpdate(localSaved);
+          return;
+        }
+      }
+
       onUpdate(txs);
     },
     (error) => {
@@ -79,13 +196,18 @@ export function subscribeToTransactionsFirestore(
   );
 }
 
-export async function saveTransactionToFirestore(tx: Transaction): Promise<boolean> {
+export async function saveTransactionToFirestore(
+  tx: Transaction,
+  localId?: string
+): Promise<boolean> {
   try {
+    const codeLocal = normalizeLocalCode(localId || tx.localId || DEFAULT_LOCAL_ID);
     const docId = tx.id || tx.code;
     const docRef = doc(db, COLLECTION_NAME, docId);
     const cleanPayload = sanitizeForFirestore({
       ...tx,
       id: docId,
+      localId: codeLocal,
       cliente: tx.cliente || '',
       clienteTelefono: tx.clienteTelefono || '',
       equipoDetalle: tx.equipoDetalle || '',
@@ -115,32 +237,46 @@ export async function deleteTransactionFromFirestore(tx: Transaction): Promise<b
 }
 
 // ==========================================
-// SERVICE ORDERS FIRESTORE SYNC (MULTI-DEVICE)
+// SERVICE ORDERS FIRESTORE SYNC (ISOLATED PER LOCAL)
 // ==========================================
 
-export async function fetchServiceOrdersFromFirestore(): Promise<ServiceOrder[]> {
+export async function fetchServiceOrdersFromFirestore(
+  localId = DEFAULT_LOCAL_ID
+): Promise<ServiceOrder[]> {
+  const codeLocal = normalizeLocalCode(localId);
   try {
     const q = query(collection(db, ORDERS_COLLECTION), orderBy('createdAt', 'desc'));
     const snapshot = await getDocs(q);
     const orders: ServiceOrder[] = [];
     snapshot.forEach((docSnap) => {
       const data = docSnap.data() as ServiceOrder;
-      orders.push({
-        ...data,
-        id: data.id || docSnap.id,
-        code: data.code || docSnap.id,
-      });
+      if (belongsToLocal(data.localId, codeLocal)) {
+        orders.push({
+          ...data,
+          id: data.id || docSnap.id,
+          localId: normalizeLocalCode(data.localId || DEFAULT_LOCAL_ID),
+          code: data.code || docSnap.id,
+        });
+      }
     });
+    if (orders.length === 0) {
+      const cached = getStoredServiceOrders(codeLocal);
+      if (cached.length > 0 && typeof navigator !== 'undefined' && !navigator.onLine) {
+        return cached;
+      }
+    }
     return orders;
   } catch (error) {
     console.error('Error fetching service orders from Firestore:', error);
-    return [];
+    return getStoredServiceOrders(codeLocal);
   }
 }
 
 export function subscribeToServiceOrdersFirestore(
+  localId: string,
   onUpdate: (orders: ServiceOrder[]) => void
 ): () => void {
+  const codeLocal = normalizeLocalCode(localId);
   const q = query(collection(db, ORDERS_COLLECTION), orderBy('createdAt', 'desc'));
   return onSnapshot(
     q,
@@ -148,12 +284,27 @@ export function subscribeToServiceOrdersFirestore(
       const orders: ServiceOrder[] = [];
       snapshot.forEach((docSnap) => {
         const data = docSnap.data() as ServiceOrder;
-        orders.push({
-          ...data,
-          id: data.id || docSnap.id,
-          code: data.code || docSnap.id,
-        });
+        if (belongsToLocal(data.localId, codeLocal)) {
+          orders.push({
+            ...data,
+            id: data.id || docSnap.id,
+            localId: normalizeLocalCode(data.localId || DEFAULT_LOCAL_ID),
+            code: data.code || docSnap.id,
+          });
+        }
       });
+
+      if (
+        orders.length === 0 &&
+        (snapshot.metadata.fromCache || (typeof navigator !== 'undefined' && !navigator.onLine))
+      ) {
+        const localSaved = getStoredServiceOrders(codeLocal);
+        if (localSaved.length > 0) {
+          onUpdate(localSaved);
+          return;
+        }
+      }
+
       onUpdate(orders);
     },
     (error) => {
@@ -162,13 +313,18 @@ export function subscribeToServiceOrdersFirestore(
   );
 }
 
-export async function saveServiceOrderToFirestore(order: ServiceOrder): Promise<boolean> {
+export async function saveServiceOrderToFirestore(
+  order: ServiceOrder,
+  localId?: string
+): Promise<boolean> {
   try {
+    const codeLocal = normalizeLocalCode(localId || order.localId || DEFAULT_LOCAL_ID);
     const docId = order.id || order.code;
     const docRef = doc(db, ORDERS_COLLECTION, docId);
     const cleanPayload = sanitizeForFirestore({
       ...order,
       id: docId,
+      localId: codeLocal,
       cliente: order.cliente || 'Cliente',
       clienteTelefono: order.clienteTelefono || '',
       equipoModelo: order.equipoModelo || order.tipoEquipo,
@@ -185,7 +341,9 @@ export async function saveServiceOrderToFirestore(order: ServiceOrder): Promise<
   }
 }
 
-export async function deleteServiceOrderFromFirestore(order: ServiceOrder): Promise<boolean> {
+export async function deleteServiceOrderFromFirestore(
+  order: ServiceOrder
+): Promise<boolean> {
   try {
     if (order.id) {
       await deleteDoc(doc(db, ORDERS_COLLECTION, order.id));
@@ -201,26 +359,32 @@ export async function deleteServiceOrderFromFirestore(order: ServiceOrder): Prom
 }
 
 // ==========================================
-// USERS & TECHNICIANS FIRESTORE SYNC
+// USERS & TECHNICIANS FIRESTORE SYNC (ISOLATED PER LOCAL & OFFLINE-SAFE)
 // ==========================================
 
-export async function fetchUsersFromFirestore(): Promise<User[]> {
+export async function fetchUsersFromFirestore(
+  localId = DEFAULT_LOCAL_ID
+): Promise<User[]> {
+  const codeLocal = normalizeLocalCode(localId);
   try {
     const snapshot = await getDocs(collection(db, USERS_COLLECTION));
     const users: User[] = [];
     snapshot.forEach((docSnap) => {
       const data = docSnap.data() as User;
-      users.push({
-        ...data,
-        id: data.id || docSnap.id,
-      });
+      if (belongsToLocal(data.localId, codeLocal)) {
+        users.push({
+          ...data,
+          id: data.id || docSnap.id,
+          localId: normalizeLocalCode(data.localId || DEFAULT_LOCAL_ID),
+        });
+      }
     });
 
+    // CRITICAL OFFLINE PROTECTION:
+    // If Firestore returned 0 users (e.g. device is offline), NEVER re-seed default users!
+    // Instead, keep the custom users stored locally on this phone.
     if (users.length === 0) {
-      for (const u of DEFAULT_USERS) {
-        await saveUserToFirestore(u);
-      }
-      return DEFAULT_USERS;
+      return getStoredUsers(codeLocal);
     }
 
     return users.sort((a, b) => {
@@ -230,26 +394,36 @@ export async function fetchUsersFromFirestore(): Promise<User[]> {
     });
   } catch (error) {
     console.error('Error fetching users from Firestore:', error);
-    return [];
+    return getStoredUsers(codeLocal);
   }
 }
 
-export function subscribeToUsersFirestore(onUpdate: (users: User[]) => void): () => void {
+export function subscribeToUsersFirestore(
+  localId: string,
+  onUpdate: (users: User[]) => void
+): () => void {
+  const codeLocal = normalizeLocalCode(localId);
   return onSnapshot(
     collection(db, USERS_COLLECTION),
-    async (snapshot) => {
+    (snapshot) => {
       const users: User[] = [];
       snapshot.forEach((docSnap) => {
         const data = docSnap.data() as User;
-        users.push({
-          ...data,
-          id: data.id || docSnap.id,
-        });
+        if (belongsToLocal(data.localId, codeLocal)) {
+          users.push({
+            ...data,
+            id: data.id || docSnap.id,
+            localId: normalizeLocalCode(data.localId || DEFAULT_LOCAL_ID),
+          });
+        }
       });
 
+      // CRITICAL OFFLINE PROTECTION:
+      // Never inject fake default technicians or overwrite local storage when snapshot is empty!
       if (users.length === 0) {
-        for (const u of DEFAULT_USERS) {
-          await saveUserToFirestore(u);
+        const stored = getStoredUsers(codeLocal);
+        if (stored.length > 0) {
+          onUpdate(stored);
         }
         return;
       }
@@ -267,10 +441,17 @@ export function subscribeToUsersFirestore(onUpdate: (users: User[]) => void): ()
   );
 }
 
-export async function saveUserToFirestore(user: User): Promise<boolean> {
+export async function saveUserToFirestore(
+  user: User,
+  localId?: string
+): Promise<boolean> {
   try {
+    const codeLocal = normalizeLocalCode(localId || user.localId || DEFAULT_LOCAL_ID);
     const docRef = doc(db, USERS_COLLECTION, user.id);
-    const cleanUser = sanitizeForFirestore(user);
+    const cleanUser = sanitizeForFirestore({
+      ...user,
+      localId: codeLocal,
+    });
     await setDoc(docRef, cleanUser, { merge: true });
     return true;
   } catch (error) {
@@ -465,5 +646,3 @@ export async function exportTransactionsToCSV(
   }
   return 'downloaded';
 }
-
-

@@ -10,5 +10,8 @@ service cloud.firestore {
     match /service_orders/{document=**} {
       allow read, write: if true;
     }
+    match /locales/{document=**} {
+      allow read, write: if true;
+    }
   }
 }

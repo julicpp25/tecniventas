@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { User, Role } from '../types';
+import { User, Role, StoreLocal } from '../types';
 import { triggerHaptic } from '../utils/audioFeedback';
 import {
   UserPlus,
@@ -12,13 +12,17 @@ import {
   Check,
   Eye,
   EyeOff,
+  Store,
+  MessageCircle,
 } from 'lucide-react';
 
 interface AdminUserManagerProps {
   users: User[];
   currentUser: User;
+  activeLocal: StoreLocal;
   onSaveUser: (user: User) => Promise<void>;
   onDeleteUser: (userId: string) => Promise<void>;
+  onUpdateLocalName?: (newName: string) => Promise<void>;
 }
 
 const USER_COLORS = [
@@ -35,14 +39,20 @@ const USER_COLORS = [
 export const AdminUserManager: React.FC<AdminUserManagerProps> = ({
   users,
   currentUser,
+  activeLocal,
   onSaveUser,
   onDeleteUser,
+  onUpdateLocalName,
 }) => {
   const [editingUser, setEditingUser] = useState<User | null>(null);
   const [isCreating, setIsCreating] = useState(false);
   const [deletingUser, setDeletingUser] = useState<User | null>(null);
   const [showPins, setShowPins] = useState<Record<string, boolean>>({});
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+
+  // Editing Local Name modal state
+  const [isEditingLocalName, setIsEditingLocalName] = useState(false);
+  const [localNameInput, setLocalNameInput] = useState(activeLocal.name);
 
   // Form states
   const [name, setName] = useState('');
@@ -97,7 +107,10 @@ export const AdminUserManager: React.FC<AdminUserManagerProps> = ({
     }
 
     const userObj: User = {
-      id: editingUser ? editingUser.id : `user_${Date.now()}_${Math.random().toString(36).substring(2, 5)}`,
+      id: editingUser
+        ? editingUser.id
+        : `user_${activeLocal.code}_${Date.now()}_${Math.random().toString(36).substring(2, 5)}`,
+      localId: activeLocal.code,
       name: cleanName,
       username: cleanName.toLowerCase().replace(/\s+/g, '_'),
       pin: cleanPin,
@@ -119,7 +132,18 @@ export const AdminUserManager: React.FC<AdminUserManagerProps> = ({
     await onDeleteUser(deletingUser.id);
     const deletedName = deletingUser.name;
     setDeletingUser(null);
-    setStatusMsg(`Usuario "${deletedName}" eliminado.`);
+    setStatusMsg(`Usuario "${deletedName}" eliminado de este local.`);
+    setTimeout(() => setStatusMsg(null), 3000);
+  };
+
+  const handleSaveLocalName = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = localNameInput.trim();
+    if (!clean || !onUpdateLocalName) return;
+    triggerHaptic(40);
+    await onUpdateLocalName(clean);
+    setIsEditingLocalName(false);
+    setStatusMsg(`¡Nombre del local actualizado a "${clean}"!`);
     setTimeout(() => setStatusMsg(null), 3000);
   };
 
@@ -129,6 +153,10 @@ export const AdminUserManager: React.FC<AdminUserManagerProps> = ({
 
   const adminsCount = users.filter((u) => u.role === 'admin' && u.active !== false).length;
 
+  const inviteWhatsAppUrl = `https://wa.me/?text=${encodeURIComponent(
+    `Hola, para ingresar al sistema de *${activeLocal.name}* en tu celular:\n1. Abre la app\n2. En "Cambiar / Crear Local" escribe el Código de Local: *${activeLocal.code}*\n3. Selecciona tu nombre e ingresa tu PIN de 4 dígitos.`
+  )}`;
+
   return (
     <div className="flex flex-col h-full bg-slate-950 text-slate-100 overflow-y-auto pb-6">
       {/* Header */}
@@ -136,10 +164,10 @@ export const AdminUserManager: React.FC<AdminUserManagerProps> = ({
         <div className="flex items-center justify-between">
           <div>
             <h2 className="text-base font-bold text-white tracking-tight">
-              Administración de Personal
+              Personal del Local ({activeLocal.code})
             </h2>
             <p className="text-[11px] text-slate-400">
-              Gestiona administradores y técnicos en todos los celulares
+              Admins y técnicos exclusivos de {activeLocal.name}
             </p>
           </div>
           <button
@@ -159,117 +187,213 @@ export const AdminUserManager: React.FC<AdminUserManagerProps> = ({
         )}
       </div>
 
-      {/* Users List */}
-      <div className="p-4 flex flex-col gap-2.5 max-w-md mx-auto w-full">
-        {users.map((u) => {
-          const isSelf = u.id === currentUser.id;
-          const isOnlyAdmin = u.role === 'admin' && adminsCount <= 1;
-          const isPinVisible = !!showPins[u.id];
-
-          return (
-            <div
-              key={u.id}
-              className={`bg-slate-900/90 border rounded-2xl p-3.5 flex items-center justify-between gap-3 transition-colors ${
-                u.active === false
-                  ? 'border-slate-800/50 opacity-60'
-                  : u.role === 'admin'
-                  ? 'border-sky-800/70'
-                  : 'border-slate-800'
-              }`}
-            >
-              <div className="flex items-center gap-3 min-w-0">
-                <div
-                  className="w-10 h-10 rounded-xl flex items-center justify-center text-white font-black text-sm shadow-inner shrink-0"
-                  style={{ backgroundColor: u.color || '#0284c7' }}
-                >
-                  {u.name.charAt(0).toUpperCase()}
-                </div>
-
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <h3 className="text-xs font-bold text-white truncate">{u.name}</h3>
-                    {u.role === 'admin' ? (
-                      <span className="text-[10px] font-bold text-sky-300 bg-sky-950/90 border border-sky-800 px-1.5 py-0.5 rounded flex items-center gap-0.5">
-                        <ShieldCheck className="w-3 h-3 text-sky-400" />
-                        Admin
-                      </span>
-                    ) : (
-                      <span className="text-[10px] font-semibold text-emerald-300 bg-emerald-950/80 border border-emerald-800/70 px-1.5 py-0.5 rounded flex items-center gap-0.5">
-                        <Wrench className="w-2.5 h-2.5 text-emerald-400" />
-                        Técnico
-                      </span>
-                    )}
-                    {u.active === false && (
-                      <span className="text-[10px] font-bold text-rose-400 bg-rose-950/80 px-1.5 py-0.5 rounded">
-                        Inactivo
-                      </span>
-                    )}
-                  </div>
-
-                  {/* PIN Row */}
-                  <div className="flex items-center gap-2 mt-1 text-xs">
-                    <span className="text-[11px] text-slate-400 flex items-center gap-1">
-                      <KeyRound className="w-3 h-3 text-amber-400" />
-                      PIN:
-                    </span>
-                    <span className="font-mono font-bold text-amber-300 tracking-widest bg-slate-950 px-2 py-0.5 rounded border border-slate-800">
-                      {isPinVisible ? u.pin : '••••'}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => toggleShowPin(u.id)}
-                      className="text-slate-400 hover:text-white p-0.5 cursor-pointer"
-                      title={isPinVisible ? 'Ocultar PIN' : 'Ver PIN'}
-                    >
-                      {isPinVisible ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                    </button>
-                  </div>
-                </div>
+      <div className="p-4 flex flex-col gap-3 max-w-md mx-auto w-full">
+        {/* Local Identity & Code Card */}
+        <div className="bg-slate-900 border border-amber-800/60 rounded-2xl p-3.5 flex flex-col gap-2">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <div className="w-9 h-9 rounded-xl bg-amber-950 border border-amber-700/70 flex items-center justify-center text-amber-400">
+                <Store className="w-5 h-5" />
               </div>
-
-              {/* Action Buttons */}
-              <div className="flex items-center gap-1 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => openEditModal(u)}
-                  className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-sky-300 text-xs font-bold rounded-xl border border-slate-700 flex items-center gap-1 transition-colors cursor-pointer"
-                  title="Cambiar nombre, PIN o rol"
-                >
-                  <Edit2 className="w-3.5 h-3.5" />
-                  <span>Editar</span>
-                </button>
-
-                {!isOnlyAdmin && !isSelf && (
-                  <button
-                    type="button"
-                    onClick={() => setDeletingUser(u)}
-                    className="p-1.5 text-slate-400 hover:text-rose-400 hover:bg-rose-950/40 rounded-xl transition-colors cursor-pointer"
-                    title="Eliminar usuario"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                )}
+              <div>
+                <span className="text-[10px] font-bold uppercase text-amber-400 block">
+                  Local Activo en este Celular
+                </span>
+                <h3 className="text-sm font-bold text-white">{activeLocal.name}</h3>
               </div>
             </div>
-          );
-        })}
+            {onUpdateLocalName && (
+              <button
+                type="button"
+                onClick={() => {
+                  setLocalNameInput(activeLocal.name);
+                  setIsEditingLocalName(true);
+                }}
+                className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-sky-300 text-[11px] font-bold rounded-lg border border-slate-700 flex items-center gap-1 cursor-pointer"
+              >
+                <Edit2 className="w-3 h-3" />
+                <span>Nombre</span>
+              </button>
+            )}
+          </div>
+
+          <div className="bg-slate-950 border border-slate-800 rounded-xl p-2.5 flex items-center justify-between">
+            <div>
+              <span className="text-[10px] text-slate-400 block">
+                Código Privado para conectar celulares a este local:
+              </span>
+              <span className="font-mono font-black text-sm text-amber-300 tracking-wider">
+                {activeLocal.code}
+              </span>
+            </div>
+            <a
+              href={inviteWhatsAppUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold rounded-xl flex items-center gap-1 cursor-pointer no-underline"
+            >
+              <MessageCircle className="w-3.5 h-3.5" />
+              <span>Invitar Técnico</span>
+            </a>
+          </div>
+        </div>
+
+        {/* Users List */}
+        <div className="flex flex-col gap-2.5">
+          {users.map((u) => {
+            const isSelf = u.id === currentUser.id;
+            const isOnlyAdmin = u.role === 'admin' && adminsCount <= 1;
+            const isPinVisible = !!showPins[u.id];
+
+            return (
+              <div
+                key={u.id}
+                className={`bg-slate-900/90 border rounded-2xl p-3.5 flex items-center justify-between gap-3 transition-colors ${
+                  u.active === false
+                    ? 'border-slate-800/50 opacity-60'
+                    : u.role === 'admin'
+                    ? 'border-sky-800/70'
+                    : 'border-slate-800'
+                }`}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div
+                    className="w-10 h-10 rounded-xl flex items-center justify-center text-white font-black text-sm shadow-inner shrink-0"
+                    style={{ backgroundColor: u.color || '#0284c7' }}
+                  >
+                    {u.name.charAt(0).toUpperCase()}
+                  </div>
+
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <h3 className="text-xs font-bold text-white truncate">{u.name}</h3>
+                      {u.role === 'admin' ? (
+                        <span className="text-[10px] font-bold text-sky-300 bg-sky-950/90 border border-sky-800 px-1.5 py-0.5 rounded flex items-center gap-0.5">
+                          <ShieldCheck className="w-3 h-3 text-sky-400" />
+                          Admin
+                        </span>
+                      ) : (
+                        <span className="text-[10px] font-semibold text-emerald-300 bg-emerald-950/80 border border-emerald-800/70 px-1.5 py-0.5 rounded flex items-center gap-0.5">
+                          <Wrench className="w-2.5 h-2.5 text-emerald-400" />
+                          Técnico
+                        </span>
+                      )}
+                      {u.active === false && (
+                        <span className="text-[10px] font-bold text-rose-400 bg-rose-950/80 px-1.5 py-0.5 rounded">
+                          Inactivo
+                        </span>
+                      )}
+                    </div>
+
+                    {/* PIN Row */}
+                    <div className="flex items-center gap-2 mt-1 text-xs">
+                      <span className="text-[11px] text-slate-400 flex items-center gap-1">
+                        <KeyRound className="w-3 h-3 text-amber-400" />
+                        PIN:
+                      </span>
+                      <span className="font-mono font-bold text-amber-300 tracking-widest bg-slate-950 px-2 py-0.5 rounded border border-slate-800">
+                        {isPinVisible ? u.pin : '••••'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => toggleShowPin(u.id)}
+                        className="text-slate-400 hover:text-white p-0.5 cursor-pointer"
+                        title={isPinVisible ? 'Ocultar PIN' : 'Ver PIN'}
+                      >
+                        {isPinVisible ? (
+                          <EyeOff className="w-3.5 h-3.5" />
+                        ) : (
+                          <Eye className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Action Buttons */}
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => openEditModal(u)}
+                    className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-sky-300 text-xs font-bold rounded-xl border border-slate-700 flex items-center gap-1 transition-colors cursor-pointer"
+                    title="Cambiar nombre, PIN o rol"
+                  >
+                    <Edit2 className="w-3.5 h-3.5" />
+                    <span>Editar</span>
+                  </button>
+
+                  {!isOnlyAdmin && !isSelf && (
+                    <button
+                      type="button"
+                      onClick={() => setDeletingUser(u)}
+                      className="p-1.5 text-slate-400 hover:text-rose-400 hover:bg-rose-950/40 rounded-xl transition-colors cursor-pointer"
+                      title="Eliminar usuario"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
       </div>
 
-      {/* Create / Edit Modal */}
+      {/* Edit Local Name Modal */}
+      {isEditingLocalName && (
+        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 max-w-xs w-full shadow-2xl">
+            <h3 className="text-sm font-bold text-white mb-2">
+              Nombre Comercial del Local ({activeLocal.code})
+            </h3>
+            <form onSubmit={handleSaveLocalName} className="flex flex-col gap-3">
+              <input
+                type="text"
+                required
+                value={localNameInput}
+                onChange={(e) => setLocalNameInput(e.target.value)}
+                placeholder="Ej: Compufast Principal"
+                className="w-full bg-slate-950 text-white border border-slate-800 rounded-xl px-3 py-2 text-xs font-bold focus:outline-none focus:border-sky-500"
+              />
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsEditingLocalName(false)}
+                  className="px-3 py-1.5 text-xs text-slate-400 hover:text-white cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold rounded-xl cursor-pointer"
+                >
+                  Guardar
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Create / Edit User Modal */}
       {(isCreating || editingUser) && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
           <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 max-w-sm w-full shadow-2xl my-auto">
             <div className="flex items-center justify-between pb-2.5 border-b border-slate-800 mb-3">
               <h3 className="text-sm font-bold text-white">
-                {editingUser ? `Editar a ${editingUser.name}` : 'Nuevo Integrante'}
+                {editingUser
+                  ? `Editar a ${editingUser.name}`
+                  : `Nuevo Integrante (${activeLocal.code})`}
               </h3>
-              <button onClick={closeModal} className="text-slate-400 hover:text-white cursor-pointer">
+              <button
+                onClick={closeModal}
+                className="text-slate-400 hover:text-white cursor-pointer"
+              >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             <form onSubmit={handleSubmit} className="flex flex-col gap-3">
-              {/* Nombre */}
               <div>
                 <label className="text-[11px] font-bold text-slate-300 uppercase tracking-wider block mb-1">
                   Nombre Completo
@@ -284,7 +408,6 @@ export const AdminUserManager: React.FC<AdminUserManagerProps> = ({
                 />
               </div>
 
-              {/* Clave PIN de 4 dígitos */}
               <div>
                 <label className="text-[11px] font-bold text-slate-300 uppercase tracking-wider block mb-1">
                   Contraseña PIN (4 Números)
@@ -301,7 +424,6 @@ export const AdminUserManager: React.FC<AdminUserManagerProps> = ({
                 />
               </div>
 
-              {/* Rol */}
               <div>
                 <label className="text-[11px] font-bold text-slate-300 uppercase tracking-wider block mb-1">
                   Rol y Permisos
@@ -317,7 +439,7 @@ export const AdminUserManager: React.FC<AdminUserManagerProps> = ({
                     }`}
                   >
                     <Wrench className="w-3.5 h-3.5" />
-                    <span>Técnico (Solo registra)</span>
+                    <span>Técnico</span>
                   </button>
                   <button
                     type="button"
@@ -334,7 +456,6 @@ export const AdminUserManager: React.FC<AdminUserManagerProps> = ({
                 </div>
               </div>
 
-              {/* Color Identificador */}
               <div>
                 <label className="text-[11px] font-bold text-slate-300 uppercase tracking-wider block mb-1">
                   Color Identificador
@@ -354,10 +475,11 @@ export const AdminUserManager: React.FC<AdminUserManagerProps> = ({
                 </div>
               </div>
 
-              {/* Estado Activo/Inactivo */}
               {editingUser && (
                 <div className="flex items-center justify-between pt-1">
-                  <span className="text-xs text-slate-300 font-medium">Usuario habilitado para ingresar</span>
+                  <span className="text-xs text-slate-300 font-medium">
+                    Usuario habilitado para ingresar
+                  </span>
                   <button
                     type="button"
                     onClick={() => setActive(!active)}
@@ -404,7 +526,8 @@ export const AdminUserManager: React.FC<AdminUserManagerProps> = ({
               ¿Eliminar a {deletingUser.name}?
             </h3>
             <p className="text-xs text-slate-400 mb-4">
-              Este usuario ya no aparecerá en la pantalla de ingreso de los celulares. Sus registros anteriores se conservarán en el historial.
+              Este usuario ya no aparecerá en el local {activeLocal.code}. Sus registros
+              anteriores se conservarán en el historial.
             </p>
             <div className="flex items-center justify-end gap-2">
               <button
