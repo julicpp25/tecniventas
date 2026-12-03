@@ -2,7 +2,12 @@ import { jsPDF } from 'jspdf';
 import { ServiceOrder, Transaction } from '../types';
 
 export const MANDATORY_LEGAL_TEXT =
-  'IMPORTANTE: Una vez notificado el diagnóstico o la reparación vía teléfono/WhatsApp, el cliente tiene un plazo máximo de 30 días calendario para recoger su equipo. Pasado este tiempo, el taller no se responsabiliza por el equipo dejado, ni por daños, extravíos o almacenaje. No nos responsabilizamos por pérdida de información (realice su backup previamente). Indispensable presentar esta orden para el recojo.';
+  'IMPORTANTE: Una vez notificado el diagnóstico o la reparación vía teléfono/WhatsApp, el cliente tiene un plazo máximo de 30 días calendario para recoger su equipo. Pasado este tiempo, el taller no se responsabiliza por el equipo dejado, ni por daños, extravíos o almacenaje.';
+
+function isMobileDevice(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+}
 
 export function generateServiceOrderPDFDoc(order: ServiceOrder, currency = 'S/'): jsPDF {
   const doc = new jsPDF({
@@ -163,9 +168,9 @@ export function generateServiceOrderPDFDoc(order: ServiceOrder, currency = 'S/')
 
   // MANDATORY LEGAL TERMS BOX AT THE BOTTOM
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.2);
+  doc.setFontSize(7.4);
   const legalLines = doc.splitTextToSize(MANDATORY_LEGAL_TEXT, contentWidth - 8);
-  const legalBoxHeight = legalLines.length * 3.4 + 6;
+  const legalBoxHeight = legalLines.length * 3.5 + 6;
 
   doc.setFillColor(254, 242, 242); // Soft warning red/amber tint
   doc.setDrawColor(239, 68, 68);
@@ -182,9 +187,59 @@ export function getOrderPDFFileName(order: ServiceOrder): string {
   return `Orden_${order.code}_${cleanClient}.pdf`;
 }
 
+/**
+ * Helper to save or share a jsPDF document reliably on both mobile phones (Android/iOS) and desktop PC
+ */
+export async function saveOrSharePDFDocument(
+  doc: jsPDF,
+  fileName: string,
+  shareTitle: string,
+  shareText?: string
+): Promise<'shared' | 'downloaded'> {
+  const pdfBlob = doc.output('blob');
+  const file = new File([pdfBlob], fileName, { type: 'application/pdf' });
+
+  // On mobile phones, prioritize the native Share Sheet so Android WebView / Chrome mobile doesn't block blob downloads
+  if (
+    isMobileDevice() &&
+    typeof navigator !== 'undefined' &&
+    typeof navigator.share === 'function' &&
+    typeof navigator.canShare === 'function' &&
+    navigator.canShare({ files: [file] })
+  ) {
+    try {
+      await navigator.share({
+        title: shareTitle,
+        text: shareText || shareTitle,
+        files: [file],
+      });
+      return 'shared';
+    } catch (err: any) {
+      if (err && err.name === 'AbortError') {
+        return 'shared';
+      }
+    }
+  }
+
+  // Standard download + Data URI fallback for mobile WebViews
+  try {
+    doc.save(fileName);
+  } catch {
+    const dataUri = doc.output('datauristring');
+    openExternalLinkSafely(dataUri);
+  }
+  return 'downloaded';
+}
+
 export function downloadServiceOrderPDF(order: ServiceOrder, currency = 'S/'): void {
   const doc = generateServiceOrderPDFDoc(order, currency);
-  doc.save(getOrderPDFFileName(order));
+  const fileName = getOrderPDFFileName(order);
+  saveOrSharePDFDocument(
+    doc,
+    fileName,
+    `Orden de Ingreso ${order.code} - Compufast`,
+    buildServiceOrderWhatsAppText(order, currency)
+  );
 }
 
 export function buildServiceOrderWhatsAppText(
@@ -204,7 +259,9 @@ export function buildServiceOrderWhatsAppText(
     `🔌 *Accesorios:* ${order.accesorios || 'Sin accesorios'}\n` +
     `🔍 *Falla / Diagnóstico:* ${order.diagnostico}\n` +
     `💰 *Presupuesto:* ${costo > 0 ? `${currency} ${costo.toFixed(2)}` : 'Por confirmar'}` +
-    (adelanto > 0 ? ` (Adelanto: ${currency} ${adelanto.toFixed(2)} | Saldo: ${currency} ${saldo.toFixed(2)})` : '') +
+    (adelanto > 0
+      ? ` (Adelanto: ${currency} ${adelanto.toFixed(2)} | Saldo: ${currency} ${saldo.toFixed(2)})`
+      : '') +
     `\n👷 *Recibido por:* ${order.tecnicoNombre}\n\n` +
     `⚠️ *${MANDATORY_LEGAL_TEXT}*`
   );
@@ -238,11 +295,6 @@ export function openServiceOrderWhatsApp(order: ServiceOrder, currency = 'S/'): 
   openExternalLinkSafely(waUrl);
 }
 
-/**
- * Unblocked Send PDF to Client:
- * 1. Tries native Web Share API with PDF file if available on Android/iOS browser.
- * 2. If blocked by iframe/WebView or on PC, automatically downloads the PDF file AND opens the customer's WhatsApp chat with the order details ready to send.
- */
 export async function shareServiceOrderPDF(
   order: ServiceOrder,
   currency = 'S/'
@@ -268,22 +320,18 @@ export async function shareServiceOrderPDF(
       return 'shared';
     }
   } catch (err: any) {
-    // If user explicitly cancelled the share sheet, don't force redirect
     if (err && err.name === 'AbortError') {
       return 'shared';
     }
   }
 
-  // Fallback for iframe / WebView / Desktop:
-  // 1. Save PDF immediately so user has the file downloaded
   doc.save(fileName);
-  // 2. Open WhatsApp chat directly with the pre-filled order summary & legal notice
   openServiceOrderWhatsApp(order, currency);
   return 'downloaded_and_whatsapp';
 }
 
 // ============================================================================
-// ACCOUNTING REPORT PDF GENERATOR (INGRESOS Y EGRESOS ENTRE DOS FECHAS)
+// ACCOUNTING REPORT PDF & WHATSAPP GENERATOR (POR FECHAS Y POR TÉCNICO/ADMIN)
 // ============================================================================
 
 export interface AccountingReportOptions {
@@ -294,10 +342,74 @@ export interface AccountingReportOptions {
   currency?: string;
 }
 
-export function downloadTransactionsReportPDF(
+export function buildAccountingReportWhatsAppText(
   transactions: Transaction[],
   options: AccountingReportOptions = {}
-): void {
+): string {
+  const currency = options.currency || 'S/';
+  let totalIngresos = 0;
+  let totalEgresos = 0;
+  const byTech: Record<string, { ingresos: number; egresos: number; count: number }> = {};
+
+  for (const tx of transactions) {
+    const tName = tx.tecnicoNombre || 'Personal';
+    if (!byTech[tName]) {
+      byTech[tName] = { ingresos: 0, egresos: 0, count: 0 };
+    }
+    byTech[tName].count += 1;
+    if (tx.tipo === 'ingreso') {
+      totalIngresos += tx.monto;
+      byTech[tName].ingresos += tx.monto;
+    } else {
+      totalEgresos += tx.monto;
+      byTech[tName].egresos += tx.monto;
+    }
+  }
+  const saldoNeto = totalIngresos - totalEgresos;
+
+  const periodLabel =
+    options.dateFrom || options.dateTo
+      ? `${options.dateFrom || 'Inicio'} al ${options.dateTo || 'Hoy'}`
+      : 'Historial Completo';
+
+  let text =
+    `📊 *REPORTE DE CUENTAS - COMPUFAST*\n` +
+    `📅 *Periodo:* ${periodLabel}\n` +
+    `👤 *Personal:* ${options.techName || 'Todos'}\n` +
+    `🔢 *Movimientos:* ${transactions.length}\n\n` +
+    `✅ *TOTAL INGRESOS (+):* ${currency} ${totalIngresos.toFixed(2)}\n` +
+    `❌ *TOTAL EGRESOS (-):* ${currency} ${totalEgresos.toFixed(2)}\n` +
+    `💰 *SALDO NETO / CAJA:* ${currency} ${saldoNeto.toFixed(2)}\n`;
+
+  const techNames = Object.keys(byTech);
+  if (techNames.length > 0) {
+    text += `\n👷 *CUENTAS POR TÉCNICO / ADMIN:*\n`;
+    for (const name of techNames) {
+      const s = byTech[name];
+      const net = s.ingresos - s.egresos;
+      text += `• *${name}* (${s.count} mov.): +${currency}${s.ingresos.toFixed(2)} | -${currency}${s.egresos.toFixed(2)} | *Neto: ${currency}${net.toFixed(2)}*\n`;
+    }
+  }
+
+  const recentSlice = transactions.slice(0, 25);
+  if (recentSlice.length > 0) {
+    text += `\n📋 *DETALLE DE MOVIMIENTOS:*\n`;
+    for (const tx of recentSlice) {
+      const sign = tx.tipo === 'ingreso' ? '+' : '-';
+      text += `• [${tx.fecha}] ${tx.code} (${tx.tecnicoNombre}): ${tx.concepto} -> *${sign}${currency}${tx.monto.toFixed(2)}* (${tx.metodoPago})\n`;
+    }
+    if (transactions.length > 25) {
+      text += `...y ${transactions.length - 25} movimiento(s) más.\n`;
+    }
+  }
+
+  return text;
+}
+
+export function generateTransactionsReportPDFDoc(
+  transactions: Transaction[],
+  options: AccountingReportOptions = {}
+): { doc: jsPDF; fileName: string } {
   const currency = options.currency || 'S/';
   const doc = new jsPDF({
     orientation: 'portrait',
@@ -311,22 +423,31 @@ export function downloadTransactionsReportPDF(
   const contentWidth = pageWidth - margin * 2;
   let y = 12;
 
-  // Calculate Totals
+  // Calculate Totals & Per-Technician Breakdown
   let totalIngresos = 0;
   let totalEgresos = 0;
   const byMethod: Record<string, { ingresos: number; egresos: number }> = {};
+  const byTech: Record<string, { ingresos: number; egresos: number; count: number }> = {};
 
   for (const tx of transactions) {
     const method = tx.metodoPago || 'Efectivo';
     if (!byMethod[method]) {
       byMethod[method] = { ingresos: 0, egresos: 0 };
     }
+    const tName = tx.tecnicoNombre || 'Personal';
+    if (!byTech[tName]) {
+      byTech[tName] = { ingresos: 0, egresos: 0, count: 0 };
+    }
+    byTech[tName].count += 1;
+
     if (tx.tipo === 'ingreso') {
       totalIngresos += tx.monto;
       byMethod[method].ingresos += tx.monto;
+      byTech[tName].ingresos += tx.monto;
     } else {
       totalEgresos += tx.monto;
       byMethod[method].egresos += tx.monto;
+      byTech[tName].egresos += tx.monto;
     }
   }
   const saldoNeto = totalIngresos - totalEgresos;
@@ -368,38 +489,35 @@ export function downloadTransactionsReportPDF(
     { align: 'right' }
   );
 
-  y += 29;
+  y += 28;
 
   // 3 Summary Cards (Ingresos, Egresos, Saldo Neto)
   const boxWidth = (contentWidth - 6) / 3;
 
-  // Box 1: Ingresos
-  doc.setFillColor(236, 253, 245); // Emerald 50
+  doc.setFillColor(236, 253, 245);
   doc.setDrawColor(16, 185, 129);
-  doc.roundedRect(margin, y, boxWidth, 18, 2, 2, 'FD');
+  doc.roundedRect(margin, y, boxWidth, 17, 2, 2, 'FD');
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8);
   doc.setTextColor(6, 95, 70);
   doc.text('TOTAL INGRESOS (+)', margin + 4, y + 6);
   doc.setFontSize(12);
-  doc.text(`${currency} ${totalIngresos.toFixed(2)}`, margin + 4, y + 14);
+  doc.text(`${currency} ${totalIngresos.toFixed(2)}`, margin + 4, y + 13.5);
 
-  // Box 2: Egresos
   const box2X = margin + boxWidth + 3;
-  doc.setFillColor(254, 242, 242); // Rose 50
+  doc.setFillColor(254, 242, 242);
   doc.setDrawColor(244, 63, 94);
-  doc.roundedRect(box2X, y, boxWidth, 18, 2, 2, 'FD');
+  doc.roundedRect(box2X, y, boxWidth, 17, 2, 2, 'FD');
   doc.setFontSize(8);
   doc.setTextColor(159, 18, 57);
   doc.text('TOTAL EGRESOS / GASTOS (-)', box2X + 4, y + 6);
   doc.setFontSize(12);
-  doc.text(`${currency} ${totalEgresos.toFixed(2)}`, box2X + 4, y + 14);
+  doc.text(`${currency} ${totalEgresos.toFixed(2)}`, box2X + 4, y + 13.5);
 
-  // Box 3: Saldo Neto
   const box3X = margin + (boxWidth + 3) * 2;
-  doc.setFillColor(240, 249, 255); // Sky 50
+  doc.setFillColor(240, 249, 255);
   doc.setDrawColor(2, 132, 199);
-  doc.roundedRect(box3X, y, boxWidth, 18, 2, 2, 'FD');
+  doc.roundedRect(box3X, y, boxWidth, 17, 2, 2, 'FD');
   doc.setFontSize(8);
   doc.setTextColor(7, 89, 133);
   doc.text('GANANCIA / SALDO NETO', box3X + 4, y + 6);
@@ -407,19 +525,52 @@ export function downloadTransactionsReportPDF(
   doc.text(
     `${saldoNeto >= 0 ? '' : '-'}${currency} ${Math.abs(saldoNeto).toFixed(2)}`,
     box3X + 4,
-    y + 14
+    y + 13.5
   );
 
-  y += 23;
+  y += 21;
+
+  // Per-Technician / Admin Breakdown Box
+  const techKeys = Object.keys(byTech);
+  if (techKeys.length > 0) {
+    const techBoxHeight = techKeys.length * 4.5 + 8;
+    doc.setFillColor(241, 245, 249);
+    doc.setDrawColor(203, 213, 225);
+    doc.roundedRect(margin, y, contentWidth, techBoxHeight, 1.5, 1.5, 'FD');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.8);
+    doc.setTextColor(15, 23, 42);
+    doc.text('RESUMEN DE CUENTAS POR TECNICO / ADMIN:', margin + 3, y + 5);
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.5);
+    techKeys.forEach((tName, idx) => {
+      const rowY = y + 9 + idx * 4.2;
+      const st = byTech[tName];
+      const net = st.ingresos - st.egresos;
+      doc.setFont('helvetica', 'bold');
+      doc.setTextColor(30, 41, 59);
+      doc.text(`• ${tName} (${st.count} mov.):`, margin + 4, rowY);
+      doc.setFont('helvetica', 'normal');
+      doc.setTextColor(5, 150, 105);
+      doc.text(`Ingresos: +${currency} ${st.ingresos.toFixed(2)}`, margin + 55, rowY);
+      doc.setTextColor(225, 29, 72);
+      doc.text(`Egresos: -${currency} ${st.egresos.toFixed(2)}`, margin + 102, rowY);
+      doc.setFont('helvetica', 'bold');
+      doc.setTextColor(2, 132, 199);
+      doc.text(`Neto: ${currency} ${net.toFixed(2)}`, margin + 148, rowY);
+    });
+    y += techBoxHeight + 3;
+  }
 
   // Payment methods summary line
   const methodKeys = Object.keys(byMethod);
   if (methodKeys.length > 0) {
     doc.setFillColor(248, 250, 252);
     doc.setDrawColor(226, 232, 240);
-    doc.roundedRect(margin, y, contentWidth, 10, 1.5, 1.5, 'FD');
+    doc.roundedRect(margin, y, contentWidth, 9, 1.5, 1.5, 'FD');
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7.5);
+    doc.setFontSize(7.2);
     doc.setTextColor(51, 65, 85);
 
     const methodSummaries = methodKeys.map((m) => {
@@ -427,11 +578,11 @@ export function downloadTransactionsReportPDF(
       return `${m}: +${currency}${byMethod[m].ingresos.toFixed(2)} / -${currency}${byMethod[m].egresos.toFixed(2)} (Neto: ${currency}${net.toFixed(2)})`;
     });
     const summaryLine = doc.splitTextToSize(
-      `Desglose por Medio de Pago:  ${methodSummaries.join('   |   ')}`,
+      `Medios de Pago:  ${methodSummaries.join('   |   ')}`,
       contentWidth - 6
     );
-    doc.text(summaryLine[0], margin + 3, y + 6.3);
-    y += 14;
+    doc.text(summaryLine[0], margin + 3, y + 5.8);
+    y += 12;
   }
 
   // Table Header helper
@@ -471,7 +622,6 @@ export function downloadTransactionsReportPDF(
     const conceptLines = doc.splitTextToSize(fullConcept, 74);
     const rowHeight = Math.max(7.5, conceptLines.length * 3.8 + 3);
 
-    // Page break check
     if (y + rowHeight > pageHeight - 18) {
       doc.addPage();
       y = 14;
@@ -514,7 +664,6 @@ export function downloadTransactionsReportPDF(
     y += rowHeight;
   });
 
-  // Final Totals Footer Row
   if (y + 14 > pageHeight - 15) {
     doc.addPage();
     y = 15;
@@ -532,17 +681,32 @@ export function downloadTransactionsReportPDF(
     y + 6.3
   );
   doc.setTextColor(56, 189, 248);
-  doc.text(
-    `NETO: ${currency} ${saldoNeto.toFixed(2)}`,
-    pageWidth - margin - 4,
-    y + 6.3,
-    { align: 'right' }
-  );
+  doc.text(`NETO: ${currency} ${saldoNeto.toFixed(2)}`, pageWidth - margin - 4, y + 6.3, {
+    align: 'right',
+  });
 
+  const cleanTech = (options.techName || 'Todos').replace(/[^a-zA-Z0-9]/g, '_');
   const fileTag =
     options.dateFrom || options.dateTo
-      ? `${options.dateFrom || 'inicio'}_a_${options.dateTo || 'hoy'}`
-      : new Date().toISOString().split('T')[0];
+      ? `${options.dateFrom || 'inicio'}_a_${options.dateTo || 'hoy'}_${cleanTech}`
+      : `${new Date().toISOString().split('T')[0]}_${cleanTech}`;
 
-  doc.save(`Reporte_Cuentas_Compufast_${fileTag}.pdf`);
+  return {
+    doc,
+    fileName: `Reporte_Cuentas_Compufast_${fileTag}.pdf`,
+  };
+}
+
+export async function downloadTransactionsReportPDF(
+  transactions: Transaction[],
+  options: AccountingReportOptions = {}
+): Promise<'shared' | 'downloaded'> {
+  const { doc, fileName } = generateTransactionsReportPDFDoc(transactions, options);
+  const summaryText = buildAccountingReportWhatsAppText(transactions, options);
+  return saveOrSharePDFDocument(
+    doc,
+    fileName,
+    'Reporte Contable Compufast',
+    summaryText
+  );
 }

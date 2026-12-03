@@ -41455,9 +41455,9 @@ async function deleteUserFromFirestore(userId) {
 	}
 }
 /**
-* Export transactions to CSV file with UTF-8 BOM for Excel, including Ingresos/Egresos/Neto summary
+* Build CSV string for Excel (with UTF-8 BOM, per-technician summary, and total Ingresos/Egresos/Neto)
 */
-function exportTransactionsToCSV(transactions, filename = "movimientos_compufast.csv", dateRangeLabel) {
+function buildTransactionsCSVString(transactions, dateRangeLabel, staffFilterLabel) {
 	const headers = [
 		"Código",
 		"Fecha",
@@ -41467,7 +41467,7 @@ function exportTransactionsToCSV(transactions, filename = "movimientos_compufast
 		"Categoría",
 		"Monto",
 		"Método de Pago",
-		"Técnico",
+		"Técnico / Admin",
 		"Cliente",
 		"Teléfono Cliente",
 		"Equipo / Serie"
@@ -41478,10 +41478,38 @@ function exportTransactionsToCSV(transactions, filename = "movimientos_compufast
 	};
 	let totalIngresos = 0;
 	let totalEgresos = 0;
-	for (const tx of transactions) if (tx.tipo === "ingreso") totalIngresos += tx.monto;
-	else totalEgresos += tx.monto;
+	const byTech = {};
+	for (const tx of transactions) {
+		const tName = tx.tecnicoNombre || "Personal";
+		if (!byTech[tName]) byTech[tName] = {
+			ingresos: 0,
+			egresos: 0,
+			count: 0
+		};
+		byTech[tName].count += 1;
+		if (tx.tipo === "ingreso") {
+			totalIngresos += tx.monto;
+			byTech[tName].ingresos += tx.monto;
+		} else {
+			totalEgresos += tx.monto;
+			byTech[tName].egresos += tx.monto;
+		}
+	}
 	const saldoNeto = totalIngresos - totalEgresos;
-	const csvString = "﻿" + [
+	const techSummaryRows = Object.keys(byTech).map((name) => {
+		const st = byTech[name];
+		const net = st.ingresos - st.egresos;
+		return [
+			escapeCSV("CUENTA POR PERSONAL"),
+			escapeCSV(name),
+			escapeCSV(`${st.count} mov.`),
+			escapeCSV(`Ingresos: +${st.ingresos.toFixed(2)}`),
+			escapeCSV(`Egresos: -${st.egresos.toFixed(2)}`),
+			escapeCSV("SALDO NETO"),
+			net.toFixed(2)
+		].join(",");
+	});
+	return "﻿" + [
 		headers.join(","),
 		...transactions.map((tx) => [
 			escapeCSV(tx.code),
@@ -41498,10 +41526,12 @@ function exportTransactionsToCSV(transactions, filename = "movimientos_compufast
 			escapeCSV(tx.equipoDetalle || "")
 		].join(",")),
 		"",
+		...techSummaryRows,
+		"",
 		[
 			escapeCSV("RESUMEN DE CUENTAS"),
 			escapeCSV(dateRangeLabel || "Periodo Seleccionado"),
-			"\"\"",
+			escapeCSV(staffFilterLabel || "Todos"),
 			escapeCSV("TOTAL INGRESOS (+)"),
 			"\"\"",
 			"\"\"",
@@ -41526,15 +41556,47 @@ function exportTransactionsToCSV(transactions, filename = "movimientos_compufast
 			saldoNeto.toFixed(2)
 		].join(",")
 	].join("\r\n");
+}
+/**
+* Export transactions to CSV file for Excel, using native Share Sheet on mobile phones
+* and standard download on desktop PC
+*/
+async function exportTransactionsToCSV(transactions, filename = "movimientos_compufast.csv", dateRangeLabel, staffFilterLabel) {
+	const csvString = buildTransactionsCSVString(transactions, dateRangeLabel, staffFilterLabel);
 	const blob = new Blob([csvString], { type: "text/csv;charset=utf-8;" });
-	const url = URL.createObjectURL(blob);
-	const link = document.createElement("a");
-	link.setAttribute("href", url);
-	link.setAttribute("download", filename);
-	document.body.appendChild(link);
-	link.click();
-	document.body.removeChild(link);
-	URL.revokeObjectURL(url);
+	if (typeof navigator !== "undefined" && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) && typeof navigator !== "undefined" && typeof navigator.share === "function") try {
+		const file = new File([blob], filename, { type: "text/csv" });
+		if (typeof navigator.canShare === "function" && navigator.canShare({ files: [file] })) {
+			await navigator.share({
+				title: `Reporte Excel Compufast (${dateRangeLabel || "General"})`,
+				text: `Reporte Contable Compufast - ${dateRangeLabel || "General"} (${staffFilterLabel || "Todos"})`,
+				files: [file]
+			});
+			return "shared";
+		}
+	} catch (err) {
+		if (err && err.name === "AbortError") return "shared";
+	}
+	try {
+		const url = URL.createObjectURL(blob);
+		const link = document.createElement("a");
+		link.setAttribute("href", url);
+		link.setAttribute("download", filename);
+		document.body.appendChild(link);
+		link.click();
+		document.body.removeChild(link);
+		setTimeout(() => URL.revokeObjectURL(url), 2500);
+	} catch {
+		const dataUrl = "data:text/csv;charset=utf-8," + encodeURIComponent(csvString);
+		const link = document.createElement("a");
+		link.setAttribute("href", dataUrl);
+		link.setAttribute("download", filename);
+		link.setAttribute("target", "_blank");
+		document.body.appendChild(link);
+		link.click();
+		document.body.removeChild(link);
+	}
+	return "downloaded";
 }
 // node_modules/lucide-react/dist/esm/shared/src/utils.js
 /**
@@ -41811,6 +41873,24 @@ var Clock = createLucideIcon("clock", [["path", {
 	cy: "12",
 	r: "10",
 	key: "1mglay"
+}]]);
+/**
+* @license lucide-react v0.546.0 - ISC
+*
+* This source code is licensed under the ISC license.
+* See the LICENSE file in the root directory of this source tree.
+*/
+var Copy = createLucideIcon("copy", [["rect", {
+	width: "14",
+	height: "14",
+	x: "8",
+	y: "8",
+	rx: "2",
+	ry: "2",
+	key: "17jyea"
+}], ["path", {
+	d: "M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2",
+	key: "zix9uf"
 }]]);
 /**
 * @license lucide-react v0.546.0 - ISC
@@ -63109,7 +63189,7 @@ function le() {
 	}, t.allowFsRead = void 0, t.loadImageFile = t.loadFile;
 }(E.API), function(e) {
 	function r() {
-		return (i.html2canvas ? Promise.resolve(i.html2canvas) : __vitePreload(() => import("./html2canvas-C17Scm5U.js").then((m) => /* @__PURE__ */ __toESM(m.default)), [])).catch(function(t) {
+		return (i.html2canvas ? Promise.resolve(i.html2canvas) : __vitePreload(() => import("./html2canvas-C2NNOASZ.js").then((m) => /* @__PURE__ */ __toESM(m.default)), [])).catch(function(t) {
 			return Promise.reject(/* @__PURE__ */ new Error("Could not load html2canvas: " + t));
 		}).then(function(t) {
 			return t.default ? t.default : t;
@@ -64276,7 +64356,7 @@ function le() {
 		ignoreAnimation: !0,
 		ignoreDimensions: !0
 	}, d = this;
-	return (i.canvg ? Promise.resolve(i.canvg) : __vitePreload(() => import("./index.es-D3BOpFit.js"), [])).catch(function(t) {
+	return (i.canvg ? Promise.resolve(i.canvg) : __vitePreload(() => import("./index.es-ND1kEmrv.js"), [])).catch(function(t) {
 		return Promise.reject(/* @__PURE__ */ new Error("Could not load canvg: " + t));
 	}).then(function(t) {
 		return t.default ? t.default : t;
@@ -67471,7 +67551,11 @@ E.API.PDFObject = function() {
 	}, e;
 }();
 // src/utils/orderPdfGenerator.ts
-var MANDATORY_LEGAL_TEXT = "IMPORTANTE: Una vez notificado el diagnóstico o la reparación vía teléfono/WhatsApp, el cliente tiene un plazo máximo de 30 días calendario para recoger su equipo. Pasado este tiempo, el taller no se responsabiliza por el equipo dejado, ni por daños, extravíos o almacenaje. No nos responsabilizamos por pérdida de información (realice su backup previamente). Indispensable presentar esta orden para el recojo.";
+var MANDATORY_LEGAL_TEXT = "IMPORTANTE: Una vez notificado el diagnóstico o la reparación vía teléfono/WhatsApp, el cliente tiene un plazo máximo de 30 días calendario para recoger su equipo. Pasado este tiempo, el taller no se responsabiliza por el equipo dejado, ni por daños, extravíos o almacenaje.";
+function isMobileDevice() {
+	if (typeof navigator === "undefined") return false;
+	return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+}
 function generateServiceOrderPDFDoc(order, currency = "S/") {
 	const doc = new E({
 		orientation: "portrait",
@@ -67570,9 +67654,9 @@ function generateServiceOrderPDFDoc(order, currency = "S/") {
 	doc.text(`Saldo: ${costo > 0 ? `${currency} ${saldo.toFixed(2)}` : "Por confirmar"}`, pageWidth - margin - 4, y + 8.5, { align: "right" });
 	y += 20;
 	doc.setFont("helvetica", "bold");
-	doc.setFontSize(7.2);
+	doc.setFontSize(7.4);
 	const legalLines = doc.splitTextToSize(MANDATORY_LEGAL_TEXT, contentWidth - 8);
-	const legalBoxHeight = legalLines.length * 3.4 + 6;
+	const legalBoxHeight = legalLines.length * 3.5 + 6;
 	doc.setFillColor(254, 242, 242);
 	doc.setDrawColor(239, 68, 68);
 	doc.roundedRect(margin, y, contentWidth, legalBoxHeight, 2, 2, "FD");
@@ -67584,8 +67668,31 @@ function getOrderPDFFileName(order) {
 	const cleanClient = (order.cliente || "Cliente").replace(/[^a-zA-Z0-9]/g, "_");
 	return `Orden_${order.code}_${cleanClient}.pdf`;
 }
+/**
+* Helper to save or share a jsPDF document reliably on both mobile phones (Android/iOS) and desktop PC
+*/
+async function saveOrSharePDFDocument(doc, fileName, shareTitle, shareText) {
+	const pdfBlob = doc.output("blob");
+	const file = new File([pdfBlob], fileName, { type: "application/pdf" });
+	if (isMobileDevice() && typeof navigator !== "undefined" && typeof navigator.share === "function" && typeof navigator.canShare === "function" && navigator.canShare({ files: [file] })) try {
+		await navigator.share({
+			title: shareTitle,
+			text: shareText || shareTitle,
+			files: [file]
+		});
+		return "shared";
+	} catch (err) {
+		if (err && err.name === "AbortError") return "shared";
+	}
+	try {
+		doc.save(fileName);
+	} catch {
+		openExternalLinkSafely(doc.output("datauristring"));
+	}
+	return "downloaded";
+}
 function downloadServiceOrderPDF(order, currency = "S/") {
-	generateServiceOrderPDFDoc(order, currency).save(getOrderPDFFileName(order));
+	saveOrSharePDFDocument(generateServiceOrderPDFDoc(order, currency), getOrderPDFFileName(order), `Orden de Ingreso ${order.code} - Compufast`, buildServiceOrderWhatsAppText(order, currency));
 }
 function buildServiceOrderWhatsAppText(order, currency = "S/") {
 	const costo = Number(order.costoEstimado) || 0;
@@ -67611,11 +67718,6 @@ function openExternalLinkSafely(url) {
 function openServiceOrderWhatsApp(order, currency = "S/") {
 	openExternalLinkSafely(buildServiceOrderWhatsAppUrl(order, currency));
 }
-/**
-* Unblocked Send PDF to Client:
-* 1. Tries native Web Share API with PDF file if available on Android/iOS browser.
-* 2. If blocked by iframe/WebView or on PC, automatically downloads the PDF file AND opens the customer's WhatsApp chat with the order details ready to send.
-*/
 async function shareServiceOrderPDF(order, currency = "S/") {
 	const doc = generateServiceOrderPDFDoc(order, currency);
 	const fileName = getOrderPDFFileName(order);
@@ -67637,7 +67739,50 @@ async function shareServiceOrderPDF(order, currency = "S/") {
 	openServiceOrderWhatsApp(order, currency);
 	return "downloaded_and_whatsapp";
 }
-function downloadTransactionsReportPDF(transactions, options = {}) {
+function buildAccountingReportWhatsAppText(transactions, options = {}) {
+	const currency = options.currency || "S/";
+	let totalIngresos = 0;
+	let totalEgresos = 0;
+	const byTech = {};
+	for (const tx of transactions) {
+		const tName = tx.tecnicoNombre || "Personal";
+		if (!byTech[tName]) byTech[tName] = {
+			ingresos: 0,
+			egresos: 0,
+			count: 0
+		};
+		byTech[tName].count += 1;
+		if (tx.tipo === "ingreso") {
+			totalIngresos += tx.monto;
+			byTech[tName].ingresos += tx.monto;
+		} else {
+			totalEgresos += tx.monto;
+			byTech[tName].egresos += tx.monto;
+		}
+	}
+	const saldoNeto = totalIngresos - totalEgresos;
+	let text = `📊 *REPORTE DE CUENTAS - COMPUFAST*\n📅 *Periodo:* ${options.dateFrom || options.dateTo ? `${options.dateFrom || "Inicio"} al ${options.dateTo || "Hoy"}` : "Historial Completo"}\n👤 *Personal:* ${options.techName || "Todos"}\n🔢 *Movimientos:* ${transactions.length}\n\n✅ *TOTAL INGRESOS (+):* ${currency} ${totalIngresos.toFixed(2)}\n❌ *TOTAL EGRESOS (-):* ${currency} ${totalEgresos.toFixed(2)}\n💰 *SALDO NETO / CAJA:* ${currency} ${saldoNeto.toFixed(2)}\n`;
+	const techNames = Object.keys(byTech);
+	if (techNames.length > 0) {
+		text += `\n👷 *CUENTAS POR TÉCNICO / ADMIN:*\n`;
+		for (const name of techNames) {
+			const s = byTech[name];
+			const net = s.ingresos - s.egresos;
+			text += `• *${name}* (${s.count} mov.): +${currency}${s.ingresos.toFixed(2)} | -${currency}${s.egresos.toFixed(2)} | *Neto: ${currency}${net.toFixed(2)}*\n`;
+		}
+	}
+	const recentSlice = transactions.slice(0, 25);
+	if (recentSlice.length > 0) {
+		text += `\n📋 *DETALLE DE MOVIMIENTOS:*\n`;
+		for (const tx of recentSlice) {
+			const sign = tx.tipo === "ingreso" ? "+" : "-";
+			text += `• [${tx.fecha}] ${tx.code} (${tx.tecnicoNombre}): ${tx.concepto} -> *${sign}${currency}${tx.monto.toFixed(2)}* (${tx.metodoPago})\n`;
+		}
+		if (transactions.length > 25) text += `...y ${transactions.length - 25} movimiento(s) más.\n`;
+	}
+	return text;
+}
+function generateTransactionsReportPDFDoc(transactions, options = {}) {
 	const currency = options.currency || "S/";
 	const doc = new E({
 		orientation: "portrait",
@@ -67652,18 +67797,28 @@ function downloadTransactionsReportPDF(transactions, options = {}) {
 	let totalIngresos = 0;
 	let totalEgresos = 0;
 	const byMethod = {};
+	const byTech = {};
 	for (const tx of transactions) {
 		const method = tx.metodoPago || "Efectivo";
 		if (!byMethod[method]) byMethod[method] = {
 			ingresos: 0,
 			egresos: 0
 		};
+		const tName = tx.tecnicoNombre || "Personal";
+		if (!byTech[tName]) byTech[tName] = {
+			ingresos: 0,
+			egresos: 0,
+			count: 0
+		};
+		byTech[tName].count += 1;
 		if (tx.tipo === "ingreso") {
 			totalIngresos += tx.monto;
 			byMethod[method].ingresos += tx.monto;
+			byTech[tName].ingresos += tx.monto;
 		} else {
 			totalEgresos += tx.monto;
 			byMethod[method].egresos += tx.monto;
+			byTech[tName].egresos += tx.monto;
 		}
 	}
 	const saldoNeto = totalIngresos - totalEgresos;
@@ -67685,51 +67840,81 @@ function downloadTransactionsReportPDF(transactions, options = {}) {
 	doc.text(`Emitido: ${nowStr}`, pageWidth - margin - 6, y + 9, { align: "right" });
 	doc.text(`Personal: ${options.techName || "Todos"}`, pageWidth - margin - 6, y + 15.5, { align: "right" });
 	doc.text(`Movimientos: ${transactions.length}`, pageWidth - margin - 6, y + 21.5, { align: "right" });
-	y += 29;
+	y += 28;
 	const boxWidth = (contentWidth - 6) / 3;
 	doc.setFillColor(236, 253, 245);
 	doc.setDrawColor(16, 185, 129);
-	doc.roundedRect(margin, y, boxWidth, 18, 2, 2, "FD");
+	doc.roundedRect(margin, y, boxWidth, 17, 2, 2, "FD");
 	doc.setFont("helvetica", "bold");
 	doc.setFontSize(8);
 	doc.setTextColor(6, 95, 70);
 	doc.text("TOTAL INGRESOS (+)", 16, y + 6);
 	doc.setFontSize(12);
-	doc.text(`${currency} ${totalIngresos.toFixed(2)}`, 16, y + 14);
+	doc.text(`${currency} ${totalIngresos.toFixed(2)}`, 16, y + 13.5);
 	const box2X = margin + boxWidth + 3;
 	doc.setFillColor(254, 242, 242);
 	doc.setDrawColor(244, 63, 94);
-	doc.roundedRect(box2X, y, boxWidth, 18, 2, 2, "FD");
+	doc.roundedRect(box2X, y, boxWidth, 17, 2, 2, "FD");
 	doc.setFontSize(8);
 	doc.setTextColor(159, 18, 57);
 	doc.text("TOTAL EGRESOS / GASTOS (-)", box2X + 4, y + 6);
 	doc.setFontSize(12);
-	doc.text(`${currency} ${totalEgresos.toFixed(2)}`, box2X + 4, y + 14);
+	doc.text(`${currency} ${totalEgresos.toFixed(2)}`, box2X + 4, y + 13.5);
 	const box3X = margin + (boxWidth + 3) * 2;
 	doc.setFillColor(240, 249, 255);
 	doc.setDrawColor(2, 132, 199);
-	doc.roundedRect(box3X, y, boxWidth, 18, 2, 2, "FD");
+	doc.roundedRect(box3X, y, boxWidth, 17, 2, 2, "FD");
 	doc.setFontSize(8);
 	doc.setTextColor(7, 89, 133);
 	doc.text("GANANCIA / SALDO NETO", box3X + 4, y + 6);
 	doc.setFontSize(12);
-	doc.text(`${saldoNeto >= 0 ? "" : "-"}${currency} ${Math.abs(saldoNeto).toFixed(2)}`, box3X + 4, y + 14);
-	y += 23;
+	doc.text(`${saldoNeto >= 0 ? "" : "-"}${currency} ${Math.abs(saldoNeto).toFixed(2)}`, box3X + 4, y + 13.5);
+	y += 21;
+	const techKeys = Object.keys(byTech);
+	if (techKeys.length > 0) {
+		const techBoxHeight = techKeys.length * 4.5 + 8;
+		doc.setFillColor(241, 245, 249);
+		doc.setDrawColor(203, 213, 225);
+		doc.roundedRect(margin, y, contentWidth, techBoxHeight, 1.5, 1.5, "FD");
+		doc.setFont("helvetica", "bold");
+		doc.setFontSize(7.8);
+		doc.setTextColor(15, 23, 42);
+		doc.text("RESUMEN DE CUENTAS POR TECNICO / ADMIN:", 15, y + 5);
+		doc.setFont("helvetica", "normal");
+		doc.setFontSize(7.5);
+		techKeys.forEach((tName, idx) => {
+			const rowY = y + 9 + idx * 4.2;
+			const st = byTech[tName];
+			const net = st.ingresos - st.egresos;
+			doc.setFont("helvetica", "bold");
+			doc.setTextColor(30, 41, 59);
+			doc.text(`• ${tName} (${st.count} mov.):`, 16, rowY);
+			doc.setFont("helvetica", "normal");
+			doc.setTextColor(5, 150, 105);
+			doc.text(`Ingresos: +${currency} ${st.ingresos.toFixed(2)}`, 67, rowY);
+			doc.setTextColor(225, 29, 72);
+			doc.text(`Egresos: -${currency} ${st.egresos.toFixed(2)}`, 114, rowY);
+			doc.setFont("helvetica", "bold");
+			doc.setTextColor(2, 132, 199);
+			doc.text(`Neto: ${currency} ${net.toFixed(2)}`, 160, rowY);
+		});
+		y += techBoxHeight + 3;
+	}
 	const methodKeys = Object.keys(byMethod);
 	if (methodKeys.length > 0) {
 		doc.setFillColor(248, 250, 252);
 		doc.setDrawColor(226, 232, 240);
-		doc.roundedRect(margin, y, contentWidth, 10, 1.5, 1.5, "FD");
+		doc.roundedRect(margin, y, contentWidth, 9, 1.5, 1.5, "FD");
 		doc.setFont("helvetica", "bold");
-		doc.setFontSize(7.5);
+		doc.setFontSize(7.2);
 		doc.setTextColor(51, 65, 85);
 		const methodSummaries = methodKeys.map((m) => {
 			const net = byMethod[m].ingresos - byMethod[m].egresos;
 			return `${m}: +${currency}${byMethod[m].ingresos.toFixed(2)} / -${currency}${byMethod[m].egresos.toFixed(2)} (Neto: ${currency}${net.toFixed(2)})`;
 		});
-		const summaryLine = doc.splitTextToSize(`Desglose por Medio de Pago:  ${methodSummaries.join("   |   ")}`, contentWidth - 6);
-		doc.text(summaryLine[0], 15, y + 6.3);
-		y += 14;
+		const summaryLine = doc.splitTextToSize(`Medios de Pago:  ${methodSummaries.join("   |   ")}`, contentWidth - 6);
+		doc.text(summaryLine[0], 15, y + 5.8);
+		y += 12;
 	}
 	const drawTableHeader = (topY) => {
 		doc.setFillColor(30, 41, 59);
@@ -67801,8 +67986,15 @@ function downloadTransactionsReportPDF(transactions, options = {}) {
 	doc.text(`RESUMEN FINAL (${transactions.length} mov.):   INGRESOS: +${currency} ${totalIngresos.toFixed(2)}   |   EGRESOS: -${currency} ${totalEgresos.toFixed(2)}`, 16, y + 6.3);
 	doc.setTextColor(56, 189, 248);
 	doc.text(`NETO: ${currency} ${saldoNeto.toFixed(2)}`, pageWidth - margin - 4, y + 6.3, { align: "right" });
-	const fileTag = options.dateFrom || options.dateTo ? `${options.dateFrom || "inicio"}_a_${options.dateTo || "hoy"}` : (/* @__PURE__ */ new Date()).toISOString().split("T")[0];
-	doc.save(`Reporte_Cuentas_Compufast_${fileTag}.pdf`);
+	const cleanTech = (options.techName || "Todos").replace(/[^a-zA-Z0-9]/g, "_");
+	return {
+		doc,
+		fileName: `Reporte_Cuentas_Compufast_${options.dateFrom || options.dateTo ? `${options.dateFrom || "inicio"}_a_${options.dateTo || "hoy"}_${cleanTech}` : `${(/* @__PURE__ */ new Date()).toISOString().split("T")[0]}_${cleanTech}`}.pdf`
+	};
+}
+async function downloadTransactionsReportPDF(transactions, options = {}) {
+	const { doc, fileName } = generateTransactionsReportPDFDoc(transactions, options);
+	return saveOrSharePDFDocument(doc, fileName, "Reporte Contable Compufast", buildAccountingReportWhatsAppText(transactions, options));
 }
 // src/components/ServiceOrderModal.tsx
 var DEVICE_TYPES$1 = [
@@ -69002,6 +69194,8 @@ var AdminHistory = ({ transactions, users, currency, readOnly = false, onUpdateT
 	const [deletingId, setDeletingId] = (0, import_react.useState)(null);
 	const [isSyncing, setIsSyncing] = (0, import_react.useState)(false);
 	const [syncStatusMsg, setSyncStatusMsg] = (0, import_react.useState)(null);
+	const [reportModalType, setReportModalType] = (0, import_react.useState)(null);
+	const [copiedTableSuccess, setCopiedTableSuccess] = (0, import_react.useState)(false);
 	const applyDatePreset = (preset) => {
 		triggerHaptic(25);
 		setActivePreset(preset);
@@ -69024,12 +69218,11 @@ var AdminHistory = ({ transactions, users, currency, readOnly = false, onUpdateT
 			setDateTo(todayStr);
 		}
 	};
-	const filteredList = (0, import_react.useMemo)(() => {
+	const dateAndSearchFiltered = (0, import_react.useMemo)(() => {
 		return transactions.filter((tx) => {
 			if (dateFrom && tx.fecha < dateFrom) return false;
 			if (dateTo && tx.fecha > dateTo) return false;
 			if (filterType !== "all" && tx.tipo !== filterType) return false;
-			if (selectedTech !== "all" && tx.tecnicoId !== selectedTech) return false;
 			if (searchTerm.trim()) {
 				const q = searchTerm.toLowerCase();
 				const matchesConcept = tx.concepto.toLowerCase().includes(q);
@@ -69048,9 +69241,54 @@ var AdminHistory = ({ transactions, users, currency, readOnly = false, onUpdateT
 		dateFrom,
 		dateTo,
 		filterType,
-		selectedTech,
 		searchTerm
 	]);
+	const filteredList = (0, import_react.useMemo)(() => {
+		if (selectedTech === "all") return dateAndSearchFiltered;
+		const selectedUserObj = users.find((u) => u.id === selectedTech);
+		return dateAndSearchFiltered.filter((tx) => tx.tecnicoId === selectedTech || selectedUserObj && tx.tecnicoNombre.toLowerCase() === selectedUserObj.name.toLowerCase());
+	}, [
+		dateAndSearchFiltered,
+		selectedTech,
+		users
+	]);
+	const staffBreakdown = (0, import_react.useMemo)(() => {
+		const map = /* @__PURE__ */ new Map();
+		for (const u of users) map.set(u.id, {
+			id: u.id,
+			name: u.name,
+			role: u.role,
+			ingresos: 0,
+			egresos: 0,
+			neto: 0,
+			count: 0
+		});
+		for (const tx of dateAndSearchFiltered) {
+			let entry = map.get(tx.tecnicoId);
+			if (!entry) {
+				const byName = Array.from(map.values()).find((item) => item.name.toLowerCase() === (tx.tecnicoNombre || "").toLowerCase());
+				if (byName) entry = byName;
+				else {
+					const fallbackId = tx.tecnicoId || tx.tecnicoNombre || "otro";
+					entry = {
+						id: fallbackId,
+						name: tx.tecnicoNombre || "Otro Personal",
+						role: "tecnico",
+						ingresos: 0,
+						egresos: 0,
+						neto: 0,
+						count: 0
+					};
+					map.set(fallbackId, entry);
+				}
+			}
+			entry.count += 1;
+			if (tx.tipo === "ingreso") entry.ingresos += tx.monto;
+			else entry.egresos += tx.monto;
+			entry.neto = entry.ingresos - entry.egresos;
+		}
+		return Array.from(map.values());
+	}, [users, dateAndSearchFiltered]);
 	const periodSummary = (0, import_react.useMemo)(() => {
 		let ingresos = 0;
 		let egresos = 0;
@@ -69069,28 +69307,88 @@ var AdminHistory = ({ transactions, users, currency, readOnly = false, onUpdateT
 		return "Todo el Historial";
 	}, [dateFrom, dateTo]);
 	const selectedTechName = (0, import_react.useMemo)(() => {
-		if (selectedTech === "all") return "Todos los técnicos";
-		return users.find((u) => u.id === selectedTech)?.name || "Técnico";
+		if (selectedTech === "all") return "Todos (Admins y Técnicos)";
+		return users.find((u) => u.id === selectedTech)?.name || "Personal Seleccionado";
 	}, [selectedTech, users]);
-	const handleExportCSV = () => {
-		triggerHaptic(40);
-		const fileTag = dateFrom || dateTo ? `${dateFrom || "inicio"}_a_${dateTo || "hoy"}` : getLocalISODate();
-		exportTransactionsToCSV(filteredList, `Reporte_Excel_Compufast_${fileTag}.csv`, dateRangeLabel);
-		setSyncStatusMsg(`¡Reporte Excel descargado (${filteredList.length} movimientos)!`);
-		setTimeout(() => setSyncStatusMsg(null), 3500);
+	const triggerCSVFileDownloadOrShare = async () => {
+		const cleanTech = selectedTechName.replace(/[^a-zA-Z0-9]/g, "_");
+		const fileTag = dateFrom || dateTo ? `${dateFrom || "inicio"}_a_${dateTo || "hoy"}_${cleanTech}` : `${getLocalISODate()}_${cleanTech}`;
+		await exportTransactionsToCSV(filteredList, `Reporte_Excel_Compufast_${fileTag}.csv`, dateRangeLabel, selectedTechName);
 	};
-	const handleExportPDF = () => {
-		triggerHaptic(40);
-		downloadTransactionsReportPDF(filteredList, {
+	const triggerPDFFileDownloadOrShare = async () => {
+		await downloadTransactionsReportPDF(filteredList, {
 			dateFrom,
 			dateTo,
 			techName: selectedTechName,
 			filterType,
 			currency
 		});
-		setSyncStatusMsg(`¡Reporte PDF Contable descargado (${filteredList.length} movimientos)!`);
-		setTimeout(() => setSyncStatusMsg(null), 3500);
 	};
+	const handleExportCSVClick = async () => {
+		triggerHaptic(40);
+		setCopiedTableSuccess(false);
+		setReportModalType("excel");
+		await triggerCSVFileDownloadOrShare();
+	};
+	const handleExportPDFClick = async () => {
+		triggerHaptic(40);
+		setCopiedTableSuccess(false);
+		setReportModalType("pdf");
+		await triggerPDFFileDownloadOrShare();
+	};
+	const handleCopyExcelTableToClipboard = async () => {
+		triggerHaptic(40);
+		const lines = [
+			`REPORTE CONTABLE COMPUFAST\t${dateRangeLabel}\tPersonal: ${selectedTechName}`,
+			`TOTAL INGRESOS (+)\t${currency} ${periodSummary.ingresos.toFixed(2)}`,
+			`TOTAL EGRESOS (-)\t${currency} ${periodSummary.egresos.toFixed(2)}`,
+			`SALDO NETO / GANANCIA\t${currency} ${periodSummary.neto.toFixed(2)}`,
+			"",
+			"CODIGO	FECHA	HORA	TIPO	CONCEPTO	MONTO	METODO	PERSONAL	CLIENTE",
+			...filteredList.map((tx) => [
+				tx.code,
+				tx.fecha,
+				tx.hora,
+				tx.tipo.toUpperCase(),
+				tx.concepto,
+				`${tx.tipo === "egreso" ? "-" : ""}${tx.monto.toFixed(2)}`,
+				tx.metodoPago,
+				tx.tecnicoNombre,
+				tx.cliente || ""
+			].join("	"))
+		];
+		try {
+			await navigator.clipboard.writeText(lines.join("\n"));
+			setCopiedTableSuccess(true);
+			setTimeout(() => setCopiedTableSuccess(false), 3e3);
+		} catch {
+			const ta = document.createElement("textarea");
+			ta.value = lines.join("\n");
+			document.body.appendChild(ta);
+			ta.select();
+			document.execCommand("copy");
+			document.body.removeChild(ta);
+			setCopiedTableSuccess(true);
+			setTimeout(() => setCopiedTableSuccess(false), 3e3);
+		}
+	};
+	const reportWhatsAppUrl = (0, import_react.useMemo)(() => {
+		const text = buildAccountingReportWhatsAppText(filteredList, {
+			dateFrom,
+			dateTo,
+			techName: selectedTechName,
+			filterType,
+			currency
+		});
+		return `https://wa.me/?text=${encodeURIComponent(text)}`;
+	}, [
+		filteredList,
+		dateFrom,
+		dateTo,
+		selectedTechName,
+		filterType,
+		currency
+	]);
 	const handleConfirmDelete = () => {
 		if (deletingId) {
 			triggerHaptic(60);
@@ -69137,11 +69435,10 @@ var AdminHistory = ({ transactions, users, currency, readOnly = false, onUpdateT
 							className: "text-[11px] text-slate-400",
 							children: [
 								filteredList.length,
-								" de ",
-								transactions.length,
-								" movimientos (",
+								" mov. · ",
 								dateRangeLabel,
-								")"
+								" · ",
+								selectedTechName
 							]
 						})] }), onSyncAll && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 							onClick: handleSyncClick,
@@ -69162,12 +69459,15 @@ var AdminHistory = ({ transactions, users, currency, readOnly = false, onUpdateT
 								className: "flex items-center justify-between",
 								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
 									className: "text-[11px] font-bold text-sky-400 uppercase tracking-wider flex items-center gap-1.5",
-									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Calendar, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Seleccionar Fechas para Sacar Cuenta" })]
-								}), (dateFrom || dateTo) && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Calendar, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "1. Fechas para Sacar Cuenta" })]
+								}), (dateFrom || dateTo || selectedTech !== "all") && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 									type: "button",
-									onClick: () => applyDatePreset("all"),
-									className: "text-[10px] font-bold text-slate-400 hover:text-white underline cursor-pointer",
-									children: "Ver todo"
+									onClick: () => {
+										applyDatePreset("all");
+										setSelectedTech("all");
+									},
+									className: "text-[10px] font-bold text-amber-400 hover:text-amber-300 underline cursor-pointer",
+									children: "Limpiar filtros"
 								})]
 							}),
 							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
@@ -69224,74 +69524,179 @@ var AdminHistory = ({ transactions, users, currency, readOnly = false, onUpdateT
 									},
 									className: "w-full bg-slate-950 text-white text-xs px-2.5 py-1.5 rounded-xl border border-slate-800 focus:outline-none focus:border-sky-500 font-medium"
 								})] })]
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "pt-2 border-t border-slate-800/80 mt-1",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+									className: "text-[11px] font-bold text-amber-400 uppercase tracking-wider flex items-center gap-1.5 mb-1.5",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Users, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "2. Seleccionar Técnico o Admin" })]
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "flex flex-wrap gap-1.5",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+										type: "button",
+										onClick: () => {
+											triggerHaptic(20);
+											setSelectedTech("all");
+										},
+										className: `px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition-all cursor-pointer ${selectedTech === "all" ? "bg-amber-500 text-slate-950 border-amber-400 shadow" : "bg-slate-950 text-slate-300 border-slate-800 hover:border-slate-700"}`,
+										children: [
+											"Todos (",
+											dateAndSearchFiltered.length,
+											")"
+										]
+									}), staffBreakdown.map((staff) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+										type: "button",
+										onClick: () => {
+											triggerHaptic(20);
+											setSelectedTech(staff.id);
+										},
+										className: `px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition-all flex items-center gap-1 cursor-pointer ${selectedTech === staff.id ? "bg-amber-500 text-slate-950 border-amber-400 shadow" : "bg-slate-950 text-slate-300 border-slate-800 hover:border-slate-700"}`,
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: staff.name }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+											className: `text-[9px] px-1 py-0.2 rounded ${selectedTech === staff.id ? "bg-slate-950/20 text-slate-950" : staff.role === "admin" ? "bg-amber-950 text-amber-300" : "bg-sky-950 text-sky-300"}`,
+											children: staff.role === "admin" ? "Admin" : "Téc"
+										})]
+									}, staff.id))]
+								})]
 							})
 						]
 					}),
 					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 						className: "bg-slate-900 border border-slate-800 rounded-2xl p-3 mb-2.5",
-						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: "grid grid-cols-3 gap-2 mb-2.5",
-							children: [
-								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-									className: "bg-emerald-950/40 border border-emerald-800/60 rounded-xl p-2",
-									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-										className: "text-[9px] font-bold uppercase text-emerald-400 block",
-										children: "Ingresos (+)"
-									}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-										className: "text-xs sm:text-sm font-black text-emerald-300",
-										children: [
-											currency,
-											" ",
-											periodSummary.ingresos.toFixed(2)
-										]
+						children: [
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "flex items-center justify-between mb-2",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+									className: "text-[10px] font-black uppercase tracking-wider text-slate-300",
+									children: ["Cuentas: ", /* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", {
+										className: "text-amber-300",
+										children: selectedTechName
 									})]
-								}),
-								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-									className: "bg-rose-950/40 border border-rose-800/60 rounded-xl p-2",
-									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-										className: "text-[9px] font-bold uppercase text-rose-400 block",
-										children: "Egresos (-)"
-									}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-										className: "text-xs sm:text-sm font-black text-rose-300",
-										children: [
-											currency,
-											" ",
-											periodSummary.egresos.toFixed(2)
-										]
-									})]
-								}),
-								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-									className: "bg-sky-950/50 border border-sky-700/70 rounded-xl p-2",
-									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-										className: "text-[9px] font-bold uppercase text-sky-300 block",
-										children: "Saldo Neto"
-									}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-										className: `text-xs sm:text-sm font-black ${periodSummary.neto >= 0 ? "text-white" : "text-rose-400"}`,
-										children: [
-											periodSummary.neto < 0 ? "-" : "",
-											currency,
-											" ",
-											Math.abs(periodSummary.neto).toFixed(2)
-										]
-									})]
-								})
-							]
-						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: "grid grid-cols-2 gap-2",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-								type: "button",
-								onClick: handleExportCSV,
-								disabled: filteredList.length === 0,
-								className: "py-2 px-3 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white text-xs font-bold rounded-xl flex items-center justify-center gap-1.5 shadow transition-colors cursor-pointer",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Download, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Exportar Excel" })]
-							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-								type: "button",
-								onClick: handleExportPDF,
-								disabled: filteredList.length === 0,
-								className: "py-2 px-3 bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-white text-xs font-bold rounded-xl flex items-center justify-center gap-1.5 shadow transition-colors cursor-pointer",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(FileText, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Exportar PDF" })]
-							})]
-						})]
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+									className: "text-[10px] text-slate-400 font-semibold",
+									children: dateRangeLabel
+								})]
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "grid grid-cols-3 gap-2 mb-2.5",
+								children: [
+									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										className: "bg-emerald-950/40 border border-emerald-800/60 rounded-xl p-2",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+											className: "text-[9px] font-bold uppercase text-emerald-400 block",
+											children: "Ingresos (+)"
+										}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+											className: "text-xs sm:text-sm font-black text-emerald-300",
+											children: [
+												currency,
+												" ",
+												periodSummary.ingresos.toFixed(2)
+											]
+										})]
+									}),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										className: "bg-rose-950/40 border border-rose-800/60 rounded-xl p-2",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+											className: "text-[9px] font-bold uppercase text-rose-400 block",
+											children: "Egresos (-)"
+										}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+											className: "text-xs sm:text-sm font-black text-rose-300",
+											children: [
+												currency,
+												" ",
+												periodSummary.egresos.toFixed(2)
+											]
+										})]
+									}),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										className: "bg-sky-950/50 border border-sky-700/70 rounded-xl p-2",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+											className: "text-[9px] font-bold uppercase text-sky-300 block",
+											children: "Saldo Neto"
+										}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+											className: `text-xs sm:text-sm font-black ${periodSummary.neto >= 0 ? "text-white" : "text-rose-400"}`,
+											children: [
+												periodSummary.neto < 0 ? "-" : "",
+												currency,
+												" ",
+												Math.abs(periodSummary.neto).toFixed(2)
+											]
+										})]
+									})
+								]
+							}),
+							staffBreakdown.some((s) => s.count > 0) && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "bg-slate-950/90 border border-slate-800/90 rounded-xl p-2 mb-2.5",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "text-[10px] font-bold text-slate-400 uppercase px-1 mb-1 flex items-center justify-between",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Ingresos y Egresos por Personal" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Toca uno para filtrar" })]
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+									className: "flex flex-col gap-1",
+									children: staffBreakdown.map((st) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+										type: "button",
+										onClick: () => setSelectedTech(selectedTech === st.id ? "all" : st.id),
+										className: `w-full text-left px-2 py-1.5 rounded-lg text-[11px] flex items-center justify-between transition-colors cursor-pointer ${selectedTech === st.id ? "bg-amber-500/20 border border-amber-500/50 text-white" : "hover:bg-slate-900 text-slate-300"}`,
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+											className: "flex items-center gap-1.5 min-w-0",
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+												className: "font-bold truncate",
+												children: st.name
+											}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+												className: "text-[9px] text-slate-400",
+												children: [
+													"(",
+													st.count,
+													")"
+												]
+											})]
+										}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+											className: "flex items-center gap-2 shrink-0 font-mono text-[10px]",
+											children: [
+												/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+													className: "text-emerald-400 font-bold",
+													children: [
+														"+",
+														currency,
+														st.ingresos.toFixed(0)
+													]
+												}),
+												/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+													className: "text-rose-400 font-bold",
+													children: [
+														"-",
+														currency,
+														st.egresos.toFixed(0)
+													]
+												}),
+												/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+													className: "text-sky-300 font-black",
+													children: [
+														"=",
+														currency,
+														st.neto.toFixed(0)
+													]
+												})
+											]
+										})]
+									}, st.id))
+								})]
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "grid grid-cols-2 gap-2",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+									type: "button",
+									onClick: handleExportCSVClick,
+									disabled: filteredList.length === 0,
+									className: "py-2.5 px-3 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white text-xs font-bold rounded-xl flex items-center justify-center gap-1.5 shadow transition-colors cursor-pointer",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Download, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Exportar Excel" })]
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+									type: "button",
+									onClick: handleExportPDFClick,
+									disabled: filteredList.length === 0,
+									className: "py-2.5 px-3 bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-white text-xs font-bold rounded-xl flex items-center justify-center gap-1.5 shadow transition-colors cursor-pointer",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(FileText, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Exportar PDF" })]
+								})]
+							})
+						]
 					}),
 					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 						className: "relative mb-2.5",
@@ -69316,30 +69721,18 @@ var AdminHistory = ({ transactions, users, currency, readOnly = false, onUpdateT
 						children: [
 							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 								onClick: () => setFilterType("all"),
-								className: `px-2.5 py-1 rounded-lg font-semibold shrink-0 transition-colors cursor-pointer ${filterType === "all" ? "bg-sky-600 text-white" : "bg-slate-900 text-slate-400 hover:text-slate-200 border border-slate-800"}`,
+								className: `px-3 py-1 rounded-lg font-semibold shrink-0 transition-colors cursor-pointer ${filterType === "all" ? "bg-sky-600 text-white" : "bg-slate-900 text-slate-400 hover:text-slate-200 border border-slate-800"}`,
 								children: "Todos"
 							}),
 							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 								onClick: () => setFilterType("ingreso"),
-								className: `px-2.5 py-1 rounded-lg font-semibold shrink-0 transition-colors flex items-center gap-1 cursor-pointer ${filterType === "ingreso" ? "bg-emerald-600 text-white" : "bg-slate-900 text-slate-400 hover:text-slate-200 border border-slate-800"}`,
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ArrowDownRight, { className: "w-3 h-3 text-emerald-400" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Ingresos" })]
+								className: `px-3 py-1 rounded-lg font-semibold shrink-0 transition-colors flex items-center gap-1 cursor-pointer ${filterType === "ingreso" ? "bg-emerald-600 text-white" : "bg-slate-900 text-slate-400 hover:text-slate-200 border border-slate-800"}`,
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ArrowDownRight, { className: "w-3 h-3 text-emerald-400" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Solo Ingresos" })]
 							}),
 							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 								onClick: () => setFilterType("egreso"),
-								className: `px-2.5 py-1 rounded-lg font-semibold shrink-0 transition-colors flex items-center gap-1 cursor-pointer ${filterType === "egreso" ? "bg-rose-600 text-white" : "bg-slate-900 text-slate-400 hover:text-slate-200 border border-slate-800"}`,
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ArrowUpRight, { className: "w-3 h-3 text-rose-400" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Egresos" })]
-							}),
-							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("select", {
-								value: selectedTech,
-								onChange: (e) => setSelectedTech(e.target.value),
-								className: "bg-slate-900 text-slate-300 text-xs px-2 py-1 rounded-lg border border-slate-800 focus:outline-none shrink-0",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", {
-									value: "all",
-									children: "Todos los técnicos"
-								}), users.map((u) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", {
-									value: u.id,
-									children: u.name
-								}, u.id))]
+								className: `px-3 py-1 rounded-lg font-semibold shrink-0 transition-colors flex items-center gap-1 cursor-pointer ${filterType === "egreso" ? "bg-rose-600 text-white" : "bg-slate-900 text-slate-400 hover:text-slate-200 border border-slate-800"}`,
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ArrowUpRight, { className: "w-3 h-3 text-rose-400" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Solo Egresos" })]
 							})
 						]
 					})
@@ -69349,9 +69742,13 @@ var AdminHistory = ({ transactions, users, currency, readOnly = false, onUpdateT
 				className: "p-4 flex flex-col gap-2.5 max-w-md mx-auto w-full",
 				children: filteredList.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 					className: "text-center py-12 text-slate-500",
-					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Funnel, { className: "w-8 h-8 mx-auto mb-2 text-slate-600" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Funnel, { className: "w-8 h-8 mx-auto mb-2 text-slate-600" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
 						className: "text-xs font-semibold",
-						children: "No hay movimientos en las fechas o filtros seleccionados."
+						children: [
+							"No hay movimientos para ",
+							selectedTechName,
+							" en las fechas seleccionadas."
+						]
 					})]
 				}) : filteredList.map((tx) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 					className: "bg-slate-900/90 border border-slate-800 rounded-xl p-3 flex flex-col gap-2 hover:border-slate-700 transition-colors",
@@ -69450,6 +69847,185 @@ var AdminHistory = ({ transactions, users, currency, readOnly = false, onUpdateT
 						})
 					]
 				}, tx.id || tx.code))
+			}),
+			reportModalType && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+				className: "fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-3 overflow-y-auto animate-in fade-in duration-150",
+				children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "bg-slate-900 border border-slate-800 rounded-3xl p-4 sm:p-5 max-w-sm w-full shadow-2xl my-auto flex flex-col gap-3",
+					children: [
+						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "flex items-center justify-between border-b border-slate-800 pb-2.5",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("h3", {
+								className: "text-sm font-bold text-white flex items-center gap-1.5",
+								children: [reportModalType === "pdf" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(FileText, { className: "w-4 h-4 text-sky-400" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Download, { className: "w-4 h-4 text-emerald-400" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: [
+									"Reporte ",
+									reportModalType === "pdf" ? "PDF" : "Excel",
+									" Listo"
+								] })]
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+								className: "text-[11px] text-slate-400",
+								children: [
+									dateRangeLabel,
+									" · ",
+									selectedTechName
+								]
+							})] }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+								type: "button",
+								onClick: () => setReportModalType(null),
+								className: "p-1 text-slate-400 hover:text-white cursor-pointer",
+								children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(X$1, { className: "w-5 h-5" })
+							})]
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "bg-slate-950 border border-slate-800 rounded-2xl p-3 text-xs flex flex-col gap-2",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "grid grid-cols-3 gap-1.5 text-center",
+								children: [
+									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										className: "bg-emerald-950/50 border border-emerald-800/60 rounded-xl p-1.5",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+											className: "text-[9px] text-emerald-400 font-bold block",
+											children: "INGRESOS"
+										}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+											className: "text-xs font-black text-emerald-300",
+											children: [
+												"+",
+												currency,
+												" ",
+												periodSummary.ingresos.toFixed(2)
+											]
+										})]
+									}),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										className: "bg-rose-950/50 border border-rose-800/60 rounded-xl p-1.5",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+											className: "text-[9px] text-rose-400 font-bold block",
+											children: "EGRESOS"
+										}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+											className: "text-xs font-black text-rose-300",
+											children: [
+												"-",
+												currency,
+												" ",
+												periodSummary.egresos.toFixed(2)
+											]
+										})]
+									}),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										className: "bg-sky-950/60 border border-sky-700/70 rounded-xl p-1.5",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+											className: "text-[9px] text-sky-300 font-bold block",
+											children: "NETO"
+										}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+											className: "text-xs font-black text-white",
+											children: [
+												currency,
+												" ",
+												periodSummary.neto.toFixed(2)
+											]
+										})]
+									})
+								]
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "border-t border-slate-800 pt-2",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+									className: "text-[10px] font-bold text-amber-400 uppercase block mb-1",
+									children: [
+										"Desglose por Técnico / Admin (",
+										filteredList.length,
+										" mov.):"
+									]
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+									className: "max-h-28 overflow-y-auto flex flex-col gap-1 pr-1",
+									children: staffBreakdown.filter((s) => selectedTech === "all" ? s.count > 0 : s.id === selectedTech).map((st) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										className: "flex items-center justify-between text-[11px] bg-slate-900 px-2 py-1 rounded-lg",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+											className: "font-bold text-slate-200",
+											children: [
+												st.name,
+												" (",
+												st.count,
+												")"
+											]
+										}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+											className: "font-mono text-[10px]",
+											children: [
+												/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("strong", {
+													className: "text-emerald-400",
+													children: [
+														"+",
+														currency,
+														st.ingresos.toFixed(2)
+													]
+												}),
+												" ",
+												"/",
+												" ",
+												/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("strong", {
+													className: "text-rose-400",
+													children: [
+														"-",
+														currency,
+														st.egresos.toFixed(2)
+													]
+												}),
+												" ",
+												"=",
+												" ",
+												/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("strong", {
+													className: "text-sky-300",
+													children: [currency, st.neto.toFixed(2)]
+												})
+											]
+										})]
+									}, st.id))
+								})]
+							})]
+						}),
+						copiedTableSuccess && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+							className: "bg-emerald-950 border border-emerald-700 text-emerald-300 text-xs py-1.5 px-3 rounded-xl text-center font-bold",
+							children: "¡Tabla copiada! Ya puedes pegarla en Excel o WhatsApp."
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "flex flex-col gap-2",
+							children: [
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+									type: "button",
+									onClick: () => {
+										if (reportModalType === "pdf") triggerPDFFileDownloadOrShare();
+										else triggerCSVFileDownloadOrShare();
+									},
+									className: "w-full py-3 bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-2 shadow-lg cursor-pointer",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Share2, { className: "w-4 h-4" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: [
+										"Compartir / Guardar Archivo",
+										" ",
+										reportModalType === "pdf" ? "PDF" : "Excel (.CSV)",
+										" en Celular"
+									] })]
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("a", {
+									href: reportWhatsAppUrl,
+									target: "_blank",
+									rel: "noopener noreferrer",
+									className: "w-full py-3 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-2 shadow-lg cursor-pointer no-underline",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(MessageCircle, { className: "w-4 h-4" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Enviar Reporte de Cuentas a mi WhatsApp" })]
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+									type: "button",
+									onClick: handleCopyExcelTableToClipboard,
+									className: "w-full py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs rounded-xl flex items-center justify-center gap-2 border border-slate-700 cursor-pointer",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Copy, { className: "w-3.5 h-3.5 text-amber-400" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Copiar Tabla para Excel / Google Sheets" })]
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+									type: "button",
+									onClick: () => setReportModalType(null),
+									className: "w-full py-1.5 text-xs text-slate-400 hover:text-white font-semibold mt-1 cursor-pointer",
+									children: "Cerrar"
+								})
+							]
+						})
+					]
+				})
 			}),
 			deletingId && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 				className: "fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4",

@@ -290,13 +290,13 @@ export async function deleteUserFromFirestore(userId: string): Promise<boolean> 
 }
 
 /**
- * Export transactions to CSV file with UTF-8 BOM for Excel, including Ingresos/Egresos/Neto summary
+ * Build CSV string for Excel (with UTF-8 BOM, per-technician summary, and total Ingresos/Egresos/Neto)
  */
-export function exportTransactionsToCSV(
+export function buildTransactionsCSVString(
   transactions: Transaction[],
-  filename = 'movimientos_compufast.csv',
-  dateRangeLabel?: string
-) {
+  dateRangeLabel?: string,
+  staffFilterLabel?: string
+): string {
   const headers = [
     'Código',
     'Fecha',
@@ -306,7 +306,7 @@ export function exportTransactionsToCSV(
     'Categoría',
     'Monto',
     'Método de Pago',
-    'Técnico',
+    'Técnico / Admin',
     'Cliente',
     'Teléfono Cliente',
     'Equipo / Serie',
@@ -320,11 +320,38 @@ export function exportTransactionsToCSV(
 
   let totalIngresos = 0;
   let totalEgresos = 0;
+  const byTech: Record<string, { ingresos: number; egresos: number; count: number }> = {};
+
   for (const tx of transactions) {
-    if (tx.tipo === 'ingreso') totalIngresos += tx.monto;
-    else totalEgresos += tx.monto;
+    const tName = tx.tecnicoNombre || 'Personal';
+    if (!byTech[tName]) {
+      byTech[tName] = { ingresos: 0, egresos: 0, count: 0 };
+    }
+    byTech[tName].count += 1;
+
+    if (tx.tipo === 'ingreso') {
+      totalIngresos += tx.monto;
+      byTech[tName].ingresos += tx.monto;
+    } else {
+      totalEgresos += tx.monto;
+      byTech[tName].egresos += tx.monto;
+    }
   }
   const saldoNeto = totalIngresos - totalEgresos;
+
+  const techSummaryRows = Object.keys(byTech).map((name) => {
+    const st = byTech[name];
+    const net = st.ingresos - st.egresos;
+    return [
+      escapeCSV('CUENTA POR PERSONAL'),
+      escapeCSV(name),
+      escapeCSV(`${st.count} mov.`),
+      escapeCSV(`Ingresos: +${st.ingresos.toFixed(2)}`),
+      escapeCSV(`Egresos: -${st.egresos.toFixed(2)}`),
+      escapeCSV('SALDO NETO'),
+      net.toFixed(2),
+    ].join(',');
+  });
 
   const csvRows = [
     headers.join(','),
@@ -345,10 +372,12 @@ export function exportTransactionsToCSV(
       ].join(',')
     ),
     '',
+    ...techSummaryRows,
+    '',
     [
       escapeCSV('RESUMEN DE CUENTAS'),
       escapeCSV(dateRangeLabel || 'Periodo Seleccionado'),
-      '""',
+      escapeCSV(staffFilterLabel || 'Todos'),
       escapeCSV('TOTAL INGRESOS (+)'),
       '""',
       '""',
@@ -374,15 +403,67 @@ export function exportTransactionsToCSV(
     ].join(','),
   ];
 
-  const csvString = '\uFEFF' + csvRows.join('\r\n');
-  const blob = new Blob([csvString], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.setAttribute('href', url);
-  link.setAttribute('download', filename);
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+  return '\uFEFF' + csvRows.join('\r\n');
 }
+
+/**
+ * Export transactions to CSV file for Excel, using native Share Sheet on mobile phones
+ * and standard download on desktop PC
+ */
+export async function exportTransactionsToCSV(
+  transactions: Transaction[],
+  filename = 'movimientos_compufast.csv',
+  dateRangeLabel?: string,
+  staffFilterLabel?: string
+): Promise<'shared' | 'downloaded'> {
+  const csvString = buildTransactionsCSVString(
+    transactions,
+    dateRangeLabel,
+    staffFilterLabel
+  );
+  const blob = new Blob([csvString], { type: 'text/csv;charset=utf-8;' });
+  const isMobile =
+    typeof navigator !== 'undefined' &&
+    /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+
+  if (isMobile && typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+    try {
+      const file = new File([blob], filename, { type: 'text/csv' });
+      if (typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] })) {
+        await navigator.share({
+          title: `Reporte Excel Compufast (${dateRangeLabel || 'General'})`,
+          text: `Reporte Contable Compufast - ${dateRangeLabel || 'General'} (${staffFilterLabel || 'Todos'})`,
+          files: [file],
+        });
+        return 'shared';
+      }
+    } catch (err: any) {
+      if (err && err.name === 'AbortError') {
+        return 'shared';
+      }
+    }
+  }
+
+  try {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.setAttribute('href', url);
+    link.setAttribute('download', filename);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(url), 2500);
+  } catch {
+    const dataUrl = 'data:text/csv;charset=utf-8,' + encodeURIComponent(csvString);
+    const link = document.createElement('a');
+    link.setAttribute('href', dataUrl);
+    link.setAttribute('download', filename);
+    link.setAttribute('target', '_blank');
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  }
+  return 'downloaded';
+}
+
 
