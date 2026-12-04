@@ -84,18 +84,6 @@ export default function App() {
   const [lastSavedTx, setLastSavedTx] = useState<Transaction | null>(null);
   const [isOnline, setIsOnline] = useState(true);
   const [supportWhatsapp, setSupportWhatsapp] = useState('');
-  const [welcomeEmailStatus, setWelcomeEmailStatus] = useState<
-    'sending' | 'sent' | 'not_configured' | 'error' | null
-  >(null);
-  const [welcomeEmailError, setWelcomeEmailError] = useState<string | null>(null);
-  const [lastWelcomePayload, setLastWelcomePayload] = useState<{
-    toEmail: string;
-    storeName: string;
-    storeCode: string;
-    adminName: string;
-    password: string;
-    brandName: string;
-  } | null>(null);
   const [isSuperAdminOpen, setIsSuperAdminOpen] = useState(false);
 
   const localCode = normalizeLocalCode(activeLocal.code);
@@ -334,64 +322,23 @@ export default function App() {
     setCurrentUser(newAdmin);
     setCurrentUserLocal(newAdmin);
     setAdminTab('registro');
-    const welcomePayload = {
-      toEmail: cleanEmail,
-      storeName: newLocal.name,
-      storeCode: code,
-      adminName: newAdmin.name,
-      password: newAdmin.pin,
-      brandName: appBrandName,
-    };
-    setLastWelcomePayload(welcomePayload);
-    dispatchWelcomeEmail(welcomePayload);
+    // Send automatic Welcome Email silently in the background
+    fetch(getApiUrl('/api/email/welcome'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        toEmail: cleanEmail,
+        storeName: newLocal.name,
+        storeCode: code,
+        adminName: newAdmin.name,
+        password: newAdmin.pin,
+        brandName: appBrandName,
+      }),
+    }).catch(() => {
+      // Silent background dispatch: never surface email delivery errors to registering customers
+    });
 
     return { ok: true };
-  };
-
-  const dispatchWelcomeEmail = async (payload: {
-    toEmail: string;
-    storeName: string;
-    storeCode: string;
-    adminName: string;
-    password: string;
-    brandName: string;
-  }) => {
-    setWelcomeEmailStatus('sending');
-    setWelcomeEmailError(null);
-    try {
-      const res = await fetch(getApiUrl('/api/email/welcome'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      const contentType = res.headers.get('content-type') || '';
-      if (!contentType.includes('application/json')) {
-        setWelcomeEmailStatus('error');
-        setWelcomeEmailError(
-          res.status === 404
-            ? 'El servidor público aún no está publicado en AI Studio (Error 404). Publica/comparte la app para enviar correos desde la APK.'
-            : `El servidor devolvió una respuesta inválida (HTTP ${res.status}).`
-        );
-        return;
-      }
-      const json = await res.json();
-      if (json?.sent) {
-        setWelcomeEmailStatus('sent');
-      } else if (json?.reason === 'smtp_not_configured') {
-        setWelcomeEmailStatus('not_configured');
-        setWelcomeEmailError(
-          'Falta configurar SMTP_USER y SMTP_APP_PASSWORD en los Secrets del servidor.'
-        );
-      } else {
-        setWelcomeEmailStatus('error');
-        setWelcomeEmailError(json?.error || 'No se pudo enviar el correo desde Gmail.');
-      }
-    } catch {
-      setWelcomeEmailStatus('error');
-      setWelcomeEmailError(
-        'Error de conexión con el servidor de correos. Verifica internet o que la app esté publicada.'
-      );
-    }
   };
 
   const handleUpdateLocalName = async (newName: string) => {
@@ -920,13 +867,6 @@ export default function App() {
             currentUser={currentUser}
             appBrandName={appBrandName}
             supportWhatsapp={supportWhatsapp}
-            welcomeEmailStatus={welcomeEmailStatus}
-            welcomeEmailError={welcomeEmailError}
-            onResendWelcomeEmail={
-              lastWelcomePayload
-                ? () => dispatchWelcomeEmail(lastWelcomePayload)
-                : undefined
-            }
             onActivateWithCode={handleActivateWithCode}
             onRefreshStatus={handleRefreshLicenseStatus}
             onLogout={handleLogout}

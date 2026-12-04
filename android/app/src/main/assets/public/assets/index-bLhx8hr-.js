@@ -75757,7 +75757,7 @@ function le() {
 	}, t.allowFsRead = void 0, t.loadImageFile = t.loadFile;
 }(E.API), function(e) {
 	function r() {
-		return (i.html2canvas ? Promise.resolve(i.html2canvas) : __vitePreload(() => import("./html2canvas-BYZByX7Y.js").then((m) => /* @__PURE__ */ __toESM(m.default)), [])).catch(function(t) {
+		return (i.html2canvas ? Promise.resolve(i.html2canvas) : __vitePreload(() => import("./html2canvas-BnlwPqz1.js").then((m) => /* @__PURE__ */ __toESM(m.default)), [])).catch(function(t) {
 			return Promise.reject(/* @__PURE__ */ new Error("Could not load html2canvas: " + t));
 		}).then(function(t) {
 			return t.default ? t.default : t;
@@ -76924,7 +76924,7 @@ function le() {
 		ignoreAnimation: !0,
 		ignoreDimensions: !0
 	}, d = this;
-	return (i.canvg ? Promise.resolve(i.canvg) : __vitePreload(() => import("./index.es-DZyxjplG.js"), [])).catch(function(t) {
+	return (i.canvg ? Promise.resolve(i.canvg) : __vitePreload(() => import("./index.es-DBe77uyS.js"), [])).catch(function(t) {
 		return Promise.reject(/* @__PURE__ */ new Error("Could not load canvg: " + t));
 	}).then(function(t) {
 		return t.default ? t.default : t;
@@ -82058,11 +82058,10 @@ var LoginScreen = ({ appBrandName, onUpdateAppBrandName, onLoginWithCredentials,
 	});
 };
 // src/components/PendingActivationScreen.tsx
-var PendingActivationScreen = ({ activeLocal, currentUser, appBrandName, supportWhatsapp, welcomeEmailStatus, welcomeEmailError, onResendWelcomeEmail, onActivateWithCode, onRefreshStatus, onLogout }) => {
+var PendingActivationScreen = ({ activeLocal, currentUser, appBrandName, supportWhatsapp, onActivateWithCode, onRefreshStatus, onLogout }) => {
 	const [activationInput, setActivationInput] = (0, import_react.useState)("");
 	const [loading, setLoading] = (0, import_react.useState)(false);
 	const [refreshing, setRefreshing] = (0, import_react.useState)(false);
-	const [resendingEmail, setResendingEmail] = (0, import_react.useState)(false);
 	const [errorMsg, setErrorMsg] = (0, import_react.useState)(null);
 	const [successMsg, setSuccessMsg] = (0, import_react.useState)(null);
 	const isSuspended = activeLocal.licenseStatus === "suspendido";
@@ -82093,13 +82092,6 @@ var PendingActivationScreen = ({ activeLocal, currentUser, appBrandName, support
 		await onRefreshStatus();
 		setRefreshing(false);
 	};
-	const handleResend = async () => {
-		if (!onResendWelcomeEmail) return;
-		setResendingEmail(true);
-		triggerHaptic(25);
-		await onResendWelcomeEmail();
-		setResendingEmail(false);
-	};
 	const cleanSupportPhone = (supportWhatsapp || "").replace(/\D/g, "");
 	const supportPhoneFormatted = cleanSupportPhone.length === 9 ? `51${cleanSupportPhone}` : cleanSupportPhone;
 	const whatsappRequestText = `Hola, acabo de registrar mi tienda en *${appBrandName}* y solicito mi código de activación:\n• *Código de Tienda:* ${activeLocal.code}\n• *Negocio:* ${activeLocal.name}\n` + (contactEmail ? `• *Correo:* ${contactEmail}\n` : "") + `• *Usuario:* ${currentUser.name}`;
@@ -82127,48 +82119,6 @@ var PendingActivationScreen = ({ activeLocal, currentUser, appBrandName, support
 			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 				className: "flex-1 flex flex-col justify-center my-auto py-2 gap-3",
 				children: [
-					(welcomeEmailStatus === "sending" || resendingEmail) && contactEmail && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "bg-sky-950/70 border border-sky-800/80 rounded-2xl p-3 flex items-center gap-2.5 text-xs text-sky-200",
-						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(RefreshCw, { className: "w-4 h-4 text-sky-400 shrink-0 animate-spin" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: [
-							"Enviando correo de bienvenida a ",
-							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: contactEmail }),
-							"..."
-						] })]
-					}),
-					welcomeEmailStatus === "sent" && !resendingEmail && contactEmail && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "bg-emerald-950/70 border border-emerald-800/80 rounded-2xl p-3 flex items-start justify-between gap-2 text-xs text-emerald-200",
-						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: "flex items-start gap-2.5",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Mail, { className: "w-4 h-4 text-emerald-400 shrink-0 mt-0.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", {
-								className: "block text-emerald-300",
-								children: "¡Correo de bienvenida enviado!"
-							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: [
-								"Enviamos tus datos de acceso a ",
-								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: contactEmail }),
-								" (revisa Recibidos o Spam)."
-							] })] })]
-						}), onResendWelcomeEmail && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-							type: "button",
-							onClick: handleResend,
-							className: "text-[10px] font-bold text-emerald-300 underline shrink-0 cursor-pointer",
-							children: "Reenviar"
-						})]
-					}),
-					(welcomeEmailStatus === "error" || welcomeEmailStatus === "not_configured") && !resendingEmail && contactEmail && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "bg-amber-950/70 border border-amber-700/80 rounded-2xl p-3 flex flex-col gap-2 text-xs text-amber-200",
-						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: "flex items-start gap-2.5",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Mail, { className: "w-4 h-4 text-amber-400 shrink-0 mt-0.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", {
-								className: "block text-amber-300",
-								children: "No llegó el correo automático"
-							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: welcomeEmailError || `Tu tienda quedó guardada con el ID ${activeLocal.code}, aunque el servidor no pudo enviar el correo ahora.` })] })]
-						}), onResendWelcomeEmail && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-							type: "button",
-							onClick: handleResend,
-							className: "self-end px-3 py-1.5 bg-amber-600 hover:bg-amber-500 text-slate-950 font-bold text-[11px] rounded-xl cursor-pointer",
-							children: "Reintentar envío de correo"
-						})]
-					}),
 					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 						className: "bg-slate-900 border border-slate-800 rounded-2xl p-3.5 flex flex-col gap-2",
 						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
@@ -86267,9 +86217,6 @@ function App() {
 	const [lastSavedTx, setLastSavedTx] = (0, import_react.useState)(null);
 	const [isOnline, setIsOnline] = (0, import_react.useState)(true);
 	const [supportWhatsapp, setSupportWhatsapp] = (0, import_react.useState)("");
-	const [welcomeEmailStatus, setWelcomeEmailStatus] = (0, import_react.useState)(null);
-	const [welcomeEmailError, setWelcomeEmailError] = (0, import_react.useState)(null);
-	const [lastWelcomePayload, setLastWelcomePayload] = (0, import_react.useState)(null);
 	const [isSuperAdminOpen, setIsSuperAdminOpen] = (0, import_react.useState)(false);
 	const localCode = normalizeLocalCode(activeLocal.code);
 	(0, import_react.useEffect)(() => {
@@ -86435,45 +86382,19 @@ function App() {
 		setCurrentUser(newAdmin);
 		setCurrentUserLocal(newAdmin);
 		setAdminTab("registro");
-		const welcomePayload = {
-			toEmail: cleanEmail,
-			storeName: newLocal.name,
-			storeCode: code,
-			adminName: newAdmin.name,
-			password: newAdmin.pin,
-			brandName: appBrandName
-		};
-		setLastWelcomePayload(welcomePayload);
-		dispatchWelcomeEmail(welcomePayload);
+		fetch(getApiUrl("/api/email/welcome"), {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({
+				toEmail: cleanEmail,
+				storeName: newLocal.name,
+				storeCode: code,
+				adminName: newAdmin.name,
+				password: newAdmin.pin,
+				brandName: appBrandName
+			})
+		}).catch(() => {});
 		return { ok: true };
-	};
-	const dispatchWelcomeEmail = async (payload) => {
-		setWelcomeEmailStatus("sending");
-		setWelcomeEmailError(null);
-		try {
-			const res = await fetch(getApiUrl("/api/email/welcome"), {
-				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify(payload)
-			});
-			if (!(res.headers.get("content-type") || "").includes("application/json")) {
-				setWelcomeEmailStatus("error");
-				setWelcomeEmailError(res.status === 404 ? "El servidor público aún no está publicado en AI Studio (Error 404). Publica/comparte la app para enviar correos desde la APK." : `El servidor devolvió una respuesta inválida (HTTP ${res.status}).`);
-				return;
-			}
-			const json = await res.json();
-			if (json?.sent) setWelcomeEmailStatus("sent");
-			else if (json?.reason === "smtp_not_configured") {
-				setWelcomeEmailStatus("not_configured");
-				setWelcomeEmailError("Falta configurar SMTP_USER y SMTP_APP_PASSWORD en los Secrets del servidor.");
-			} else {
-				setWelcomeEmailStatus("error");
-				setWelcomeEmailError(json?.error || "No se pudo enviar el correo desde Gmail.");
-			}
-		} catch {
-			setWelcomeEmailStatus("error");
-			setWelcomeEmailError("Error de conexión con el servidor de correos. Verifica internet o que la app esté publicada.");
-		}
 	};
 	const handleUpdateLocalName = async (newName) => {
 		const updated = {
@@ -86849,9 +86770,6 @@ function App() {
 					currentUser,
 					appBrandName,
 					supportWhatsapp,
-					welcomeEmailStatus,
-					welcomeEmailError,
-					onResendWelcomeEmail: lastWelcomePayload ? () => dispatchWelcomeEmail(lastWelcomePayload) : void 0,
 					onActivateWithCode: handleActivateWithCode,
 					onRefreshStatus: handleRefreshLicenseStatus,
 					onLogout: handleLogout
