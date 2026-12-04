@@ -33,7 +33,7 @@ service cloud.firestore {
           'id', 'code', 'name', 'createdAt',
           'ownerEmail', 'ownerWhatsapp',
           'licenseStatus', 'activationCode', 'activatedAt',
-          'customOrderText'
+          'customOrderText', 'emailWebhookUrl'
         ])
         && data.id == localCode
         && data.code == localCode
@@ -45,7 +45,8 @@ service cloud.firestore {
         && (!('licenseStatus' in data) || data.licenseStatus in ['pendiente', 'activo', 'suspendido'])
         && (!('activationCode' in data) || (data.activationCode is string && data.activationCode.size() <= 64))
         && (!('activatedAt' in data) || (data.activatedAt is string && data.activatedAt.size() <= 64))
-        && (!('customOrderText' in data) || (data.customOrderText is string && data.customOrderText.size() <= 1000));
+        && (!('customOrderText' in data) || (data.customOrderText is string && data.customOrderText.size() <= 1000))
+        && (!('emailWebhookUrl' in data) || (data.emailWebhookUrl is string && data.emailWebhookUrl.size() <= 300 && (data.emailWebhookUrl == '' || data.emailWebhookUrl.matches('^https://script\\.google\\.com/.*'))));
     }
 
     // 2. Validation Blueprint: GlobalAppConfig (/app_config/{configId})

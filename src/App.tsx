@@ -47,6 +47,7 @@ import {
   deleteUserFromFirestore,
 } from './utils/firestoreService';
 import { pickGoogleAccountWithPopup, getApiUrl } from './firebase';
+import { sendWelcomeEmail, sendRecoveryEmail } from './utils/emailService';
 import { Header } from './components/Header';
 import { VoiceRecorder } from './components/VoiceRecorder';
 import { QuickManualModal } from './components/QuickManualModal';
@@ -322,18 +323,14 @@ export default function App() {
     setCurrentUser(newAdmin);
     setCurrentUserLocal(newAdmin);
     setAdminTab('registro');
-    // Send automatic Welcome Email silently in the background
-    fetch(getApiUrl('/api/email/welcome'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        toEmail: cleanEmail,
-        storeName: newLocal.name,
-        storeCode: code,
-        adminName: newAdmin.name,
-        password: newAdmin.pin,
-        brandName: appBrandName,
-      }),
+    // Send automatic Welcome Email silently in the background (uses free Google Apps Script if configured, else server)
+    sendWelcomeEmail({
+      toEmail: cleanEmail,
+      storeName: newLocal.name,
+      storeCode: code,
+      adminName: newAdmin.name,
+      password: newAdmin.pin,
+      brandName: appBrandName,
     }).catch(() => {
       // Silent background dispatch: never surface email delivery errors to registering customers
     });
@@ -527,44 +524,21 @@ export default function App() {
       code
     );
 
-    try {
-      const resp = await fetch(getApiUrl('/api/email/recovery'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          toEmail: cleanEmail,
-          storeCode: code,
-          username: matchedUser.name,
-          recoveryCode,
-          brandName: appBrandName,
-        }),
-      });
-      const contentType = resp.headers.get('content-type') || '';
-      if (!contentType.includes('application/json')) {
-        return {
-          ok: false,
-          message:
-            resp.status === 404
-              ? 'El servidor público aún no está publicado (Error 404). Toca "Verificar con mi Google del celular" arriba.'
-              : 'El servidor de correo no respondió correctamente.',
-        };
-      }
-      const json = await resp.json();
-      if (json.sent) {
-        return { ok: true, emailSent: true };
-      }
-      if (json.reason === 'smtp_not_configured') {
-        return {
-          ok: false,
-          emailSent: false,
-          message:
-            'El envío por correo aún no está activado en el servidor. Toca "Verificar con mi Google del celular" arriba.',
-        };
-      }
-      return { ok: false, message: json.error || 'No se pudo enviar el correo.' };
-    } catch {
-      return { ok: false, message: 'Error de conexión al enviar correo.' };
+    const res = await sendRecoveryEmail({
+      toEmail: cleanEmail,
+      storeCode: code,
+      username: matchedUser.name,
+      recoveryCode,
+      brandName: appBrandName,
+    });
+    if (res.sent) {
+      return { ok: true, emailSent: true };
     }
+    return {
+      ok: false,
+      emailSent: res.reason === 'smtp_not_configured' ? false : undefined,
+      message: res.error || 'No se pudo enviar el correo.',
+    };
   };
 
   const handleResetPasswordWithCode = async (data: {

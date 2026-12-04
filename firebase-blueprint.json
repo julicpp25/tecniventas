@@ -46,6 +46,10 @@
         "customOrderText": {
           "type": "string",
           "maxLength": 1000
+        },
+        "emailWebhookUrl": {
+          "type": "string",
+          "maxLength": 300
         }
       },
       "required": ["id", "code", "name", "createdAt"]

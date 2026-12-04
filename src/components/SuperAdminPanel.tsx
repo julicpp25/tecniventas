@@ -17,6 +17,14 @@ import {
   deleteLocalAndDataFromFirestore,
 } from '../utils/firestoreService';
 import {
+  APPS_SCRIPT_CODE,
+  isValidAppsScriptUrl,
+  requestSuperAdminOtp,
+  verifySuperAdminOtp,
+  sendActivationEmail,
+  testAppsScriptConnection,
+} from '../utils/emailService';
+import {
   ShieldCheck,
   KeyRound,
   Mail,
@@ -33,6 +41,8 @@ import {
   LogIn,
   LogOut,
   Trash2,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import { triggerHaptic } from '../utils/audioFeedback';
 
@@ -110,8 +120,22 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({
   const [sendingEmailId, setSendingEmailId] = useState<string | null>(null);
   const [confirmDeleteCode, setConfirmDeleteCode] = useState<string | null>(null);
   const [deletingCode, setDeletingCode] = useState<string | null>(null);
+  const [emailWebhookUrl, setEmailWebhookUrl] = useState('');
+  const [savedWebhookUrl, setSavedWebhookUrl] = useState('');
+  const [isEmailSetupOpen, setIsEmailSetupOpen] = useState(false);
+  const [copiedScript, setCopiedScript] = useState(false);
+  const [savingWebhook, setSavingWebhook] = useState(false);
 
   const isAuthorized = authEmail === SUPER_ADMIN_EMAIL.toLowerCase();
+
+  useEffect(() => {
+    fetchLocalByCodeFromFirestore('COMPUFAST').then((compufastLoc) => {
+      if (compufastLoc?.emailWebhookUrl) {
+        setEmailWebhookUrl(compufastLoc.emailWebhookUrl);
+        setSavedWebhookUrl(compufastLoc.emailWebhookUrl);
+      }
+    });
+  }, []);
 
   useEffect(() => {
     if (!isAuthorized) return;
@@ -130,6 +154,10 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({
       setSupportWhatsapp(
         compufastLoc?.ownerWhatsapp || apiCfg?.supportWhatsapp || fsCfg.supportWhatsapp || ''
       );
+      if (compufastLoc?.emailWebhookUrl) {
+        setEmailWebhookUrl(compufastLoc.emailWebhookUrl);
+        setSavedWebhookUrl(compufastLoc.emailWebhookUrl);
+      }
     });
 
     return () => unsub();
@@ -196,15 +224,7 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({
     setAuthNotice(null);
     triggerHaptic(30);
     try {
-      const resp = await fetch(getApiUrl('/api/superadmin/request-code'), { method: 'POST' });
-      const contentType = resp.headers.get('content-type') || '';
-      if (!contentType.includes('application/json')) {
-        setAuthError(
-          'El servidor de correo no respondió en esta URL. Usa el acceso directo con tu clave de COMPUFAST arriba.'
-        );
-        return;
-      }
-      const json = await resp.json();
+      const json = await requestSuperAdminOtp(savedWebhookUrl || emailWebhookUrl);
       if (json.sent) {
         setOtpSent(true);
         setAuthNotice(
@@ -234,17 +254,10 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({
     setAuthError(null);
     triggerHaptic(35);
     try {
-      const resp = await fetch(getApiUrl('/api/superadmin/verify-code'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code: cleaned }),
-      });
-      const contentType = resp.headers.get('content-type') || '';
-      if (!contentType.includes('application/json')) {
-        setAuthError('Respuesta inválida del servidor.');
-        return;
-      }
-      const json = await resp.json();
+      const json = await verifySuperAdminOtp(
+        cleaned,
+        savedWebhookUrl || emailWebhookUrl
+      );
       if (json.ok && json.token) {
         try {
           sessionStorage.setItem(SA_TOKEN_STORAGE_KEY, json.token);
@@ -361,41 +374,83 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({
     setSendingEmailId(local.code);
     triggerHaptic(35);
     try {
-      const resp = await fetch(getApiUrl('/api/email/activation'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+      const json = await sendActivationEmail(
+        {
           toEmail: local.ownerEmail,
           storeName: local.name,
           storeCode: local.code,
           activationCode: codeToSend,
           brandName: appBrandName,
-        }),
-      });
-      const contentType = resp.headers.get('content-type') || '';
-      if (!contentType.includes('application/json')) {
-        showTempNotice(
-          resp.status === 404
-            ? 'El servidor público aún no está publicado en AI Studio (Error 404). Publica la app para enviar correos desde la APK.'
-            : `Respuesta inválida del servidor (HTTP ${resp.status}).`
-        );
-        return;
-      }
-      const json = await resp.json();
+        },
+        savedWebhookUrl || emailWebhookUrl
+      );
       if (json.sent) {
         showTempNotice(`Correo enviado con éxito a ${local.ownerEmail}`);
-      } else if (json.reason === 'smtp_not_configured') {
-        showTempNotice(
-          'Falta configurar SMTP_USER y SMTP_APP_PASSWORD en Secrets del servidor. Usa WhatsApp o copia el código.'
-        );
       } else {
-        showTempNotice(json.error || 'No se pudo enviar el correo.');
+        showTempNotice(json.error || 'No se pudo enviar el correo.', true);
       }
     } catch {
-      showTempNotice('Error de conexión al enviar correo.');
+      showTempNotice('Error de conexión al enviar correo.', true);
     } finally {
       setSendingEmailId(null);
     }
+  };
+
+  const handleSaveAndTestWebhook = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = emailWebhookUrl.trim();
+    if (!cleaned) {
+      const compufastLocal =
+        locales.find((l) => l.code === 'COMPUFAST') ||
+        (await fetchLocalByCodeFromFirestore('COMPUFAST'));
+      if (compufastLocal) {
+        await saveLocalToFirestore({
+          ...compufastLocal,
+          emailWebhookUrl: '',
+        });
+      }
+      setSavedWebhookUrl('');
+      showTempNotice('Enlace de Apps Script borrado.');
+      return;
+    }
+
+    if (!isValidAppsScriptUrl(cleaned)) {
+      showTempNotice(
+        'La URL debe empezar con https://script.google.com/...',
+        true
+      );
+      return;
+    }
+
+    setSavingWebhook(true);
+    triggerHaptic(35);
+
+    const testRes = await testAppsScriptConnection(cleaned, appBrandName);
+    if (!testRes.sent) {
+      setSavingWebhook(false);
+      showTempNotice(
+        testRes.error || 'No se pudo verificar la URL de Google Apps Script.',
+        true
+      );
+      return;
+    }
+
+    const compufastLocal =
+      locales.find((l) => l.code === 'COMPUFAST') ||
+      (await fetchLocalByCodeFromFirestore('COMPUFAST'));
+    if (compufastLocal) {
+      await saveLocalToFirestore({
+        ...compufastLocal,
+        emailWebhookUrl: cleaned,
+      });
+    }
+    setSavedWebhookUrl(cleaned);
+    setSavingWebhook(false);
+    setIsEmailSetupOpen(false);
+    triggerHaptic(60);
+    showTempNotice(
+      `¡Listo! Enlace guardado y correo de prueba enviado a ${SUPER_ADMIN_EMAIL}.`
+    );
   };
 
   const handleSaveSupportWhatsapp = async (e: React.FormEvent) => {
@@ -683,6 +738,103 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({
               {savingConfig ? '...' : 'Guardar'}
             </button>
           </form>
+
+          {/* Free Gmail Apps Script Mailer Configuration (Works in APK & Web with 0 billing) */}
+          <div className="mx-4 mt-2 bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic(20);
+                setIsEmailSetupOpen(!isEmailSetupOpen);
+              }}
+              className="w-full px-3 py-2 flex items-center justify-between text-xs cursor-pointer hover:bg-slate-800/50"
+            >
+              <div className="flex items-center gap-2">
+                <Mail className="w-3.5 h-3.5 text-sky-400" />
+                <span className="font-bold text-slate-200">
+                  Correos Gratis (Apps Script)
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <span
+                  className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-full border ${
+                    isValidAppsScriptUrl(savedWebhookUrl)
+                      ? 'bg-emerald-950 text-emerald-300 border-emerald-700'
+                      : 'bg-amber-950 text-amber-300 border-amber-700'
+                  }`}
+                >
+                  {isValidAppsScriptUrl(savedWebhookUrl) ? 'Activo' : 'Configurar'}
+                </span>
+                {isEmailSetupOpen ? (
+                  <ChevronUp className="w-4 h-4 text-slate-400" />
+                ) : (
+                  <ChevronDown className="w-4 h-4 text-slate-400" />
+                )}
+              </div>
+            </button>
+
+            {isEmailSetupOpen && (
+              <form
+                onSubmit={handleSaveAndTestWebhook}
+                className="px-3 pb-3 pt-1 border-t border-slate-800 flex flex-col gap-2 text-[11px]"
+              >
+                <ol className="text-slate-300 space-y-1 list-decimal list-inside leading-snug">
+                  <li>
+                    Entra a <strong className="text-sky-300">script.google.com</strong> con{' '}
+                    <span className="text-amber-300">{SUPER_ADMIN_EMAIL}</span> y crea un proyecto nuevo.
+                  </li>
+                  <li>Borra el contenido y pega el código del botón de abajo.</li>
+                  <li>
+                    Pulsa <strong>Implementar → Nueva implementación → Aplicación web</strong> (Acceso:{' '}
+                    <strong>Cualquier persona</strong>).
+                  </li>
+                  <li>Pega aquí la URL final (termina en <code className="text-amber-300">/exec</code>):</li>
+                </ol>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (navigator.clipboard) {
+                      navigator.clipboard.writeText(APPS_SCRIPT_CODE);
+                    }
+                    setCopiedScript(true);
+                    triggerHaptic(25);
+                    setTimeout(() => setCopiedScript(false), 2500);
+                  }}
+                  className="w-full py-1.5 px-3 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sky-300 font-bold rounded-xl flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  {copiedScript ? (
+                    <>
+                      <Check className="w-3.5 h-3.5 text-emerald-400" />
+                      <span>¡Código copiado al portapapeles!</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3.5 h-3.5" />
+                      <span>Copiar código para Google Apps Script</span>
+                    </>
+                  )}
+                </button>
+
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="url"
+                    value={emailWebhookUrl}
+                    onChange={(e) => setEmailWebhookUrl(e.target.value)}
+                    placeholder="https://script.google.com/macros/s/.../exec"
+                    className="flex-1 bg-slate-950 text-white text-[11px] px-2.5 py-1.5 rounded-xl border border-slate-800 focus:outline-none focus:border-sky-500"
+                  />
+                  <button
+                    type="submit"
+                    disabled={savingWebhook}
+                    className="px-3 py-1.5 bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white text-[11px] font-bold rounded-xl cursor-pointer shrink-0"
+                  >
+                    {savingWebhook ? 'Probando...' : 'Guardar y Probar'}
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
 
           {/* Status Filter Tabs */}
           <div className="px-4 pt-3 flex flex-col gap-2 shrink-0">

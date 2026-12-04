@@ -53987,6 +53987,238 @@ async function exportTransactionsToCSV(transactions, filename = "movimientos_com
 	}
 	return "downloaded";
 }
+// src/utils/emailService.ts
+var OWNER_SUPER_ADMIN_EMAIL = "juliocporrasp1985@gmail.com";
+`${OWNER_SUPER_ADMIN_EMAIL}${OWNER_SUPER_ADMIN_EMAIL}${OWNER_SUPER_ADMIN_EMAIL}`;
+function isValidAppsScriptUrl(url) {
+	return String(url || "").trim().startsWith("https://script.google.com/");
+}
+async function postToAppsScript(webhookUrl, payload) {
+	const text = await (await fetch(webhookUrl.trim(), {
+		method: "POST",
+		headers: { "Content-Type": "text/plain;charset=utf-8" },
+		body: JSON.stringify(payload),
+		redirect: "follow"
+	})).text();
+	try {
+		return JSON.parse(text);
+	} catch {
+		throw new Error("La URL de Google Apps Script no devolvió una respuesta JSON válida.");
+	}
+}
+async function resolveEmailWebhookUrl(providedUrl) {
+	if (isValidAppsScriptUrl(providedUrl)) return String(providedUrl).trim();
+	const compufast = await fetchLocalByCodeFromFirestore("COMPUFAST");
+	if (isValidAppsScriptUrl(compufast?.emailWebhookUrl)) return String(compufast?.emailWebhookUrl).trim();
+	return "";
+}
+async function testAppsScriptConnection(webhookUrl, brandName) {
+	if (!isValidAppsScriptUrl(webhookUrl)) return {
+		sent: false,
+		error: "La URL debe empezar con https://script.google.com/..."
+	};
+	try {
+		const json = await postToAppsScript(webhookUrl, {
+			action: "test",
+			brandName
+		});
+		if (json?.sent) return { sent: true };
+		return {
+			sent: false,
+			error: json?.error || "No se pudo enviar el correo de prueba."
+		};
+	} catch (err) {
+		return {
+			sent: false,
+			error: err?.message || "No se pudo conectar con Google Apps Script. Verifica que esté implementado como \"Cualquier persona\"."
+		};
+	}
+}
+async function sendWelcomeEmail(payload, webhookUrl) {
+	const scriptUrl = await resolveEmailWebhookUrl(webhookUrl);
+	if (scriptUrl) try {
+		const json = await postToAppsScript(scriptUrl, {
+			action: "welcome",
+			...payload
+		});
+		return {
+			sent: Boolean(json?.sent),
+			error: json?.error
+		};
+	} catch (err) {
+		return {
+			sent: false,
+			error: err?.message
+		};
+	}
+	if (isNativeAndroidApp()) return {
+		sent: false,
+		error: "webhook_not_configured"
+	};
+	try {
+		const res = await fetch(getApiUrl("/api/email/welcome"), {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify(payload)
+		});
+		if (!(res.headers.get("content-type") || "").includes("application/json")) return { sent: false };
+		const json = await res.json();
+		return {
+			sent: Boolean(json?.sent),
+			error: json?.error
+		};
+	} catch {
+		return { sent: false };
+	}
+}
+async function sendActivationEmail(payload, webhookUrl) {
+	const scriptUrl = await resolveEmailWebhookUrl(webhookUrl);
+	if (scriptUrl) try {
+		const json = await postToAppsScript(scriptUrl, {
+			action: "activation",
+			...payload
+		});
+		return {
+			sent: Boolean(json?.sent),
+			error: json?.error
+		};
+	} catch (err) {
+		return {
+			sent: false,
+			error: err?.message || "Error al conectar con Google Apps Script."
+		};
+	}
+	if (isNativeAndroidApp()) return {
+		sent: false,
+		reason: "webhook_not_configured",
+		error: "Configura tu enlace gratuito de Google Apps Script arriba en Super-Admin para enviar correos desde el APK."
+	};
+	try {
+		const resp = await fetch(getApiUrl("/api/email/activation"), {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify(payload)
+		});
+		if (!(resp.headers.get("content-type") || "").includes("application/json")) return {
+			sent: false,
+			error: "Configura tu enlace gratuito de Google Apps Script en Super-Admin para enviar correos desde aquí."
+		};
+		return await resp.json();
+	} catch {
+		return {
+			sent: false,
+			error: "Error de conexión al enviar correo."
+		};
+	}
+}
+async function sendRecoveryEmail(payload, webhookUrl) {
+	const scriptUrl = await resolveEmailWebhookUrl(webhookUrl);
+	if (scriptUrl) try {
+		const json = await postToAppsScript(scriptUrl, {
+			action: "recovery",
+			...payload
+		});
+		return {
+			sent: Boolean(json?.sent),
+			error: json?.error
+		};
+	} catch (err) {
+		return {
+			sent: false,
+			error: err?.message || "No se pudo enviar el correo de recuperación."
+		};
+	}
+	if (isNativeAndroidApp()) return {
+		sent: false,
+		reason: "smtp_not_configured",
+		error: "El envío por correo aún no está conectado. Toca \"Verificar con mi Google del celular\" arriba."
+	};
+	try {
+		const resp = await fetch(getApiUrl("/api/email/recovery"), {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify(payload)
+		});
+		if (!(resp.headers.get("content-type") || "").includes("application/json")) return {
+			sent: false,
+			error: "No se pudo conectar al servicio de correo. Verifica con tu Google del celular."
+		};
+		return await resp.json();
+	} catch {
+		return {
+			sent: false,
+			error: "Error de conexión al enviar correo."
+		};
+	}
+}
+async function requestSuperAdminOtp(webhookUrl) {
+	const scriptUrl = await resolveEmailWebhookUrl(webhookUrl);
+	if (scriptUrl) try {
+		const json = await postToAppsScript(scriptUrl, { action: "superadmin_request_code" });
+		return {
+			sent: Boolean(json?.sent),
+			error: json?.error
+		};
+	} catch (err) {
+		return {
+			sent: false,
+			error: err?.message || "No se pudo solicitar el código vía Apps Script."
+		};
+	}
+	if (isNativeAndroidApp()) return {
+		sent: false,
+		error: "Usa tu usuario y clave de COMPUFAST arriba, o configura Google Apps Script dentro del panel."
+	};
+	try {
+		const resp = await fetch(getApiUrl("/api/superadmin/request-code"), { method: "POST" });
+		if (!(resp.headers.get("content-type") || "").includes("application/json")) return {
+			sent: false,
+			error: "Usa tu usuario y clave de COMPUFAST arriba para entrar directo."
+		};
+		return await resp.json();
+	} catch {
+		return {
+			sent: false,
+			error: "No se pudo contactar al servidor. Usa el acceso directo arriba."
+		};
+	}
+}
+async function verifySuperAdminOtp(code, webhookUrl) {
+	const scriptUrl = await resolveEmailWebhookUrl(webhookUrl);
+	if (scriptUrl) try {
+		const json = await postToAppsScript(scriptUrl, {
+			action: "superadmin_verify_code",
+			code
+		});
+		return {
+			ok: Boolean(json?.ok),
+			token: json?.token,
+			error: json?.error
+		};
+	} catch (err) {
+		return {
+			ok: false,
+			error: err?.message || "Error al verificar código."
+		};
+	}
+	try {
+		const resp = await fetch(getApiUrl("/api/superadmin/verify-code"), {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ code })
+		});
+		if (!(resp.headers.get("content-type") || "").includes("application/json")) return {
+			ok: false,
+			error: "Respuesta inválida del servidor."
+		};
+		return await resp.json();
+	} catch {
+		return {
+			ok: false,
+			error: "Error de conexión al verificar código."
+		};
+	}
+}
 // node_modules/lucide-react/dist/esm/shared/src/utils.js
 /**
 * @license lucide-react v0.546.0 - ISC
@@ -54194,9 +54426,29 @@ var Check = createLucideIcon("check", [["path", {
 * This source code is licensed under the ISC license.
 * See the LICENSE file in the root directory of this source tree.
 */
+var ChevronDown = createLucideIcon("chevron-down", [["path", {
+	d: "m6 9 6 6 6-6",
+	key: "qrunsl"
+}]]);
+/**
+* @license lucide-react v0.546.0 - ISC
+*
+* This source code is licensed under the ISC license.
+* See the LICENSE file in the root directory of this source tree.
+*/
 var ChevronRight = createLucideIcon("chevron-right", [["path", {
 	d: "m9 18 6-6-6-6",
 	key: "mthhwq"
+}]]);
+/**
+* @license lucide-react v0.546.0 - ISC
+*
+* This source code is licensed under the ISC license.
+* See the LICENSE file in the root directory of this source tree.
+*/
+var ChevronUp = createLucideIcon("chevron-up", [["path", {
+	d: "m18 15-6-6-6 6",
+	key: "153udz"
 }]]);
 /**
 * @license lucide-react v0.546.0 - ISC
@@ -75757,7 +76009,7 @@ function le() {
 	}, t.allowFsRead = void 0, t.loadImageFile = t.loadFile;
 }(E.API), function(e) {
 	function r() {
-		return (i.html2canvas ? Promise.resolve(i.html2canvas) : __vitePreload(() => import("./html2canvas-BnlwPqz1.js").then((m) => /* @__PURE__ */ __toESM(m.default)), [])).catch(function(t) {
+		return (i.html2canvas ? Promise.resolve(i.html2canvas) : __vitePreload(() => import("./html2canvas-DPesakW2.js").then((m) => /* @__PURE__ */ __toESM(m.default)), [])).catch(function(t) {
 			return Promise.reject(/* @__PURE__ */ new Error("Could not load html2canvas: " + t));
 		}).then(function(t) {
 			return t.default ? t.default : t;
@@ -76924,7 +77176,7 @@ function le() {
 		ignoreAnimation: !0,
 		ignoreDimensions: !0
 	}, d = this;
-	return (i.canvg ? Promise.resolve(i.canvg) : __vitePreload(() => import("./index.es-DBe77uyS.js"), [])).catch(function(t) {
+	return (i.canvg ? Promise.resolve(i.canvg) : __vitePreload(() => import("./index.es-CvMfuLWk.js"), [])).catch(function(t) {
 		return Promise.reject(/* @__PURE__ */ new Error("Could not load canvg: " + t));
 	}).then(function(t) {
 		return t.default ? t.default : t;
@@ -82261,7 +82513,20 @@ var SuperAdminPanel = ({ appBrandName, preAuthorizedEmail, onClose }) => {
 	const [sendingEmailId, setSendingEmailId] = (0, import_react.useState)(null);
 	const [confirmDeleteCode, setConfirmDeleteCode] = (0, import_react.useState)(null);
 	const [deletingCode, setDeletingCode] = (0, import_react.useState)(null);
+	const [emailWebhookUrl, setEmailWebhookUrl] = (0, import_react.useState)("");
+	const [savedWebhookUrl, setSavedWebhookUrl] = (0, import_react.useState)("");
+	const [isEmailSetupOpen, setIsEmailSetupOpen] = (0, import_react.useState)(false);
+	const [copiedScript, setCopiedScript] = (0, import_react.useState)(false);
+	const [savingWebhook, setSavingWebhook] = (0, import_react.useState)(false);
 	const isAuthorized = authEmail === SUPER_ADMIN_EMAIL.toLowerCase();
+	(0, import_react.useEffect)(() => {
+		fetchLocalByCodeFromFirestore("COMPUFAST").then((compufastLoc) => {
+			if (compufastLoc?.emailWebhookUrl) {
+				setEmailWebhookUrl(compufastLoc.emailWebhookUrl);
+				setSavedWebhookUrl(compufastLoc.emailWebhookUrl);
+			}
+		});
+	}, []);
 	(0, import_react.useEffect)(() => {
 		if (!isAuthorized) return;
 		const unsub = subscribeToAllLocalesFirestore((list) => {
@@ -82273,6 +82538,10 @@ var SuperAdminPanel = ({ appBrandName, preAuthorizedEmail, onClose }) => {
 			fetch(getApiUrl("/api/config/public")).then((r) => r.json()).catch(() => ({ supportWhatsapp: "" }))
 		]).then(([fsCfg, compufastLoc, apiCfg]) => {
 			setSupportWhatsapp(compufastLoc?.ownerWhatsapp || apiCfg?.supportWhatsapp || fsCfg.supportWhatsapp || "");
+			if (compufastLoc?.emailWebhookUrl) {
+				setEmailWebhookUrl(compufastLoc.emailWebhookUrl);
+				setSavedWebhookUrl(compufastLoc.emailWebhookUrl);
+			}
 		});
 		return () => unsub();
 	}, [isAuthorized]);
@@ -82321,12 +82590,7 @@ var SuperAdminPanel = ({ appBrandName, preAuthorizedEmail, onClose }) => {
 		setAuthNotice(null);
 		triggerHaptic(30);
 		try {
-			const resp = await fetch(getApiUrl("/api/superadmin/request-code"), { method: "POST" });
-			if (!(resp.headers.get("content-type") || "").includes("application/json")) {
-				setAuthError("El servidor de correo no respondió en esta URL. Usa el acceso directo con tu clave de COMPUFAST arriba.");
-				return;
-			}
-			const json = await resp.json();
+			const json = await requestSuperAdminOtp(savedWebhookUrl || emailWebhookUrl);
 			if (json.sent) {
 				setOtpSent(true);
 				setAuthNotice(`Código de 6 dígitos enviado a ${SUPER_ADMIN_EMAIL}. Revisa tu Gmail.`);
@@ -82349,16 +82613,7 @@ var SuperAdminPanel = ({ appBrandName, preAuthorizedEmail, onClose }) => {
 		setAuthError(null);
 		triggerHaptic(35);
 		try {
-			const resp = await fetch(getApiUrl("/api/superadmin/verify-code"), {
-				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ code: cleaned })
-			});
-			if (!(resp.headers.get("content-type") || "").includes("application/json")) {
-				setAuthError("Respuesta inválida del servidor.");
-				return;
-			}
-			const json = await resp.json();
+			const json = await verifySuperAdminOtp(cleaned, savedWebhookUrl || emailWebhookUrl);
 			if (json.ok && json.token) {
 				try {
 					sessionStorage.setItem(SA_TOKEN_STORAGE_KEY, json.token);
@@ -82447,30 +82702,56 @@ var SuperAdminPanel = ({ appBrandName, preAuthorizedEmail, onClose }) => {
 		setSendingEmailId(local.code);
 		triggerHaptic(35);
 		try {
-			const resp = await fetch(getApiUrl("/api/email/activation"), {
-				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({
-					toEmail: local.ownerEmail,
-					storeName: local.name,
-					storeCode: local.code,
-					activationCode: codeToSend,
-					brandName: appBrandName
-				})
-			});
-			if (!(resp.headers.get("content-type") || "").includes("application/json")) {
-				showTempNotice(resp.status === 404 ? "El servidor público aún no está publicado en AI Studio (Error 404). Publica la app para enviar correos desde la APK." : `Respuesta inválida del servidor (HTTP ${resp.status}).`);
-				return;
-			}
-			const json = await resp.json();
+			const json = await sendActivationEmail({
+				toEmail: local.ownerEmail,
+				storeName: local.name,
+				storeCode: local.code,
+				activationCode: codeToSend,
+				brandName: appBrandName
+			}, savedWebhookUrl || emailWebhookUrl);
 			if (json.sent) showTempNotice(`Correo enviado con éxito a ${local.ownerEmail}`);
-			else if (json.reason === "smtp_not_configured") showTempNotice("Falta configurar SMTP_USER y SMTP_APP_PASSWORD en Secrets del servidor. Usa WhatsApp o copia el código.");
-			else showTempNotice(json.error || "No se pudo enviar el correo.");
+			else showTempNotice(json.error || "No se pudo enviar el correo.", true);
 		} catch {
-			showTempNotice("Error de conexión al enviar correo.");
+			showTempNotice("Error de conexión al enviar correo.", true);
 		} finally {
 			setSendingEmailId(null);
 		}
+	};
+	const handleSaveAndTestWebhook = async (e) => {
+		e.preventDefault();
+		const cleaned = emailWebhookUrl.trim();
+		if (!cleaned) {
+			const compufastLocal = locales.find((l) => l.code === "COMPUFAST") || await fetchLocalByCodeFromFirestore("COMPUFAST");
+			if (compufastLocal) await saveLocalToFirestore({
+				...compufastLocal,
+				emailWebhookUrl: ""
+			});
+			setSavedWebhookUrl("");
+			showTempNotice("Enlace de Apps Script borrado.");
+			return;
+		}
+		if (!isValidAppsScriptUrl(cleaned)) {
+			showTempNotice("La URL debe empezar con https://script.google.com/...", true);
+			return;
+		}
+		setSavingWebhook(true);
+		triggerHaptic(35);
+		const testRes = await testAppsScriptConnection(cleaned, appBrandName);
+		if (!testRes.sent) {
+			setSavingWebhook(false);
+			showTempNotice(testRes.error || "No se pudo verificar la URL de Google Apps Script.", true);
+			return;
+		}
+		const compufastLocal = locales.find((l) => l.code === "COMPUFAST") || await fetchLocalByCodeFromFirestore("COMPUFAST");
+		if (compufastLocal) await saveLocalToFirestore({
+			...compufastLocal,
+			emailWebhookUrl: cleaned
+		});
+		setSavedWebhookUrl(cleaned);
+		setSavingWebhook(false);
+		setIsEmailSetupOpen(false);
+		triggerHaptic(60);
+		showTempNotice(`¡Listo! Enlace guardado y correo de prueba enviado a ${SUPER_ADMIN_EMAIL}.`);
 	};
 	const handleSaveSupportWhatsapp = async (e) => {
 		e.preventDefault();
@@ -82686,6 +82967,97 @@ var SuperAdminPanel = ({ appBrandName, preAuthorizedEmail, onClose }) => {
 							children: savingConfig ? "..." : "Guardar"
 						})
 					]
+				}),
+				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "mx-4 mt-2 bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shrink-0",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+						type: "button",
+						onClick: () => {
+							triggerHaptic(20);
+							setIsEmailSetupOpen(!isEmailSetupOpen);
+						},
+						className: "w-full px-3 py-2 flex items-center justify-between text-xs cursor-pointer hover:bg-slate-800/50",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "flex items-center gap-2",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Mail, { className: "w-3.5 h-3.5 text-sky-400" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+								className: "font-bold text-slate-200",
+								children: "Correos Gratis (Apps Script)"
+							})]
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "flex items-center gap-1.5",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+								className: `text-[10px] font-black uppercase px-2 py-0.5 rounded-full border ${isValidAppsScriptUrl(savedWebhookUrl) ? "bg-emerald-950 text-emerald-300 border-emerald-700" : "bg-amber-950 text-amber-300 border-amber-700"}`,
+								children: isValidAppsScriptUrl(savedWebhookUrl) ? "Activo" : "Configurar"
+							}), isEmailSetupOpen ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ChevronUp, { className: "w-4 h-4 text-slate-400" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ChevronDown, { className: "w-4 h-4 text-slate-400" })]
+						})]
+					}), isEmailSetupOpen && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("form", {
+						onSubmit: handleSaveAndTestWebhook,
+						className: "px-3 pb-3 pt-1 border-t border-slate-800 flex flex-col gap-2 text-[11px]",
+						children: [
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("ol", {
+								className: "text-slate-300 space-y-1 list-decimal list-inside leading-snug",
+								children: [
+									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("li", { children: [
+										"Entra a ",
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", {
+											className: "text-sky-300",
+											children: "script.google.com"
+										}),
+										" con",
+										" ",
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+											className: "text-amber-300",
+											children: "juliocporrasp1985@gmail.com"
+										}),
+										" y crea un proyecto nuevo."
+									] }),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("li", { children: "Borra el contenido y pega el código del botón de abajo." }),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("li", { children: [
+										"Pulsa ",
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: "Implementar → Nueva implementación → Aplicación web" }),
+										" (Acceso:",
+										" ",
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: "Cualquier persona" }),
+										")."
+									] }),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("li", { children: [
+										"Pega aquí la URL final (termina en ",
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("code", {
+											className: "text-amber-300",
+											children: "/exec"
+										}),
+										"):"
+									] })
+								]
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+								type: "button",
+								onClick: () => {
+									if (navigator.clipboard) navigator.clipboard.writeText("// TecniControl 360 - Servidor de Correos Gratuito en Google Apps Script\n// 1. Pega este codigo en script.google.com usando tu Gmail (juliocporrasp1985@gmail.com)\n// 2. Haz clic en Implementar -> Nueva implementacion -> Aplicacion web\n//    - Ejecutar como: Yo (juliocporrasp1985@gmail.com)\n//    - Quien tiene acceso: Cualquier persona\n// 3. Copia la URL .../exec y pegala en el Panel Super-Admin\n\nvar OWNER_EMAIL = 'juliocporrasp1985@gmail.com';\n\nfunction esc(str) {\n  return String(str || '')\n    .replace(/&/g, '&amp;')\n    .replace(/</g, '&lt;')\n    .replace(/>/g, '&gt;')\n    .replace(/\"/g, '&quot;')\n    .replace(/'/g, '&#39;');\n}\n\nfunction jsonResponse(obj) {\n  return ContentService\n    .createTextOutput(JSON.stringify(obj))\n    .setMimeType(ContentService.MimeType.JSON);\n}\n\nfunction doGet() {\n  return jsonResponse({ ok: true, service: 'TecniControl 360 Mailer Gratis' });\n}\n\nfunction doPost(e) {\n  try {\n    var raw = (e && e.postData && e.postData.contents) ? e.postData.contents : '{}';\n    var data = JSON.parse(raw);\n    var action = String(data.action || '');\n    var brand = String(data.brandName || 'TecniControl 360').trim() || 'TecniControl 360';\n\n    if (action === 'test') {\n      MailApp.sendEmail({\n        to: OWNER_EMAIL,\n        name: brand,\n        subject: 'Conexion exitosa - ' + brand + ' (Apps Script Gratis)',\n        htmlBody: '<div style=\"font-family:Arial,sans-serif;padding:20px;background:#0f172a;color:#f8fafc;border-radius:12px;\">'\n          + '<h2 style=\"color:#34d399;margin-top:0;\">Envio gratuito activado</h2>'\n          + '<p>Tu app <strong>' + esc(brand) + '</strong> ya puede enviar correos de bienvenida, activacion y recuperacion desde tu APK Android y web sin costo.</p>'\n          + '</div>'\n      });\n      return jsonResponse({ sent: true, email: OWNER_EMAIL });\n    }\n\n    if (action === 'welcome') {\n      var toEmail = String(data.toEmail || '').trim();\n      if (!toEmail || toEmail.indexOf('@') === -1) {\n        return jsonResponse({ sent: false, error: 'Correo de destino invalido' });\n      }\n      var storeName = esc(data.storeName || data.storeCode);\n      var storeCode = esc(data.storeCode);\n      var adminName = esc(data.adminName);\n      var password = esc(data.password);\n\n      MailApp.sendEmail({\n        to: toEmail,\n        name: brand,\n        subject: 'Bienvenido a ' + brand + ' - Tus datos de acceso (' + String(data.storeCode || '') + ')',\n        htmlBody: '<div style=\"font-family:Arial,sans-serif;max-width:520px;margin:0 auto;background:#0f172a;color:#f8fafc;border-radius:16px;padding:24px;border:1px solid #1e293b;\">'\n          + '<h2 style=\"color:#38bdf8;margin-top:0;\">¡Bienvenido a ' + esc(brand) + '!</h2>'\n          + '<p style=\"color:#cbd5e1;font-size:14px;\">Hola <strong>' + adminName + '</strong>, tu tienda <strong>' + storeName + '</strong> ha sido registrada correctamente.</p>'\n          + '<div style=\"background:#020617;border:1px solid #334155;border-radius:12px;padding:16px;margin:16px 0;\">'\n          + '<p style=\"margin:4px 0;font-size:13px;color:#94a3b8;\">TUS DATOS DE INICIO DE SESION:</p>'\n          + '<p style=\"margin:6px 0;font-size:14px;\"><strong>Codigo de Tienda:</strong> <span style=\"color:#fbbf24;font-family:monospace;font-size:15px;\">' + storeCode + '</span></p>'\n          + '<p style=\"margin:6px 0;font-size:14px;\"><strong>Usuario:</strong> ' + adminName + '</p>'\n          + '<p style=\"margin:6px 0;font-size:14px;\"><strong>Clave / Contrasena:</strong> <span style=\"color:#34d399;font-family:monospace;\">' + password + '</span></p>'\n          + '</div>'\n          + '<div style=\"background:#451a03;border:1px solid #b45309;border-radius:10px;padding:12px;font-size:13px;color:#fde68a;\">'\n          + '<strong>Estado actual: PENDIENTE DE ACTIVACION.</strong><br/>'\n          + 'Solicita tu codigo unico de activacion al administrador del sistema para desbloquear todas las funciones.'\n          + '</div></div>'\n      });\n      return jsonResponse({ sent: true });\n    }\n\n    if (action === 'activation') {\n      var actEmail = String(data.toEmail || '').trim();\n      var activationCode = String(data.activationCode || '').trim();\n      if (!actEmail || !activationCode) {\n        return jsonResponse({ sent: false, error: 'Datos incompletos para enviar activacion' });\n      }\n      MailApp.sendEmail({\n        to: actEmail,\n        name: brand,\n        subject: 'Codigo de Activacion - ' + String(data.storeName || data.storeCode || '') + ' (' + brand + ')',\n        htmlBody: '<div style=\"font-family:Arial,sans-serif;max-width:520px;margin:0 auto;background:#0f172a;color:#f8fafc;border-radius:16px;padding:24px;border:1px solid #1e293b;\">'\n          + '<h2 style=\"color:#34d399;margin-top:0;\">¡Tu licencia en ' + esc(brand) + ' esta lista!</h2>'\n          + '<p style=\"color:#cbd5e1;font-size:14px;\">Ingresa este codigo unico dentro de la aplicacion para activar tu tienda <strong>' + esc(data.storeName || data.storeCode) + '</strong> (' + esc(data.storeCode) + '):</p>'\n          + '<div style=\"background:#020617;border:2px solid #10b981;border-radius:12px;padding:18px;margin:16px 0;text-align:center;\">'\n          + '<span style=\"font-family:monospace;font-size:22px;font-weight:bold;letter-spacing:2px;color:#fbbf24;\">' + esc(activationCode) + '</span>'\n          + '</div>'\n          + '<p style=\"color:#94a3b8;font-size:12px;\">Inicia sesion con tu Codigo de Tienda, Usuario y Clave, e ingresa este codigo para desbloquear todas las funciones.</p>'\n          + '</div>'\n      });\n      return jsonResponse({ sent: true });\n    }\n\n    if (action === 'recovery') {\n      var recEmail = String(data.toEmail || '').trim();\n      var recoveryCode = String(data.recoveryCode || '').trim();\n      if (!recEmail || !recoveryCode) {\n        return jsonResponse({ sent: false, error: 'Datos invalidos para recuperacion' });\n      }\n      MailApp.sendEmail({\n        to: recEmail,\n        name: brand,\n        subject: 'Codigo de recuperacion de clave - ' + brand,\n        htmlBody: '<div style=\"font-family:Arial,sans-serif;max-width:520px;margin:0 auto;background:#0f172a;color:#f8fafc;border-radius:16px;padding:24px;border:1px solid #1e293b;\">'\n          + '<h2 style=\"color:#38bdf8;margin-top:0;\">Recuperacion de Clave · ' + esc(brand) + '</h2>'\n          + '<p style=\"color:#cbd5e1;font-size:14px;\">Solicitaste restablecer la clave de <strong>' + esc(data.username) + '</strong> en la tienda <strong>' + esc(data.storeCode) + '</strong>.</p>'\n          + '<div style=\"background:#020617;border:2px solid #0284c7;border-radius:12px;padding:16px;margin:16px 0;text-align:center;\">'\n          + '<span style=\"font-family:monospace;font-size:26px;font-weight:bold;letter-spacing:6px;color:#38bdf8;\">' + esc(recoveryCode) + '</span>'\n          + '</div>'\n          + '<p style=\"color:#94a3b8;font-size:12px;\">Este codigo expira en 15 minutos.</p>'\n          + '</div>'\n      });\n      return jsonResponse({ sent: true });\n    }\n\n    if (action === 'superadmin_request_code') {\n      var otp = String(Math.floor(100000 + Math.random() * 900000));\n      CacheService.getScriptCache().put('sa_otp', otp, 600);\n      MailApp.sendEmail({\n        to: OWNER_EMAIL,\n        name: brand + ' Super-Admin',\n        subject: 'Tu codigo de acceso Super-Admin: ' + otp,\n        htmlBody: '<div style=\"font-family:Arial,sans-serif;max-width:480px;margin:0 auto;background:#0f172a;color:#f8fafc;border-radius:16px;padding:24px;border:1px solid #334155;\">'\n          + '<h2 style=\"color:#fbbf24;margin-top:0;\">Acceso al Panel Super-Admin</h2>'\n          + '<p style=\"color:#cbd5e1;font-size:14px;\">Ingresa este codigo de 6 digitos:</p>'\n          + '<div style=\"background:#020617;border:2px solid #f59e0b;border-radius:12px;padding:16px;margin:16px 0;text-align:center;\">'\n          + '<span style=\"font-family:monospace;font-size:28px;font-weight:bold;letter-spacing:6px;color:#fbbf24;\">' + otp + '</span>'\n          + '</div>'\n          + '<p style=\"color:#94a3b8;font-size:12px;\">Valido por 10 minutos para ' + OWNER_EMAIL + '.</p>'\n          + '</div>'\n      });\n      return jsonResponse({ sent: true, email: OWNER_EMAIL });\n    }\n\n    if (action === 'superadmin_verify_code') {\n      var cache = CacheService.getScriptCache();\n      var expected = cache.get('sa_otp');\n      var submitted = String(data.code || '').trim();\n      if (!expected) {\n        return jsonResponse({ ok: false, error: 'Primero solicita un codigo nuevo.' });\n      }\n      if (submitted !== expected) {\n        return jsonResponse({ ok: false, error: 'Codigo incorrecto.' });\n      }\n      cache.remove('sa_otp');\n      return jsonResponse({ ok: true, email: OWNER_EMAIL, token: 'gas_verified' });\n    }\n\n    return jsonResponse({ sent: false, error: 'Accion no soportada' });\n  } catch (err) {\n    return jsonResponse({ sent: false, ok: false, error: String(err && err.message ? err.message : err) });\n  }\n}");
+									setCopiedScript(true);
+									triggerHaptic(25);
+									setTimeout(() => setCopiedScript(false), 2500);
+								},
+								className: "w-full py-1.5 px-3 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sky-300 font-bold rounded-xl flex items-center justify-center gap-1.5 cursor-pointer",
+								children: copiedScript ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Check, { className: "w-3.5 h-3.5 text-emerald-400" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "¡Código copiado al portapapeles!" })] }) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Copy, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Copiar código para Google Apps Script" })] })
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "flex items-center gap-1.5",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+									type: "url",
+									value: emailWebhookUrl,
+									onChange: (e) => setEmailWebhookUrl(e.target.value),
+									placeholder: "https://script.google.com/macros/s/.../exec",
+									className: "flex-1 bg-slate-950 text-white text-[11px] px-2.5 py-1.5 rounded-xl border border-slate-800 focus:outline-none focus:border-sky-500"
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+									type: "submit",
+									disabled: savingWebhook,
+									className: "px-3 py-1.5 bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white text-[11px] font-bold rounded-xl cursor-pointer shrink-0",
+									children: savingWebhook ? "Probando..." : "Guardar y Probar"
+								})]
+							})
+						]
+					})]
 				}),
 				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 					className: "px-4 pt-3 flex flex-col gap-2 shrink-0",
@@ -86382,17 +86754,13 @@ function App() {
 		setCurrentUser(newAdmin);
 		setCurrentUserLocal(newAdmin);
 		setAdminTab("registro");
-		fetch(getApiUrl("/api/email/welcome"), {
-			method: "POST",
-			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({
-				toEmail: cleanEmail,
-				storeName: newLocal.name,
-				storeCode: code,
-				adminName: newAdmin.name,
-				password: newAdmin.pin,
-				brandName: appBrandName
-			})
+		sendWelcomeEmail({
+			toEmail: cleanEmail,
+			storeName: newLocal.name,
+			storeCode: code,
+			adminName: newAdmin.name,
+			password: newAdmin.pin,
+			brandName: appBrandName
 		}).catch(() => {});
 		return { ok: true };
 	};
@@ -86515,42 +86883,22 @@ function App() {
 			recoveryCode,
 			recoveryExpiresAt
 		}, code);
-		try {
-			const resp = await fetch(getApiUrl("/api/email/recovery"), {
-				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({
-					toEmail: cleanEmail,
-					storeCode: code,
-					username: matchedUser.name,
-					recoveryCode,
-					brandName: appBrandName
-				})
-			});
-			if (!(resp.headers.get("content-type") || "").includes("application/json")) return {
-				ok: false,
-				message: resp.status === 404 ? "El servidor público aún no está publicado (Error 404). Toca \"Verificar con mi Google del celular\" arriba." : "El servidor de correo no respondió correctamente."
-			};
-			const json = await resp.json();
-			if (json.sent) return {
-				ok: true,
-				emailSent: true
-			};
-			if (json.reason === "smtp_not_configured") return {
-				ok: false,
-				emailSent: false,
-				message: "El envío por correo aún no está activado en el servidor. Toca \"Verificar con mi Google del celular\" arriba."
-			};
-			return {
-				ok: false,
-				message: json.error || "No se pudo enviar el correo."
-			};
-		} catch {
-			return {
-				ok: false,
-				message: "Error de conexión al enviar correo."
-			};
-		}
+		const res = await sendRecoveryEmail({
+			toEmail: cleanEmail,
+			storeCode: code,
+			username: matchedUser.name,
+			recoveryCode,
+			brandName: appBrandName
+		});
+		if (res.sent) return {
+			ok: true,
+			emailSent: true
+		};
+		return {
+			ok: false,
+			emailSent: res.reason === "smtp_not_configured" ? false : void 0,
+			message: res.error || "No se pudo enviar el correo."
+		};
 	};
 	const handleResetPasswordWithCode = async (data) => {
 		const code = normalizeLocalCode(data.storeCode);
