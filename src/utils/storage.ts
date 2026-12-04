@@ -87,6 +87,19 @@ function getOrdersStorageKey(localId?: string): string {
   return `compufast_orders_v2_${code}`;
 }
 
+export function clearLocalStorageDataForLocal(rawCode: string): void {
+  if (typeof window === 'undefined') return;
+  const code = normalizeLocalCode(rawCode);
+  if (!code || code === DEFAULT_LOCAL_ID) return;
+  try {
+    localStorage.removeItem(getUsersStorageKey(code));
+    localStorage.removeItem(getTransactionsStorageKey(code));
+    localStorage.removeItem(getOrdersStorageKey(code));
+  } catch {
+    // Ignore storage removal errors
+  }
+}
+
 // Helper to format date as YYYY-MM-DD
 function formatDate(d: Date): string {
   const year = d.getFullYear();

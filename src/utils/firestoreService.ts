@@ -6,15 +6,18 @@ import {
   doc,
   setDoc,
   deleteDoc,
+  writeBatch,
   query,
   orderBy,
   onSnapshot,
+  DocumentReference,
 } from 'firebase/firestore';
 import { Transaction, User, ServiceOrder, StoreLocal, GlobalAppConfig } from '../types';
 import {
   DEFAULT_LOCAL_ID,
   DEFAULT_LOCAL,
   normalizeLocalCode,
+  clearLocalStorageDataForLocal,
   getStoredUsers,
   getStoredTransactions,
   getStoredServiceOrders,
@@ -197,6 +200,77 @@ export function subscribeToAllLocalesFirestore(
       console.error('Error subscribing to all locales:', error);
     }
   );
+}
+
+export async function deleteLocalAndDataFromFirestore(
+  rawCode: string
+): Promise<{ ok: boolean; error?: string; deletedDocs?: number }> {
+  const code = normalizeLocalCode(rawCode);
+  if (!code || code === DEFAULT_LOCAL_ID) {
+    return {
+      ok: false,
+      error: 'No se puede eliminar la tienda principal COMPUFAST.',
+    };
+  }
+
+  try {
+    const refsToDelete: DocumentReference[] = [];
+
+    const [usersSnap, txSnap, ordersSnap] = await Promise.all([
+      getDocs(collection(db, USERS_COLLECTION)),
+      getDocs(collection(db, COLLECTION_NAME)),
+      getDocs(collection(db, ORDERS_COLLECTION)),
+    ]);
+
+    usersSnap.forEach((d) => {
+      const data = d.data() as Partial<User>;
+      if (belongsToLocal(data.localId, code)) {
+        refsToDelete.push(d.ref);
+      }
+    });
+
+    txSnap.forEach((d) => {
+      const data = d.data() as Partial<Transaction>;
+      if (belongsToLocal(data.localId, code)) {
+        refsToDelete.push(d.ref);
+      }
+    });
+
+    ordersSnap.forEach((d) => {
+      const data = d.data() as Partial<ServiceOrder>;
+      if (belongsToLocal(data.localId, code)) {
+        refsToDelete.push(d.ref);
+      }
+    });
+
+    refsToDelete.push(doc(db, LOCALES_COLLECTION, code));
+
+    const BATCH_LIMIT = 450;
+    for (let i = 0; i < refsToDelete.length; i += BATCH_LIMIT) {
+      const batch = writeBatch(db);
+      const chunk = refsToDelete.slice(i, i + BATCH_LIMIT);
+      for (const ref of chunk) {
+        batch.delete(ref);
+      }
+      await batch.commit();
+    }
+
+    clearLocalStorageDataForLocal(code);
+    return { ok: true, deletedDocs: refsToDelete.length };
+  } catch (error: any) {
+    console.error('Error deleting store local and data from Firestore:', error);
+    const msg = String(error?.message || '');
+    if (msg.toLowerCase().includes('permission')) {
+      return {
+        ok: false,
+        error: 'Permiso denegado en Firestore al eliminar este negocio.',
+      };
+    }
+    return {
+      ok: false,
+      error: msg || 'No se pudo eliminar el negocio de la base de datos.',
+    };
+  }
 }
 
 export async function fetchGlobalAppConfig(): Promise<GlobalAppConfig> {

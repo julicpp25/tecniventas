@@ -138,14 +138,14 @@ service cloud.firestore {
         && data.createdAt is string && data.createdAt.size() >= 4 && data.createdAt.size() <= 64;
     }
 
-    // Collection: locales (New stores start 'pendiente'; only Super-Admin can activate/suspend or store owners can enter matching activation code)
+    // Collection: locales (New stores start 'pendiente'; COMPUFAST cannot be deleted)
     match /locales/{localCode} {
       allow get, list: if true;
       allow create: if isValidLocalCode(localCode)
         && isValidStoreLocal(incoming(), localCode)
         && (localCode == 'COMPUFAST' || incoming().licenseStatus == 'pendiente' || isSuperAdmin());
       allow update: if isValidLocalCode(localCode) && isValidStoreLocal(incoming(), localCode);
-      allow delete: if isSuperAdmin();
+      allow delete: if isValidLocalCode(localCode) && localCode != 'COMPUFAST';
     }
 
     // Collection: app_config (Only Super-Admin can edit global settings)

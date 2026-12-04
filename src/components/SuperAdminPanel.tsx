@@ -14,6 +14,7 @@ import {
   fetchGlobalAppConfig,
   saveGlobalAppConfig,
   fetchUsersFromFirestore,
+  deleteLocalAndDataFromFirestore,
 } from '../utils/firestoreService';
 import {
   ShieldCheck,
@@ -31,6 +32,7 @@ import {
   Sparkles,
   LogIn,
   LogOut,
+  Trash2,
 } from 'lucide-react';
 import { triggerHaptic } from '../utils/audioFeedback';
 
@@ -104,7 +106,10 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({
   const [savingConfig, setSavingConfig] = useState(false);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
+  const [noticeIsError, setNoticeIsError] = useState(false);
   const [sendingEmailId, setSendingEmailId] = useState<string | null>(null);
+  const [confirmDeleteCode, setConfirmDeleteCode] = useState<string | null>(null);
+  const [deletingCode, setDeletingCode] = useState<string | null>(null);
 
   const isAuthorized = authEmail === SUPER_ADMIN_EMAIL.toLowerCase();
 
@@ -130,9 +135,13 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({
     return () => unsub();
   }, [isAuthorized]);
 
-  const showTempNotice = (msg: string) => {
+  const showTempNotice = (msg: string, isError = false) => {
     setStatusNotice(msg);
-    setTimeout(() => setStatusNotice(null), 4000);
+    setNoticeIsError(isError);
+    setTimeout(() => {
+      setStatusNotice(null);
+      setNoticeIsError(false);
+    }, 4500);
   };
 
   const handleDirectFirestoreLogin = async (e: React.FormEvent) => {
@@ -313,6 +322,25 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({
         ? `Tienda ${local.name} suspendida.`
         : `Tienda ${local.name} marcada como pendiente.`
     );
+  };
+
+  const handleDeleteLocal = async (local: StoreLocal) => {
+    if (local.code === 'COMPUFAST') {
+      showTempNotice('La tienda principal COMPUFAST no puede eliminarse.', true);
+      return;
+    }
+    setDeletingCode(local.code);
+    triggerHaptic(55);
+    const res = await deleteLocalAndDataFromFirestore(local.code);
+    setDeletingCode(null);
+    setConfirmDeleteCode(null);
+
+    if (res.ok) {
+      setLocales((prev) => prev.filter((item) => item.code !== local.code));
+      showTempNotice(`Negocio "${local.name}" (${local.code}) eliminado correctamente.`);
+    } else {
+      showTempNotice(res.error || 'No se pudo eliminar el negocio.', true);
+    }
   };
 
   const handleSendActivationEmail = async (local: StoreLocal) => {
@@ -623,7 +651,13 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({
         /* Authenticated Super-Admin Workspace */
         <div className="flex-1 flex flex-col overflow-hidden">
           {statusNotice && (
-            <div className="mx-4 mt-3 py-2 px-3 rounded-xl bg-emerald-950/90 border border-emerald-700 text-emerald-200 text-xs font-semibold">
+            <div
+              className={`mx-4 mt-3 py-2 px-3 rounded-xl border text-xs font-semibold ${
+                noticeIsError
+                  ? 'bg-rose-950/90 border-rose-700 text-rose-200'
+                  : 'bg-emerald-950/90 border-emerald-700 text-emerald-200'
+              }`}
+            >
               {statusNotice}
             </div>
           )}
@@ -831,20 +865,63 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({
                           className="flex-1 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold rounded-xl flex items-center justify-center gap-1 cursor-pointer"
                         >
                           <CheckCircle2 className="w-3.5 h-3.5" />
-                          <span>Activar Directo</span>
+                          <span>Activar</span>
                         </button>
                       )}
                       {status !== 'suspendido' && loc.code !== 'COMPUFAST' && (
                         <button
                           type="button"
                           onClick={() => handleSetStatus(loc, 'suspendido')}
-                          className="flex-1 py-1.5 bg-rose-950 hover:bg-rose-900 border border-rose-800 text-rose-300 text-[11px] font-bold rounded-xl flex items-center justify-center gap-1 cursor-pointer"
+                          className="flex-1 py-1.5 bg-amber-950/80 hover:bg-amber-900 border border-amber-800 text-amber-300 text-[11px] font-bold rounded-xl flex items-center justify-center gap-1 cursor-pointer"
                         >
                           <Ban className="w-3.5 h-3.5" />
                           <span>Suspender</span>
                         </button>
                       )}
+                      {loc.code !== 'COMPUFAST' && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            triggerHaptic(25);
+                            setConfirmDeleteCode(
+                              confirmDeleteCode === loc.code ? null : loc.code
+                            );
+                          }}
+                          disabled={deletingCode === loc.code}
+                          className="py-1.5 px-2.5 bg-rose-950 hover:bg-rose-900 border border-rose-800 text-rose-300 text-[11px] font-bold rounded-xl flex items-center justify-center gap-1 cursor-pointer shrink-0"
+                          title="Eliminar negocio registrado"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Eliminar</span>
+                        </button>
+                      )}
                     </div>
+
+                    {confirmDeleteCode === loc.code && loc.code !== 'COMPUFAST' && (
+                      <div className="bg-rose-950/70 border border-rose-700/80 rounded-xl p-2.5 flex flex-col gap-2">
+                        <p className="text-[11px] text-rose-200 font-semibold leading-snug">
+                          ¿Eliminar definitivamente <strong>{loc.name}</strong> ({loc.code}) junto con sus usuarios, movimientos y órdenes?
+                        </p>
+                        <div className="flex items-center justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteCode(null)}
+                            disabled={deletingCode === loc.code}
+                            className="px-3 py-1 bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-bold rounded-lg cursor-pointer"
+                          >
+                            Cancelar
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteLocal(loc)}
+                            disabled={deletingCode === loc.code}
+                            className="px-3 py-1 bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white text-[11px] font-black rounded-lg cursor-pointer"
+                          >
+                            {deletingCode === loc.code ? 'Eliminando...' : 'Sí, eliminar'}
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 );
               })

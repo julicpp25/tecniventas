@@ -74,6 +74,7 @@
     --color-amber-600: oklch(66.6% .179 58.318);
     --color-amber-700: oklch(55.5% .163 48.998);
     --color-amber-800: oklch(47.3% .137 46.201);
+    --color-amber-900: oklch(41.4% .112 45.904);
     --color-amber-950: oklch(27.9% .077 45.635);
     --color-emerald-200: oklch(90.5% .093 164.15);
     --color-emerald-300: oklch(84.5% .143 164.978);
@@ -1282,6 +1283,16 @@
 
   .border-rose-700 {
     border-color: var(--color-rose-700);
+  }
+
+  .border-rose-700\/80 {
+    border-color: #c20039cc;
+  }
+
+  @supports (color: color-mix(in lab, red, red)) {
+    .border-rose-700\/80 {
+      border-color: color-mix(in oklab, var(--color-rose-700) 80%, transparent);
+    }
   }
 
   .border-rose-800 {
@@ -2926,6 +2937,10 @@
       .hover\:bg-amber-500\/30:hover {
         background-color: color-mix(in oklab, var(--color-amber-500) 30%, transparent);
       }
+    }
+
+    .hover\:bg-amber-900:hover {
+      background-color: var(--color-amber-900);
     }
 
     .hover\:bg-emerald-500:hover {

@@ -11511,6 +11511,16 @@ function getTransactionsStorageKey(localId) {
 function getOrdersStorageKey(localId) {
 	return `compufast_orders_v2_${normalizeLocalCode(localId || getActiveLocal().code)}`;
 }
+function clearLocalStorageDataForLocal(rawCode) {
+	if (typeof window === "undefined") return;
+	const code = normalizeLocalCode(rawCode);
+	if (!code || code === "COMPUFAST") return;
+	try {
+		localStorage.removeItem(getUsersStorageKey(code));
+		localStorage.removeItem(getTransactionsStorageKey(code));
+		localStorage.removeItem(getOrdersStorageKey(code));
+	} catch {}
+}
 function formatDate(d) {
 	return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
@@ -32085,6 +32095,14 @@ var on = /^__.*__$/;
 		return null !== this.fieldMask ? new __PRIVATE_PatchMutation(e, this.data, this.fieldMask, t, this.fieldTransforms) : new __PRIVATE_SetMutation(e, this.data, t, this.fieldTransforms);
 	}
 };
+/** The result of parsing "update" data (i.e. for an updateData call). */ var ParsedUpdateData = class {
+	constructor(e, t, n) {
+		this.data = e, this.fieldMask = t, this.fieldTransforms = n;
+	}
+	toMutation(e, t) {
+		return new __PRIVATE_PatchMutation(e, this.data, this.fieldMask, t, this.fieldTransforms);
+	}
+};
 function __PRIVATE_isWrite(e) {
 	switch (e) {
 		case 0:
@@ -32201,6 +32219,49 @@ function da(e) {
 		a = new FieldMask(e), u = _.fieldTransforms.filter(((e) => a.covers(e.field)));
 	} else a = null, u = _.fieldTransforms;
 	return new ParsedSetData(new ObjectValue(o), a, u);
+}
+var __PRIVATE_DeleteFieldValueImpl = class __PRIVATE_DeleteFieldValueImpl extends FieldValue {
+	_toFieldTransform(e) {
+		if (2 !== e.dataSource) throw 1 === e.dataSource ? e.createError(`${this._methodName}() can only appear at the top level of your update data`) : e.createError(`${this._methodName}() cannot be used with set() unless you pass {merge:true}`);
+		return e.fieldMask.push(e.path), null;
+	}
+	isEqual(e) {
+		return e instanceof __PRIVATE_DeleteFieldValueImpl;
+	}
+};
+/** Parse update data from an update() call. */ function __PRIVATE_parseUpdateData(e, t, n, r) {
+	const i = e.createContext(1, t, n);
+	__PRIVATE_validatePlainObject("Data must be an object, but it was:", i, r);
+	const s = [], _ = ObjectValue.empty();
+	forEach(r, ((e, r) => {
+		const o = __PRIVATE_fieldPathFromDotSeparatedString(t, e, n);
+		r = getModularInstance(r);
+		const a = i.childContextForFieldPath(o);
+		if (r instanceof __PRIVATE_DeleteFieldValueImpl) s.push(o);
+		else {
+			const e = __PRIVATE_parseData(r, a);
+			null != e && (s.push(o), _.set(o, e));
+		}
+	}));
+	return new ParsedUpdateData(_, new FieldMask(s), i.fieldTransforms);
+}
+/** Parse update data from a list of field/value arguments. */ function __PRIVATE_parseUpdateVarargs(e, t, n, r, i, s) {
+	const _ = e.createContext(1, t, n), o = [X$2(t, r, n)], a = [i];
+	if (s.length % 2 != 0) throw new J$1(K$1.INVALID_ARGUMENT, `Function ${t}() needs to be called with an even number of arguments that alternate between field names and values.`);
+	for (let e = 0; e < s.length; e += 2) o.push(X$2(t, s[e])), a.push(s[e + 1]);
+	const u = [], c = ObjectValue.empty();
+	for (let e = o.length - 1; e >= 0; --e) if (!__PRIVATE_fieldMaskContains(u, o[e])) {
+		const t = o[e];
+		let n = a[e];
+		n = getModularInstance(n);
+		const r = _.childContextForFieldPath(t);
+		if (n instanceof __PRIVATE_DeleteFieldValueImpl) u.push(t);
+		else {
+			const e = __PRIVATE_parseData(n, r);
+			null != e && (u.push(t), c.set(t, e));
+		}
+	}
+	return new ParsedUpdateData(c, new FieldMask(u), _.fieldTransforms);
 }
 /**
 * Parse a "query value" (e.g. value in a where filter or a value in a cursor
@@ -45473,6 +45534,62 @@ var __PRIVATE_MultiTabManagerImpl = class {
 * limitations under the License.
 */
 /**
+* A write batch, used to perform multiple writes as a single atomic unit.
+*
+* A `WriteBatch` object can be acquired by calling {@link writeBatch}. It
+* provides methods for adding writes to the write batch. None of the writes
+* will be committed (or visible locally) until {@link WriteBatch.commit} is
+* called.
+*/
+var WriteBatch = class {
+	/** @hideconstructor */
+	constructor(e, t) {
+		this._firestore = e, this._commitHandler = t, this._mutations = [], this._committed = false, this._dataReader = da(e);
+	}
+	set(e, t, n) {
+		this._verifyNotCommitted();
+		const r = __PRIVATE_validateReference(e, this._firestore), s = __PRIVATE_applyFirestoreDataConverter(r.converter, t, n), a = __PRIVATE_parseSetData(this._dataReader, "WriteBatch.set", r._key, s, null !== r.converter, n);
+		return this._mutations.push(a.toMutation(r._key, Precondition.none())), this;
+	}
+	update(e, t, n, ...r) {
+		this._verifyNotCommitted();
+		const s = __PRIVATE_validateReference(e, this._firestore);
+		let a;
+		return a = "string" == typeof (t = getModularInstance(t)) || t instanceof FieldPath ? __PRIVATE_parseUpdateVarargs(this._dataReader, "WriteBatch.update", s._key, t, n, r) : __PRIVATE_parseUpdateData(this._dataReader, "WriteBatch.update", s._key, t), this._mutations.push(a.toMutation(s._key, Precondition.exists(true))), this;
+	}
+	/**
+	* Deletes the document referred to by the provided {@link DocumentReference}.
+	*
+	* @param documentRef - A reference to the document to be deleted.
+	* @returns This `WriteBatch` instance. Used for chaining method calls.
+	*/ delete(e) {
+		this._verifyNotCommitted();
+		const t = __PRIVATE_validateReference(e, this._firestore);
+		return this._mutations = this._mutations.concat(new __PRIVATE_DeleteMutation(t._key, Precondition.none())), this;
+	}
+	/**
+	* Commits all of the writes in this write batch as a single atomic unit.
+	*
+	* The result of these writes will only be reflected in document reads that
+	* occur after the returned promise resolves. If the client is offline, the
+	* write fails. If you would like to see local modifications or buffer writes
+	* until the client is online, use the full Firestore SDK.
+	*
+	* @returns A `Promise` resolved once all of the writes in the batch have been
+	* successfully written to the backend as an atomic unit (note that it won't
+	* resolve while you're offline).
+	*/ commit() {
+		return this._verifyNotCommitted(), this._committed = true, this._mutations.length > 0 ? this._commitHandler(this._mutations) : Promise.resolve();
+	}
+	_verifyNotCommitted() {
+		if (this._committed) throw new J$1(K$1.FAILED_PRECONDITION, "A write batch can no longer be used after commit() has been called.");
+	}
+};
+function __PRIVATE_validateReference(e, t) {
+	if ((e = getModularInstance(e)).firestore !== t) throw new J$1(K$1.INVALID_ARGUMENT, "Provided document reference is from a different Firestore instance.");
+	return e;
+}
+/**
 * @license
 * Copyright 2020 Google LLC
 *
@@ -45636,6 +45753,9 @@ function onSnapshot(e, ...t) {
 */ function __PRIVATE_convertToDocSnapshot(e, t, n) {
 	const r = n.docs.get(t._key);
 	return new DocumentSnapshot(e, new pa(e), t._key, r, new SnapshotMetadata(n.hasPendingWrites, n.fromCache), t.converter);
+}
+function writeBatch(e) {
+	return e = ua(e, fa), ha(e), new WriteBatch(e, ((t) => executeWrite(e, t)));
 }
 /**
 * @license
@@ -53411,6 +53531,54 @@ function subscribeToAllLocalesFirestore(onUpdate) {
 	}, (error) => {
 		console.error("Error subscribing to all locales:", error);
 	});
+}
+async function deleteLocalAndDataFromFirestore(rawCode) {
+	const code = normalizeLocalCode(rawCode);
+	if (!code || code === "COMPUFAST") return {
+		ok: false,
+		error: "No se puede eliminar la tienda principal COMPUFAST."
+	};
+	try {
+		const refsToDelete = [];
+		const [usersSnap, txSnap, ordersSnap] = await Promise.all([
+			getDocs(collection(db, USERS_COLLECTION)),
+			getDocs(collection(db, COLLECTION_NAME)),
+			getDocs(collection(db, ORDERS_COLLECTION))
+		]);
+		usersSnap.forEach((d) => {
+			if (belongsToLocal(d.data().localId, code)) refsToDelete.push(d.ref);
+		});
+		txSnap.forEach((d) => {
+			if (belongsToLocal(d.data().localId, code)) refsToDelete.push(d.ref);
+		});
+		ordersSnap.forEach((d) => {
+			if (belongsToLocal(d.data().localId, code)) refsToDelete.push(d.ref);
+		});
+		refsToDelete.push(doc(db, LOCALES_COLLECTION, code));
+		const BATCH_LIMIT = 450;
+		for (let i = 0; i < refsToDelete.length; i += BATCH_LIMIT) {
+			const batch = writeBatch(db);
+			const chunk = refsToDelete.slice(i, i + BATCH_LIMIT);
+			for (const ref of chunk) batch.delete(ref);
+			await batch.commit();
+		}
+		clearLocalStorageDataForLocal(code);
+		return {
+			ok: true,
+			deletedDocs: refsToDelete.length
+		};
+	} catch (error) {
+		console.error("Error deleting store local and data from Firestore:", error);
+		const msg = String(error?.message || "");
+		if (msg.toLowerCase().includes("permission")) return {
+			ok: false,
+			error: "Permiso denegado en Firestore al eliminar este negocio."
+		};
+		return {
+			ok: false,
+			error: msg || "No se pudo eliminar el negocio de la base de datos."
+		};
+	}
 }
 async function fetchGlobalAppConfig() {
 	try {
@@ -75589,7 +75757,7 @@ function le() {
 	}, t.allowFsRead = void 0, t.loadImageFile = t.loadFile;
 }(E.API), function(e) {
 	function r() {
-		return (i.html2canvas ? Promise.resolve(i.html2canvas) : __vitePreload(() => import("./html2canvas-BGt5SKW4.js").then((m) => /* @__PURE__ */ __toESM(m.default)), [])).catch(function(t) {
+		return (i.html2canvas ? Promise.resolve(i.html2canvas) : __vitePreload(() => import("./html2canvas-BYZByX7Y.js").then((m) => /* @__PURE__ */ __toESM(m.default)), [])).catch(function(t) {
 			return Promise.reject(/* @__PURE__ */ new Error("Could not load html2canvas: " + t));
 		}).then(function(t) {
 			return t.default ? t.default : t;
@@ -76756,7 +76924,7 @@ function le() {
 		ignoreAnimation: !0,
 		ignoreDimensions: !0
 	}, d = this;
-	return (i.canvg ? Promise.resolve(i.canvg) : __vitePreload(() => import("./index.es-yIjVbplX.js"), [])).catch(function(t) {
+	return (i.canvg ? Promise.resolve(i.canvg) : __vitePreload(() => import("./index.es-DZyxjplG.js"), [])).catch(function(t) {
 		return Promise.reject(/* @__PURE__ */ new Error("Could not load canvg: " + t));
 	}).then(function(t) {
 		return t.default ? t.default : t;
@@ -82139,7 +82307,10 @@ var SuperAdminPanel = ({ appBrandName, preAuthorizedEmail, onClose }) => {
 	const [savingConfig, setSavingConfig] = (0, import_react.useState)(false);
 	const [copiedCode, setCopiedCode] = (0, import_react.useState)(null);
 	const [statusNotice, setStatusNotice] = (0, import_react.useState)(null);
+	const [noticeIsError, setNoticeIsError] = (0, import_react.useState)(false);
 	const [sendingEmailId, setSendingEmailId] = (0, import_react.useState)(null);
+	const [confirmDeleteCode, setConfirmDeleteCode] = (0, import_react.useState)(null);
+	const [deletingCode, setDeletingCode] = (0, import_react.useState)(null);
 	const isAuthorized = authEmail === SUPER_ADMIN_EMAIL.toLowerCase();
 	(0, import_react.useEffect)(() => {
 		if (!isAuthorized) return;
@@ -82155,9 +82326,13 @@ var SuperAdminPanel = ({ appBrandName, preAuthorizedEmail, onClose }) => {
 		});
 		return () => unsub();
 	}, [isAuthorized]);
-	const showTempNotice = (msg) => {
+	const showTempNotice = (msg, isError = false) => {
 		setStatusNotice(msg);
-		setTimeout(() => setStatusNotice(null), 4e3);
+		setNoticeIsError(isError);
+		setTimeout(() => {
+			setStatusNotice(null);
+			setNoticeIsError(false);
+		}, 4500);
 	};
 	const handleDirectFirestoreLogin = async (e) => {
 		e.preventDefault();
@@ -82290,6 +82465,21 @@ var SuperAdminPanel = ({ appBrandName, preAuthorizedEmail, onClose }) => {
 			activatedAt: status === "activo" ? (/* @__PURE__ */ new Date()).toISOString() : local.activatedAt
 		});
 		showTempNotice(status === "activo" ? `¡Tienda ${local.name} ACTIVADA!` : status === "suspendido" ? `Tienda ${local.name} suspendida.` : `Tienda ${local.name} marcada como pendiente.`);
+	};
+	const handleDeleteLocal = async (local) => {
+		if (local.code === "COMPUFAST") {
+			showTempNotice("La tienda principal COMPUFAST no puede eliminarse.", true);
+			return;
+		}
+		setDeletingCode(local.code);
+		triggerHaptic(55);
+		const res = await deleteLocalAndDataFromFirestore(local.code);
+		setDeletingCode(null);
+		setConfirmDeleteCode(null);
+		if (res.ok) {
+			setLocales((prev) => prev.filter((item) => item.code !== local.code));
+			showTempNotice(`Negocio "${local.name}" (${local.code}) eliminado correctamente.`);
+		} else showTempNotice(res.error || "No se pudo eliminar el negocio.", true);
 	};
 	const handleSendActivationEmail = async (local) => {
 		if (!local.ownerEmail) {
@@ -82524,7 +82714,7 @@ var SuperAdminPanel = ({ appBrandName, preAuthorizedEmail, onClose }) => {
 			className: "flex-1 flex flex-col overflow-hidden",
 			children: [
 				statusNotice && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-					className: "mx-4 mt-3 py-2 px-3 rounded-xl bg-emerald-950/90 border border-emerald-700 text-emerald-200 text-xs font-semibold",
+					className: `mx-4 mt-3 py-2 px-3 rounded-xl border text-xs font-semibold ${noticeIsError ? "bg-rose-950/90 border-rose-700 text-rose-200" : "bg-emerald-950/90 border-emerald-700 text-emerald-200"}`,
 					children: statusNotice
 				}),
 				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("form", {
@@ -82675,16 +82865,58 @@ var SuperAdminPanel = ({ appBrandName, preAuthorizedEmail, onClose }) => {
 								}),
 								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 									className: "flex items-center gap-1.5 pt-0.5",
-									children: [status !== "activo" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-										type: "button",
-										onClick: () => handleSetStatus(loc, "activo"),
-										className: "flex-1 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold rounded-xl flex items-center justify-center gap-1 cursor-pointer",
-										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(CircleCheck, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Activar Directo" })]
-									}), status !== "suspendido" && loc.code !== "COMPUFAST" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-										type: "button",
-										onClick: () => handleSetStatus(loc, "suspendido"),
-										className: "flex-1 py-1.5 bg-rose-950 hover:bg-rose-900 border border-rose-800 text-rose-300 text-[11px] font-bold rounded-xl flex items-center justify-center gap-1 cursor-pointer",
-										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Ban, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Suspender" })]
+									children: [
+										status !== "activo" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+											type: "button",
+											onClick: () => handleSetStatus(loc, "activo"),
+											className: "flex-1 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold rounded-xl flex items-center justify-center gap-1 cursor-pointer",
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(CircleCheck, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Activar" })]
+										}),
+										status !== "suspendido" && loc.code !== "COMPUFAST" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+											type: "button",
+											onClick: () => handleSetStatus(loc, "suspendido"),
+											className: "flex-1 py-1.5 bg-amber-950/80 hover:bg-amber-900 border border-amber-800 text-amber-300 text-[11px] font-bold rounded-xl flex items-center justify-center gap-1 cursor-pointer",
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Ban, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Suspender" })]
+										}),
+										loc.code !== "COMPUFAST" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+											type: "button",
+											onClick: () => {
+												triggerHaptic(25);
+												setConfirmDeleteCode(confirmDeleteCode === loc.code ? null : loc.code);
+											},
+											disabled: deletingCode === loc.code,
+											className: "py-1.5 px-2.5 bg-rose-950 hover:bg-rose-900 border border-rose-800 text-rose-300 text-[11px] font-bold rounded-xl flex items-center justify-center gap-1 cursor-pointer shrink-0",
+											title: "Eliminar negocio registrado",
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Trash2, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Eliminar" })]
+										})
+									]
+								}),
+								confirmDeleteCode === loc.code && loc.code !== "COMPUFAST" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "bg-rose-950/70 border border-rose-700/80 rounded-xl p-2.5 flex flex-col gap-2",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+										className: "text-[11px] text-rose-200 font-semibold leading-snug",
+										children: [
+											"¿Eliminar definitivamente ",
+											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: loc.name }),
+											" (",
+											loc.code,
+											") junto con sus usuarios, movimientos y órdenes?"
+										]
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										className: "flex items-center justify-end gap-2",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+											type: "button",
+											onClick: () => setConfirmDeleteCode(null),
+											disabled: deletingCode === loc.code,
+											className: "px-3 py-1 bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-bold rounded-lg cursor-pointer",
+											children: "Cancelar"
+										}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+											type: "button",
+											onClick: () => handleDeleteLocal(loc),
+											disabled: deletingCode === loc.code,
+											className: "px-3 py-1 bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white text-[11px] font-black rounded-lg cursor-pointer",
+											children: deletingCode === loc.code ? "Eliminando..." : "Sí, eliminar"
+										})]
 									})]
 								})
 							]
