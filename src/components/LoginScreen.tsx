@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { User, StoreLocal } from '../types';
 import { normalizeLocalCode } from '../utils/storage';
+import { pickGoogleAccountWithPopup } from '../firebase';
 import {
   Wrench,
   Store,
@@ -15,6 +16,14 @@ import {
   Laptop,
   Printer,
   LogIn,
+  Mail,
+  Phone,
+  Eye,
+  EyeOff,
+  ShieldCheck,
+  HelpCircle,
+  Sparkles,
+  CheckCircle2,
 } from 'lucide-react';
 import { triggerHaptic } from '../utils/audioFeedback';
 
@@ -35,7 +44,26 @@ interface LoginScreenProps {
     name: string;
     adminName: string;
     adminPin: string;
+    ownerEmail: string;
+    ownerWhatsapp: string;
   }) => Promise<{ ok: boolean; message?: string }>;
+  onVerifyRecoveryWithGoogle: (data: {
+    storeCode: string;
+    username: string;
+  }) => Promise<{ ok: boolean; message?: string; matchedEmail?: string }>;
+  onRequestRecoveryCode: (data: {
+    storeCode: string;
+    username: string;
+    email: string;
+  }) => Promise<{ ok: boolean; message?: string; emailSent?: boolean }>;
+  onResetPasswordWithCode: (data: {
+    storeCode: string;
+    username: string;
+    recoveryCode?: string;
+    verifiedByGoogle?: boolean;
+    newPassword: string;
+  }) => Promise<{ ok: boolean; message?: string }>;
+  onOpenSuperAdmin: () => void;
 }
 
 export const LoginScreen: React.FC<LoginScreenProps> = ({
@@ -43,6 +71,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   onUpdateAppBrandName,
   onLoginWithCredentials,
   onCreateNewLocal,
+  onVerifyRecoveryWithGoogle,
+  onRequestRecoveryCode,
+  onResetPasswordWithCode,
+  onOpenSuperAdmin,
 }) => {
   // Primary Mode: 'login' ("Tengo una cuenta") or 'register' ("Registrar Tienda")
   const [mode, setMode] = useState<'login' | 'register'>('login');
@@ -55,16 +87,35 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   const [storeCode, setStoreCode] = useState('');
   const [usernameInput, setUsernameInput] = useState('');
   const [pinInput, setPinInput] = useState('');
+  const [showLoginPin, setShowLoginPin] = useState(false);
   const [loginLoading, setLoginLoading] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
+  const [loginSuccessMsg, setLoginSuccessMsg] = useState<string | null>(null);
 
   // Register Form ("Registrar Nueva Tienda / Taller") - 100% BLANK
   const [newLocalCode, setNewLocalCode] = useState('');
   const [newLocalName, setNewLocalName] = useState('');
   const [newAdminName, setNewAdminName] = useState('');
   const [newAdminPin, setNewAdminPin] = useState('');
+  const [showRegPin, setShowRegPin] = useState(false);
+  const [ownerEmail, setOwnerEmail] = useState('');
+  const [ownerWhatsapp, setOwnerWhatsapp] = useState('');
+  const [pickingGoogleEmail, setPickingGoogleEmail] = useState(false);
   const [registerLoading, setRegisterLoading] = useState(false);
   const [registerError, setRegisterError] = useState<string | null>(null);
+
+  // Password / PIN Recovery Modal
+  const [isRecoveryOpen, setIsRecoveryOpen] = useState(false);
+  const [recStoreCode, setRecStoreCode] = useState('');
+  const [recUsername, setRecUsername] = useState('');
+  const [recEmail, setRecEmail] = useState('');
+  const [recCode, setRecCode] = useState('');
+  const [recNewPassword, setRecNewPassword] = useState('');
+  const [showRecPass, setShowRecPass] = useState(false);
+  const [recStage, setRecStage] = useState<'identify' | 'code_sent' | 'google_verified'>('identify');
+  const [recLoading, setRecLoading] = useState(false);
+  const [recError, setRecError] = useState<string | null>(null);
+  const [recNotice, setRecNotice] = useState<string | null>(null);
 
   useEffect(() => {
     setBrandInput(appBrandName);
@@ -78,11 +129,32 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     triggerHaptic(30);
   };
 
+  const handlePickGoogleEmail = async () => {
+    setPickingGoogleEmail(true);
+    setRegisterError(null);
+    triggerHaptic(25);
+    try {
+      const account = await pickGoogleAccountWithPopup();
+      setOwnerEmail(account.email);
+      if (!newAdminName.trim() && account.displayName) {
+        setNewAdminName(account.displayName);
+      }
+      triggerHaptic(45);
+    } catch (err: any) {
+      setRegisterError(
+        err?.message ||
+          'No se pudo abrir el selector de Google. Puedes escribir tu correo manualmente.'
+      );
+    } finally {
+      setPickingGoogleEmail(false);
+    }
+  };
+
   const handleDirectLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanedStore = normalizeLocalCode(storeCode);
     const cleanedUser = usernameInput.trim();
-    const cleanedPin = pinInput.replace(/\D/g, '');
+    const cleanedPin = pinInput.trim();
 
     if (!storeCode.trim() || cleanedStore.length < 2) {
       setLoginError('Ingresa el Código de tu Tienda o Local');
@@ -92,13 +164,14 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       setLoginError('Ingresa tu Usuario');
       return;
     }
-    if (cleanedPin.length !== 4) {
-      setLoginError('Ingresa tu Clave PIN de 4 dígitos');
+    if (cleanedPin.length < 4) {
+      setLoginError('Ingresa tu Clave o PIN (mínimo 4 caracteres)');
       return;
     }
 
     setLoginLoading(true);
     setLoginError(null);
+    setLoginSuccessMsg(null);
     triggerHaptic(35);
 
     const res = await onLoginWithCredentials({
@@ -119,7 +192,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     const cleanedCode = normalizeLocalCode(newLocalCode);
     const cleanedName = newLocalName.trim();
     const cleanedAdmin = newAdminName.trim();
-    const cleanedPin = newAdminPin.replace(/\D/g, '');
+    const cleanedPin = newAdminPin.trim();
+    const cleanedEmail = ownerEmail.trim().toLowerCase();
+    const cleanedWa = ownerWhatsapp.trim();
 
     if (!newLocalCode.trim() || cleanedCode.length < 3) {
       setRegisterError('El Código de Tienda debe tener al menos 3 letras o números');
@@ -129,12 +204,16 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       setRegisterError('Ingresa el nombre comercial de tu tienda o taller');
       return;
     }
+    if (!cleanedEmail || !cleanedEmail.includes('@')) {
+      setRegisterError('Elige tu correo de Google del celular o escribe un correo válido');
+      return;
+    }
     if (!cleanedAdmin) {
       setRegisterError('Ingresa tu usuario o nombre de Administrador');
       return;
     }
-    if (cleanedPin.length !== 4) {
-      setRegisterError('La clave PIN debe tener exactamente 4 números');
+    if (cleanedPin.length < 6 || cleanedPin.length > 32) {
+      setRegisterError('Crea una contraseña segura de al menos 6 caracteres');
       return;
     }
 
@@ -147,12 +226,136 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       name: cleanedName,
       adminName: cleanedAdmin,
       adminPin: cleanedPin,
+      ownerEmail: cleanedEmail,
+      ownerWhatsapp: cleanedWa,
     });
     setRegisterLoading(false);
 
     if (!res.ok) {
       triggerHaptic(80);
       setRegisterError(res.message || 'No se pudo registrar la tienda');
+    }
+  };
+
+  const openRecoveryModal = () => {
+    triggerHaptic(25);
+    setRecStoreCode(storeCode);
+    setRecUsername(usernameInput);
+    setRecEmail('');
+    setRecCode('');
+    setRecNewPassword('');
+    setRecStage('identify');
+    setRecError(null);
+    setRecNotice(null);
+    setIsRecoveryOpen(true);
+  };
+
+  const handleVerifyWithGoogle = async () => {
+    const cleanedStore = normalizeLocalCode(recStoreCode);
+    const cleanedUser = recUsername.trim();
+    if (!recStoreCode.trim() || cleanedStore.length < 2 || !cleanedUser) {
+      setRecError('Primero ingresa tu Código de Tienda y tu Usuario.');
+      return;
+    }
+
+    setRecLoading(true);
+    setRecError(null);
+    setRecNotice(null);
+    triggerHaptic(30);
+
+    const res = await onVerifyRecoveryWithGoogle({
+      storeCode: cleanedStore,
+      username: cleanedUser,
+    });
+
+    setRecLoading(false);
+    if (res.ok) {
+      triggerHaptic(60);
+      setRecStage('google_verified');
+      setRecNotice(
+        `¡Identidad verificada con Google (${res.matchedEmail})! Crea tu nueva clave abajo.`
+      );
+    } else {
+      triggerHaptic(80);
+      setRecError(res.message || 'No se pudo verificar con Google.');
+    }
+  };
+
+  const handleSendRecoveryEmail = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanedStore = normalizeLocalCode(recStoreCode);
+    const cleanedUser = recUsername.trim();
+    const cleanedEmail = recEmail.trim().toLowerCase();
+
+    if (!recStoreCode.trim() || !cleanedUser) {
+      setRecError('Ingresa tu Código de Tienda y tu Usuario.');
+      return;
+    }
+    if (!cleanedEmail || !cleanedEmail.includes('@')) {
+      setRecError('Ingresa tu correo registrado para recibir el código.');
+      return;
+    }
+
+    setRecLoading(true);
+    setRecError(null);
+    setRecNotice(null);
+    triggerHaptic(30);
+
+    const res = await onRequestRecoveryCode({
+      storeCode: cleanedStore,
+      username: cleanedUser,
+      email: cleanedEmail,
+    });
+
+    setRecLoading(false);
+    if (res.ok) {
+      triggerHaptic(55);
+      setRecStage('code_sent');
+      setRecNotice(`Enviamos un código de 6 dígitos a ${cleanedEmail}.`);
+    } else {
+      triggerHaptic(80);
+      setRecError(res.message || 'No se pudo enviar el código de recuperación.');
+    }
+  };
+
+  const handleConfirmPasswordReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanedStore = normalizeLocalCode(recStoreCode);
+    const cleanedUser = recUsername.trim();
+    const cleanedNewPass = recNewPassword.trim();
+
+    if (cleanedNewPass.length < 6 || cleanedNewPass.length > 32) {
+      setRecError('La nueva contraseña debe tener al menos 6 caracteres.');
+      return;
+    }
+    if (recStage === 'code_sent' && recCode.trim().length < 4) {
+      setRecError('Ingresa el código de 6 dígitos recibido en tu correo.');
+      return;
+    }
+
+    setRecLoading(true);
+    setRecError(null);
+
+    const res = await onResetPasswordWithCode({
+      storeCode: cleanedStore,
+      username: cleanedUser,
+      recoveryCode: recStage === 'code_sent' ? recCode.trim() : undefined,
+      verifiedByGoogle: recStage === 'google_verified',
+      newPassword: cleanedNewPass,
+    });
+
+    setRecLoading(false);
+    if (res.ok) {
+      triggerHaptic(70);
+      setIsRecoveryOpen(false);
+      setStoreCode(cleanedStore);
+      setUsernameInput(cleanedUser);
+      setPinInput('');
+      setLoginError(null);
+      setLoginSuccessMsg('¡Clave restablecida! Ya puedes ingresar con tu nueva contraseña.');
+    } else {
+      triggerHaptic(80);
+      setRecError(res.message || 'No se pudo cambiar la contraseña.');
     }
   };
 
@@ -265,21 +468,26 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       {/* Main Content Card */}
       <div className="flex-1 flex flex-col justify-center my-auto py-2">
         {mode === 'login' ? (
-          /* VIEW 1: TENGO UNA CUENTA (100% Blank & Private: Store Code + Username + PIN) */
+          /* VIEW 1: TENGO UNA CUENTA (100% Blank & Private: Store Code + Username + Password/PIN) */
           <div className="bg-slate-900/95 border border-slate-800 rounded-3xl p-4 shadow-2xl flex flex-col gap-3">
             <div className="flex items-center gap-2 border-b border-slate-800 pb-2.5">
               <div className="w-8 h-8 rounded-xl bg-sky-950 border border-sky-700/60 flex items-center justify-center text-sky-400">
                 <KeyRound className="w-4 h-4" />
               </div>
               <div>
-                <h2 className="text-sm font-bold text-white">
-                  Iniciar Sesión
-                </h2>
+                <h2 className="text-sm font-bold text-white">Iniciar Sesión</h2>
                 <p className="text-[10px] text-slate-400">
                   Ingresa tu código de tienda, usuario y clave
                 </p>
               </div>
             </div>
+
+            {loginSuccessMsg && (
+              <div className="bg-emerald-950/90 border border-emerald-700 text-emerald-200 text-xs py-2 px-3 rounded-xl flex items-center gap-2 font-semibold">
+                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                <span>{loginSuccessMsg}</span>
+              </div>
+            )}
 
             <form
               onSubmit={handleDirectLoginSubmit}
@@ -330,27 +538,48 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 </div>
               </div>
 
-              {/* 3. PIN Password (Blank) */}
+              {/* 3. Password or PIN (Blank) */}
               <div>
-                <label className="text-[10px] font-bold text-emerald-400 uppercase tracking-wider block mb-1">
-                  3. Clave PIN (4 dígitos)
-                </label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-[10px] font-bold text-emerald-400 uppercase tracking-wider">
+                    3. Contraseña o PIN
+                  </label>
+                  <button
+                    type="button"
+                    onClick={openRecoveryModal}
+                    className="text-[10px] font-bold text-sky-400 hover:text-sky-300 inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <HelpCircle className="w-3 h-3" />
+                    <span>¿Olvidaste tu clave?</span>
+                  </button>
+                </div>
                 <div className="relative flex items-center">
                   <KeyRound className="w-4 h-4 text-emerald-400 absolute left-3 pointer-events-none" />
                   <input
-                    type="password"
-                    inputMode="numeric"
-                    maxLength={4}
+                    type={showLoginPin ? 'text' : 'password'}
+                    maxLength={32}
                     required
                     autoComplete="new-password"
                     value={pinInput}
                     onChange={(e) => {
-                      setPinInput(e.target.value.replace(/\D/g, '').slice(0, 4));
+                      setPinInput(e.target.value);
                       setLoginError(null);
                     }}
-                    placeholder="••••"
-                    className="w-full bg-slate-950 text-amber-300 font-mono font-black tracking-[0.4em] text-sm pl-9 pr-3 py-2.5 rounded-xl border border-slate-800 focus:outline-none focus:border-sky-500"
+                    placeholder="Ingresa tu contraseña o PIN"
+                    className="w-full bg-slate-950 text-amber-300 font-mono font-bold tracking-wider text-xs pl-9 pr-10 py-2.5 rounded-xl border border-slate-800 focus:outline-none focus:border-sky-500"
                   />
+                  <button
+                    type="button"
+                    onClick={() => setShowLoginPin(!showLoginPin)}
+                    className="absolute right-2.5 text-slate-400 hover:text-white p-1 cursor-pointer"
+                    title={showLoginPin ? 'Ocultar clave' : 'Ver clave'}
+                  >
+                    {showLoginPin ? (
+                      <EyeOff className="w-4 h-4" />
+                    ) : (
+                      <Eye className="w-4 h-4" />
+                    )}
+                  </button>
                 </div>
               </div>
 
@@ -398,7 +627,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   Registrar Nueva Tienda / Taller
                 </h2>
                 <p className="text-[10px] text-slate-400">
-                  Crea tu código privado, usuario administrador y clave
+                  Recibirás tus datos en tu correo · Estado inicial: Pendiente
                 </p>
               </div>
             </div>
@@ -415,6 +644,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 <input
                   type="text"
                   required
+                  maxLength={64}
                   autoComplete="off"
                   value={newLocalCode}
                   onChange={(e) =>
@@ -422,8 +652,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                       e.target.value.toUpperCase().replace(/[^A-Z0-9\-_]/g, '')
                     )
                   }
-                  placeholder="Escribe un código único para tu tienda"
-                  className="w-full bg-slate-950 text-amber-300 font-mono font-black uppercase text-xs px-3 py-2.5 rounded-xl border border-slate-800 focus:outline-none focus:border-amber-500"
+                  placeholder="Ej: TECNICENTRO01"
+                  className="w-full bg-slate-950 text-amber-300 font-mono font-black uppercase text-xs px-3 py-2 rounded-xl border border-slate-800 focus:outline-none focus:border-amber-500"
                 />
               </div>
 
@@ -434,46 +664,113 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 <input
                   type="text"
                   required
+                  maxLength={120}
                   autoComplete="off"
                   value={newLocalName}
                   onChange={(e) => setNewLocalName(e.target.value)}
                   placeholder="Escribe el nombre de tu negocio"
-                  className="w-full bg-slate-950 text-white text-xs px-3 py-2.5 rounded-xl border border-slate-800 focus:outline-none focus:border-sky-500 font-semibold"
+                  className="w-full bg-slate-950 text-white text-xs px-3 py-2 rounded-xl border border-slate-800 focus:outline-none focus:border-sky-500 font-semibold"
                 />
               </div>
 
+              {/* 3. Phone Google Email Picker + Editable Email */}
+              <div className="bg-slate-950/70 border border-sky-900/60 rounded-2xl p-2.5 flex flex-col gap-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-bold text-sky-400 uppercase">
+                    3. Tu Correo (Para bienvenida y recuperar clave)
+                  </span>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handlePickGoogleEmail}
+                  disabled={pickingGoogleEmail}
+                  className="w-full py-2 px-3 bg-slate-800 hover:bg-slate-700 border border-sky-600/60 text-sky-200 text-[11px] font-bold rounded-xl flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+                  <span>
+                    {pickingGoogleEmail
+                      ? 'Abriendo cuentas del celular...'
+                      : 'Elegir correo del celular (Google)'}
+                  </span>
+                </button>
+
+                <div className="relative flex items-center">
+                  <Mail className="w-3.5 h-3.5 text-sky-400 absolute left-3 pointer-events-none" />
+                  <input
+                    type="email"
+                    required
+                    maxLength={150}
+                    value={ownerEmail}
+                    onChange={(e) => setOwnerEmail(e.target.value)}
+                    placeholder="tu_correo@gmail.com"
+                    className="w-full bg-slate-950 text-white text-xs pl-8 pr-3 py-2 rounded-xl border border-slate-800 focus:outline-none focus:border-sky-500"
+                  />
+                </div>
+              </div>
+
+              {/* 4. WhatsApp Number */}
+              <div>
+                <label className="text-[10px] font-bold text-emerald-400 uppercase block mb-1">
+                  4. WhatsApp de Contacto (Para enviarte tu código)
+                </label>
+                <div className="relative flex items-center">
+                  <Phone className="w-3.5 h-3.5 text-emerald-400 absolute left-3 pointer-events-none" />
+                  <input
+                    type="tel"
+                    maxLength={40}
+                    value={ownerWhatsapp}
+                    onChange={(e) => setOwnerWhatsapp(e.target.value)}
+                    placeholder="Ej: 987654321"
+                    className="w-full bg-slate-950 text-white text-xs pl-8 pr-3 py-2 rounded-xl border border-slate-800 focus:outline-none focus:border-emerald-500"
+                  />
+                </div>
+              </div>
+
+              {/* 5. Admin Username + Stronger Password */}
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label className="text-[10px] font-bold text-sky-400 uppercase block mb-1">
-                    3. Usuario (Admin)
+                    5. Usuario (Admin)
                   </label>
                   <input
                     type="text"
                     required
+                    maxLength={100}
                     autoComplete="off"
                     value={newAdminName}
                     onChange={(e) => setNewAdminName(e.target.value)}
                     placeholder="Tu usuario"
-                    className="w-full bg-slate-950 text-white text-xs px-3 py-2.5 rounded-xl border border-slate-800 focus:outline-none focus:border-sky-500 font-semibold"
+                    className="w-full bg-slate-950 text-white text-xs px-3 py-2 rounded-xl border border-slate-800 focus:outline-none focus:border-sky-500 font-semibold"
                   />
                 </div>
                 <div>
                   <label className="text-[10px] font-bold text-emerald-400 uppercase block mb-1">
-                    4. Clave PIN (4 dígitos)
+                    6. Clave (Mín. 6 caract.)
                   </label>
-                  <input
-                    type="password"
-                    inputMode="numeric"
-                    maxLength={4}
-                    required
-                    autoComplete="new-password"
-                    value={newAdminPin}
-                    onChange={(e) =>
-                      setNewAdminPin(e.target.value.replace(/\D/g, '').slice(0, 4))
-                    }
-                    placeholder="••••"
-                    className="w-full bg-slate-950 text-amber-300 font-mono font-black tracking-widest text-xs px-3 py-2.5 rounded-xl border border-slate-800 focus:outline-none focus:border-sky-500"
-                  />
+                  <div className="relative flex items-center">
+                    <input
+                      type={showRegPin ? 'text' : 'password'}
+                      maxLength={32}
+                      required
+                      autoComplete="new-password"
+                      value={newAdminPin}
+                      onChange={(e) => setNewAdminPin(e.target.value)}
+                      placeholder="••••••"
+                      className="w-full bg-slate-950 text-amber-300 font-mono font-bold text-xs pl-2.5 pr-8 py-2 rounded-xl border border-slate-800 focus:outline-none focus:border-sky-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowRegPin(!showRegPin)}
+                      className="absolute right-2 text-slate-400 hover:text-white cursor-pointer"
+                    >
+                      {showRegPin ? (
+                        <EyeOff className="w-3.5 h-3.5" />
+                      ) : (
+                        <Eye className="w-3.5 h-3.5" />
+                      )}
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -511,12 +808,193 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         )}
       </div>
 
-      {/* Footer Info */}
-      <div className="text-center pt-1 pb-1">
+      {/* Footer Info + Discrete Super-Admin Button */}
+      <div className="text-center pt-1 pb-1 flex flex-col items-center gap-1.5">
         <p className="text-[10px] text-slate-500">
           Acceso privado · Ingresa tus credenciales para acceder a tu tienda.
         </p>
+        <button
+          type="button"
+          onClick={onOpenSuperAdmin}
+          className="inline-flex items-center gap-1 text-[10px] font-semibold text-slate-600 hover:text-amber-400 transition-colors cursor-pointer py-0.5 px-2 rounded-lg"
+        >
+          <ShieldCheck className="w-3 h-3" />
+          <span>Panel Super-Admin</span>
+        </button>
       </div>
+
+      {/* Password / PIN Recovery Modal */}
+      {isRecoveryOpen && (
+        <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-slate-900 border border-slate-800 rounded-3xl p-5 max-w-sm w-full shadow-2xl my-auto flex flex-col gap-3">
+            <div className="flex items-center justify-between border-b border-slate-800 pb-2.5">
+              <div className="flex items-center gap-2">
+                <KeyRound className="w-4 h-4 text-sky-400" />
+                <h3 className="text-sm font-bold text-white">Recuperar Contraseña</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsRecoveryOpen(false)}
+                className="text-slate-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {recNotice && (
+              <div className="bg-emerald-950/80 border border-emerald-700 text-emerald-200 text-xs py-2 px-3 rounded-xl font-medium">
+                {recNotice}
+              </div>
+            )}
+
+            {recError && (
+              <div className="bg-rose-950/90 border border-rose-800 text-rose-300 text-xs py-2 px-3 rounded-xl font-semibold text-center">
+                {recError}
+              </div>
+            )}
+
+            {recStage === 'identify' ? (
+              <div className="flex flex-col gap-3">
+                <div>
+                  <label className="text-[10px] font-bold text-amber-400 uppercase block mb-1">
+                    Código de Tienda
+                  </label>
+                  <input
+                    type="text"
+                    value={recStoreCode}
+                    onChange={(e) => setRecStoreCode(e.target.value.toUpperCase())}
+                    placeholder="Código de tu tienda"
+                    className="w-full bg-slate-950 text-amber-300 font-mono font-bold uppercase text-xs px-3 py-2 rounded-xl border border-slate-800 focus:outline-none focus:border-sky-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-[10px] font-bold text-sky-400 uppercase block mb-1">
+                    Usuario
+                  </label>
+                  <input
+                    type="text"
+                    value={recUsername}
+                    onChange={(e) => setRecUsername(e.target.value)}
+                    placeholder="Tu usuario"
+                    className="w-full bg-slate-950 text-white text-xs px-3 py-2 rounded-xl border border-slate-800 focus:outline-none focus:border-sky-500"
+                  />
+                </div>
+
+                {/* Option 1: Instant Google Account Verification */}
+                <button
+                  type="button"
+                  onClick={handleVerifyWithGoogle}
+                  disabled={recLoading}
+                  className="w-full py-2.5 px-3 bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white text-xs font-bold rounded-xl flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <Sparkles className="w-4 h-4 text-amber-300" />
+                  <span>
+                    {recLoading ? 'Verificando...' : 'Verificar con mi Google del celular'}
+                  </span>
+                </button>
+
+                <div className="relative flex items-center justify-center my-1">
+                  <div className="border-t border-slate-800 w-full" />
+                  <span className="bg-slate-900 px-2 text-[10px] text-slate-500 uppercase">
+                    o recibe un código
+                  </span>
+                  <div className="border-t border-slate-800 w-full" />
+                </div>
+
+                {/* Option 2: 6-Digit Email Recovery Code */}
+                <form onSubmit={handleSendRecoveryEmail} className="flex flex-col gap-2">
+                  <input
+                    type="email"
+                    value={recEmail}
+                    onChange={(e) => setRecEmail(e.target.value)}
+                    placeholder="Tu correo registrado (@gmail.com)"
+                    className="w-full bg-slate-950 text-white text-xs px-3 py-2 rounded-xl border border-slate-800 focus:outline-none focus:border-sky-500"
+                  />
+                  <button
+                    type="submit"
+                    disabled={recLoading}
+                    className="w-full py-2 px-3 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sky-300 text-xs font-bold rounded-xl flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Mail className="w-3.5 h-3.5" />
+                    <span>Enviar código de recuperación por correo</span>
+                  </button>
+                </form>
+              </div>
+            ) : (
+              /* Stage 2: Set New Password (via Email Code OR Verified Google) */
+              <form onSubmit={handleConfirmPasswordReset} className="flex flex-col gap-3">
+                {recStage === 'code_sent' && (
+                  <div>
+                    <label className="text-[10px] font-bold text-amber-400 uppercase block mb-1">
+                      Código de 6 dígitos recibido
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={10}
+                      required
+                      value={recCode}
+                      onChange={(e) => setRecCode(e.target.value.trim())}
+                      placeholder="Ej: 482910"
+                      className="w-full bg-slate-950 text-amber-300 font-mono font-black tracking-[0.3em] text-sm px-3 py-2 rounded-xl border border-slate-800 focus:outline-none focus:border-sky-500 text-center"
+                    />
+                  </div>
+                )}
+
+                <div>
+                  <label className="text-[10px] font-bold text-emerald-400 uppercase block mb-1">
+                    Nueva Contraseña Segura (Mín. 6 caracteres)
+                  </label>
+                  <div className="relative flex items-center">
+                    <input
+                      type={showRecPass ? 'text' : 'password'}
+                      maxLength={32}
+                      required
+                      value={recNewPassword}
+                      onChange={(e) => setRecNewPassword(e.target.value)}
+                      placeholder="Crea tu nueva clave"
+                      className="w-full bg-slate-950 text-white font-mono font-bold text-xs pl-3 pr-9 py-2.5 rounded-xl border border-slate-800 focus:outline-none focus:border-emerald-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowRecPass(!showRecPass)}
+                      className="absolute right-2.5 text-slate-400 hover:text-white cursor-pointer"
+                    >
+                      {showRecPass ? (
+                        <EyeOff className="w-4 h-4" />
+                      ) : (
+                        <Eye className="w-4 h-4" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRecStage('identify');
+                      setRecError(null);
+                      setRecNotice(null);
+                    }}
+                    className="px-3 py-2 text-xs text-slate-400 hover:text-white cursor-pointer"
+                  >
+                    Atrás
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={recLoading}
+                    className="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-black text-xs uppercase rounded-xl cursor-pointer"
+                  >
+                    {recLoading ? 'Guardando...' : 'Guardar Nueva Clave'}
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 };

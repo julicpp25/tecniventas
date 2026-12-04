@@ -2,7 +2,7 @@
   "entities": {
     "StoreLocal": {
       "title": "StoreLocal",
-      "description": "Independent store, branch, or repair shop identified by a unique private code",
+      "description": "Independent store, branch, or repair shop identified by a unique private code with commercial licensing and custom order text",
       "type": "object",
       "properties": {
         "id": {
@@ -22,9 +22,53 @@
         "createdAt": {
           "type": "string",
           "maxLength": 64
+        },
+        "ownerEmail": {
+          "type": "string",
+          "maxLength": 150
+        },
+        "ownerWhatsapp": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "licenseStatus": {
+          "type": "string",
+          "enum": ["pendiente", "activo", "suspendido"]
+        },
+        "activationCode": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "activatedAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "customOrderText": {
+          "type": "string",
+          "maxLength": 1000
         }
       },
       "required": ["id", "code", "name", "createdAt"]
+    },
+    "GlobalAppConfig": {
+      "title": "GlobalAppConfig",
+      "description": "Super-Admin global settings such as support WhatsApp contact",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "supportWhatsapp": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "updatedAt": {
+          "type": "string",
+          "maxLength": 64
+        }
+      },
+      "required": ["id", "supportWhatsapp"]
     },
     "User": {
       "title": "User",
@@ -49,9 +93,8 @@
         },
         "pin": {
           "type": "string",
-          "maxLength": 4,
           "minLength": 4,
-          "pattern": "^[0-9]{4}$"
+          "maxLength": 32
         },
         "role": {
           "type": "string",
@@ -63,6 +106,18 @@
         },
         "active": {
           "type": "boolean"
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 150
+        },
+        "recoveryCode": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "recoveryExpiresAt": {
+          "type": "string",
+          "maxLength": 64
         }
       },
       "required": ["id", "localId", "name", "username", "pin", "role"]
@@ -223,7 +278,11 @@
   "firestore": {
     "/locales/{localCode}": {
       "schema": "StoreLocal",
-      "description": "Registered independent stores and repair workshops"
+      "description": "Registered independent stores and repair workshops with licensing state"
+    },
+    "/app_config/{configId}": {
+      "schema": "GlobalAppConfig",
+      "description": "Global Super-Admin settings for support contact"
     },
     "/users/{userId}": {
       "schema": "User",

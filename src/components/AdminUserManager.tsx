@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { User, Role, StoreLocal } from '../types';
 import { triggerHaptic } from '../utils/audioFeedback';
+import { MANDATORY_LEGAL_TEXT } from '../utils/orderPdfGenerator';
 import {
   UserPlus,
   Edit2,
@@ -14,6 +15,9 @@ import {
   EyeOff,
   Store,
   MessageCircle,
+  Mail,
+  FileText,
+  RotateCcw,
 } from 'lucide-react';
 
 interface AdminUserManagerProps {
@@ -25,6 +29,7 @@ interface AdminUserManagerProps {
   onDeleteUser: (userId: string) => Promise<void>;
   onUpdateLocalName?: (newName: string) => Promise<void>;
   onUpdateAppBrandName?: (newBrand: string) => void;
+  onUpdateCustomOrderText?: (newText: string) => Promise<void>;
 }
 
 const USER_COLORS = [
@@ -47,6 +52,7 @@ export const AdminUserManager: React.FC<AdminUserManagerProps> = ({
   onDeleteUser,
   onUpdateLocalName,
   onUpdateAppBrandName,
+  onUpdateCustomOrderText,
 }) => {
   const [editingUser, setEditingUser] = useState<User | null>(null);
   const [isCreating, setIsCreating] = useState(false);
@@ -54,14 +60,19 @@ export const AdminUserManager: React.FC<AdminUserManagerProps> = ({
   const [showPins, setShowPins] = useState<Record<string, boolean>>({});
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
-  // Editing Local Name & Welcome Brand Name modal state
+  // Editing Local Name, Welcome Brand Name & Custom Order Text modal state
   const [isEditingLocalName, setIsEditingLocalName] = useState(false);
   const [localNameInput, setLocalNameInput] = useState(activeLocal.name);
   const [brandNameInput, setBrandNameInput] = useState(appBrandName);
+  const [customOrderTextInput, setCustomOrderTextInput] = useState(
+    activeLocal.customOrderText || MANDATORY_LEGAL_TEXT
+  );
 
   // Form states
   const [name, setName] = useState('');
   const [pin, setPin] = useState('');
+  const [showFormPin, setShowFormPin] = useState(false);
+  const [email, setEmail] = useState('');
   const [role, setRole] = useState<Role>('tecnico');
   const [color, setColor] = useState(USER_COLORS[1]);
   const [active, setActive] = useState(true);
@@ -73,6 +84,8 @@ export const AdminUserManager: React.FC<AdminUserManagerProps> = ({
     setIsCreating(true);
     setName('');
     setPin('');
+    setShowFormPin(false);
+    setEmail('');
     setRole('tecnico');
     setColor(USER_COLORS[users.length % USER_COLORS.length]);
     setActive(true);
@@ -85,6 +98,8 @@ export const AdminUserManager: React.FC<AdminUserManagerProps> = ({
     setEditingUser(u);
     setName(u.name);
     setPin(u.pin);
+    setShowFormPin(false);
+    setEmail(u.email || '');
     setRole(u.role);
     setColor(u.color || USER_COLORS[0]);
     setActive(u.active !== false);
@@ -100,14 +115,19 @@ export const AdminUserManager: React.FC<AdminUserManagerProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanName = name.trim();
-    const cleanPin = pin.replace(/\D/g, '');
+    const cleanPin = pin.trim();
+    const cleanEmail = email.trim().toLowerCase();
 
     if (!cleanName) {
       setErrorMsg('Ingresa el nombre del usuario o técnico');
       return;
     }
-    if (cleanPin.length !== 4) {
-      setErrorMsg('La clave PIN debe tener exactamente 4 números');
+    if (cleanPin.length < 4 || cleanPin.length > 32) {
+      setErrorMsg('La clave debe tener entre 4 y 32 caracteres (recomendado 6 o más)');
+      return;
+    }
+    if (cleanEmail && (!cleanEmail.includes('@') || cleanEmail.length > 150)) {
+      setErrorMsg('Ingresa un correo válido para recuperación');
       return;
     }
 
@@ -122,6 +142,7 @@ export const AdminUserManager: React.FC<AdminUserManagerProps> = ({
       role,
       color,
       active,
+      ...(cleanEmail ? { email: cleanEmail } : {}),
     };
 
     triggerHaptic(50);
@@ -145,14 +166,18 @@ export const AdminUserManager: React.FC<AdminUserManagerProps> = ({
     e.preventDefault();
     const clean = localNameInput.trim();
     const cleanBrand = brandNameInput.trim() || 'TecniControl 360';
+    const cleanOrderText = customOrderTextInput.trim().slice(0, 1000) || MANDATORY_LEGAL_TEXT;
     if (!clean || !onUpdateLocalName) return;
     triggerHaptic(40);
     await onUpdateLocalName(clean);
     if (onUpdateAppBrandName) {
       onUpdateAppBrandName(cleanBrand);
     }
+    if (onUpdateCustomOrderText) {
+      await onUpdateCustomOrderText(cleanOrderText);
+    }
     setIsEditingLocalName(false);
-    setStatusMsg(`¡Nombres actualizados correctamente!`);
+    setStatusMsg('¡Configuración de tienda y orden actualizada!');
     setTimeout(() => setStatusMsg(null), 3000);
   };
 
@@ -163,7 +188,7 @@ export const AdminUserManager: React.FC<AdminUserManagerProps> = ({
   const adminsCount = users.filter((u) => u.role === 'admin' && u.active !== false).length;
 
   const inviteWhatsAppUrl = `https://wa.me/?text=${encodeURIComponent(
-    `Hola, para ingresar al sistema *${appBrandName}* de *${activeLocal.name}* en tu celular:\n1. Abre la app y toca "Tengo una cuenta"\n2. Código de Tienda: *${activeLocal.code}*\n3. Escribe tu usuario e ingresa tu clave PIN de 4 dígitos.`
+    `Hola, para ingresar al sistema *${appBrandName}* de *${activeLocal.name}* en tu celular:\n1. Abre la app y toca "Tengo una cuenta"\n2. Código de Tienda: *${activeLocal.code}*\n3. Escribe tu usuario e ingresa tu clave.`
   )}`;
 
   return (
@@ -217,12 +242,13 @@ export const AdminUserManager: React.FC<AdminUserManagerProps> = ({
                 onClick={() => {
                   setLocalNameInput(activeLocal.name);
                   setBrandNameInput(appBrandName);
+                  setCustomOrderTextInput(activeLocal.customOrderText || MANDATORY_LEGAL_TEXT);
                   setIsEditingLocalName(true);
                 }}
                 className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-sky-300 text-[11px] font-bold rounded-lg border border-slate-700 flex items-center gap-1 cursor-pointer"
               >
                 <Edit2 className="w-3 h-3" />
-                <span>Cambiar Nombre</span>
+                <span>Personalizar</span>
               </button>
             )}
           </div>
@@ -295,20 +321,20 @@ export const AdminUserManager: React.FC<AdminUserManagerProps> = ({
                       )}
                     </div>
 
-                    {/* PIN Row */}
+                    {/* Clave / PIN Row */}
                     <div className="flex items-center gap-2 mt-1 text-xs">
                       <span className="text-[11px] text-slate-400 flex items-center gap-1">
                         <KeyRound className="w-3 h-3 text-amber-400" />
-                        PIN:
+                        Clave:
                       </span>
-                      <span className="font-mono font-bold text-amber-300 tracking-widest bg-slate-950 px-2 py-0.5 rounded border border-slate-800">
-                        {isPinVisible ? u.pin : '••••'}
+                      <span className="font-mono font-bold text-amber-300 tracking-wider bg-slate-950 px-2 py-0.5 rounded border border-slate-800 max-w-[120px] truncate">
+                        {isPinVisible ? u.pin : '••••••'}
                       </span>
                       <button
                         type="button"
                         onClick={() => toggleShowPin(u.id)}
                         className="text-slate-400 hover:text-white p-0.5 cursor-pointer"
-                        title={isPinVisible ? 'Ocultar PIN' : 'Ver PIN'}
+                        title={isPinVisible ? 'Ocultar clave' : 'Ver clave'}
                       >
                         {isPinVisible ? (
                           <EyeOff className="w-3.5 h-3.5" />
@@ -317,6 +343,12 @@ export const AdminUserManager: React.FC<AdminUserManagerProps> = ({
                         )}
                       </button>
                     </div>
+                    {u.email && (
+                      <p className="text-[10px] text-slate-400 truncate mt-0.5 flex items-center gap-1">
+                        <Mail className="w-2.5 h-2.5 text-sky-400 shrink-0" />
+                        <span className="truncate">{u.email}</span>
+                      </p>
+                    )}
                   </div>
                 </div>
 
@@ -349,12 +381,12 @@ export const AdminUserManager: React.FC<AdminUserManagerProps> = ({
         </div>
       </div>
 
-      {/* Edit Local Name & Welcome Screen Title Modal */}
+      {/* Edit Local Name, Welcome Screen Title & Order Footer Text Modal */}
       {isEditingLocalName && (
-        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 max-w-xs w-full shadow-2xl">
+        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 max-w-sm w-full shadow-2xl my-auto">
             <h3 className="text-sm font-bold text-white mb-3">
-              Personalizar Nombres ({activeLocal.code})
+              Personalizar Tienda y Orden ({activeLocal.code})
             </h3>
             <form onSubmit={handleSaveLocalName} className="flex flex-col gap-3">
               <div>
@@ -364,6 +396,7 @@ export const AdminUserManager: React.FC<AdminUserManagerProps> = ({
                 <input
                   type="text"
                   required
+                  maxLength={120}
                   value={localNameInput}
                   onChange={(e) => setLocalNameInput(e.target.value)}
                   placeholder="Ej: Compufast Principal"
@@ -385,6 +418,35 @@ export const AdminUserManager: React.FC<AdminUserManagerProps> = ({
                 />
               </div>
 
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-[10px] font-bold text-emerald-400 uppercase flex items-center gap-1">
+                    <FileText className="w-3 h-3" />
+                    Texto en Orden de Ingreso (PDF / WhatsApp)
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setCustomOrderTextInput(MANDATORY_LEGAL_TEXT)}
+                    className="text-[10px] text-slate-400 hover:text-sky-300 flex items-center gap-0.5 cursor-pointer"
+                    title="Restaurar texto por defecto"
+                  >
+                    <RotateCcw className="w-2.5 h-2.5" />
+                    <span>Por defecto</span>
+                  </button>
+                </div>
+                <textarea
+                  rows={4}
+                  maxLength={1000}
+                  value={customOrderTextInput}
+                  onChange={(e) => setCustomOrderTextInput(e.target.value)}
+                  placeholder="Condiciones de garantía, horario, dirección o aviso legal..."
+                  className="w-full bg-slate-950 text-slate-200 border border-slate-800 rounded-xl px-3 py-2 text-[11px] leading-relaxed focus:outline-none focus:border-emerald-500 resize-none"
+                />
+                <span className="text-[9px] text-slate-500 block text-right mt-0.5">
+                  {customOrderTextInput.length}/1000 caracteres
+                </span>
+              </div>
+
               <div className="flex items-center justify-end gap-2 mt-1">
                 <button
                   type="button"
@@ -397,7 +459,7 @@ export const AdminUserManager: React.FC<AdminUserManagerProps> = ({
                   type="submit"
                   className="px-4 py-2 bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold rounded-xl cursor-pointer"
                 >
-                  Guardar
+                  Guardar Cambios
                 </button>
               </div>
             </form>
@@ -431,6 +493,7 @@ export const AdminUserManager: React.FC<AdminUserManagerProps> = ({
                 <input
                   type="text"
                   required
+                  maxLength={100}
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="Ej: Carlos Mendoza"
@@ -440,17 +503,39 @@ export const AdminUserManager: React.FC<AdminUserManagerProps> = ({
 
               <div>
                 <label className="text-[11px] font-bold text-slate-300 uppercase tracking-wider block mb-1">
-                  Contraseña PIN (4 Números)
+                  Contraseña o PIN Seguro (Mín. 6 recomendado)
+                </label>
+                <div className="relative flex items-center">
+                  <input
+                    type={showFormPin ? 'text' : 'password'}
+                    maxLength={32}
+                    required
+                    value={pin}
+                    onChange={(e) => setPin(e.target.value)}
+                    placeholder="Ej: Clave2026!"
+                    className="w-full bg-slate-950 text-amber-300 font-mono font-bold tracking-wider text-sm border border-slate-800 rounded-xl pl-3 pr-9 py-2 focus:outline-none focus:border-sky-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowFormPin(!showFormPin)}
+                    className="absolute right-2.5 text-slate-400 hover:text-white p-1 cursor-pointer"
+                  >
+                    {showFormPin ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="text-[11px] font-bold text-slate-300 uppercase tracking-wider block mb-1">
+                  Correo (Para recuperar clave)
                 </label>
                 <input
-                  type="text"
-                  inputMode="numeric"
-                  maxLength={4}
-                  required
-                  value={pin}
-                  onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
-                  placeholder="Ej: 1234"
-                  className="w-full bg-slate-950 text-amber-300 font-mono font-black tracking-widest text-base border border-slate-800 rounded-xl px-3 py-2 focus:outline-none focus:border-sky-500"
+                  type="email"
+                  maxLength={150}
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="Ej: tecnico@gmail.com (opcional)"
+                  className="w-full bg-slate-950 text-white border border-slate-800 rounded-xl px-3 py-2 text-xs font-medium focus:outline-none focus:border-sky-500"
                 />
               </div>
 

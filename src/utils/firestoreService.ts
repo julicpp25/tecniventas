@@ -10,7 +10,7 @@ import {
   orderBy,
   onSnapshot,
 } from 'firebase/firestore';
-import { Transaction, User, ServiceOrder, StoreLocal } from '../types';
+import { Transaction, User, ServiceOrder, StoreLocal, GlobalAppConfig } from '../types';
 import {
   DEFAULT_LOCAL_ID,
   DEFAULT_LOCAL,
@@ -24,6 +24,7 @@ const COLLECTION_NAME = 'transactions';
 const USERS_COLLECTION = 'users';
 const ORDERS_COLLECTION = 'service_orders';
 const LOCALES_COLLECTION = 'locales';
+const APP_CONFIG_COLLECTION = 'app_config';
 
 /**
  * Strip undefined fields from any object before sending to Firebase Firestore.
@@ -47,7 +48,7 @@ function belongsToLocal(docLocalId: string | undefined, activeLocalId: string): 
 }
 
 // ==========================================
-// LOCALES / BRANCHES FIRESTORE MANAGEMENT
+// LOCALES / BRANCHES & LICENSING FIRESTORE MANAGEMENT
 // ==========================================
 
 export async function fetchLocalByCodeFromFirestore(
@@ -63,13 +64,16 @@ export async function fetchLocalByCodeFromFirestore(
         ...data,
         id: code,
         code,
+        licenseStatus:
+          data.licenseStatus || (code === DEFAULT_LOCAL_ID ? 'activo' : 'activo'),
       };
     }
 
     // If querying the main 'COMPUFAST' local and it wasn't registered in 'locales' yet, return DEFAULT_LOCAL
     if (code === DEFAULT_LOCAL_ID) {
-      await saveLocalToFirestore(DEFAULT_LOCAL);
-      return DEFAULT_LOCAL;
+      const activeDefault: StoreLocal = { ...DEFAULT_LOCAL, licenseStatus: 'activo' };
+      await saveLocalToFirestore(activeDefault);
+      return activeDefault;
     }
 
     // Also check if any user exists with this localId
@@ -86,8 +90,9 @@ export async function fetchLocalByCodeFromFirestore(
       const recoveredLocal: StoreLocal = {
         id: code,
         code,
-        name: `Compufast (${code})`,
+        name: `Tienda (${code})`,
         createdAt: new Date().toISOString(),
+        licenseStatus: 'activo',
       };
       await saveLocalToFirestore(recoveredLocal);
       return recoveredLocal;
@@ -96,9 +101,34 @@ export async function fetchLocalByCodeFromFirestore(
     return null;
   } catch (error) {
     console.error('Error fetching local by code:', error);
-    if (code === DEFAULT_LOCAL_ID) return DEFAULT_LOCAL;
+    if (code === DEFAULT_LOCAL_ID) return { ...DEFAULT_LOCAL, licenseStatus: 'activo' };
     return null;
   }
+}
+
+export function subscribeToLocalFirestore(
+  rawCode: string,
+  onUpdate: (local: StoreLocal) => void
+): () => void {
+  const code = normalizeLocalCode(rawCode);
+  const docRef = doc(db, LOCALES_COLLECTION, code);
+  return onSnapshot(
+    docRef,
+    (snap) => {
+      if (snap.exists()) {
+        const data = snap.data() as StoreLocal;
+        onUpdate({
+          ...data,
+          id: code,
+          code,
+          licenseStatus: data.licenseStatus || 'activo',
+        });
+      }
+    },
+    (error) => {
+      console.error('Error subscribing to store local:', error);
+    }
+  );
 }
 
 export async function saveLocalToFirestore(local: StoreLocal): Promise<boolean> {
@@ -114,6 +144,92 @@ export async function saveLocalToFirestore(local: StoreLocal): Promise<boolean> 
     return true;
   } catch (error) {
     console.error('Error saving local to Firestore:', error);
+    return false;
+  }
+}
+
+export async function fetchAllLocalesFromFirestore(): Promise<StoreLocal[]> {
+  try {
+    const snapshot = await getDocs(collection(db, LOCALES_COLLECTION));
+    const list: StoreLocal[] = [];
+    snapshot.forEach((docSnap) => {
+      const data = docSnap.data() as StoreLocal;
+      const code = normalizeLocalCode(data.code || docSnap.id);
+      list.push({
+        ...data,
+        id: code,
+        code,
+        licenseStatus: data.licenseStatus || 'activo',
+      });
+    });
+    return list.sort((a, b) =>
+      String(b.createdAt || '').localeCompare(String(a.createdAt || ''))
+    );
+  } catch (error) {
+    console.error('Error fetching all locales:', error);
+    return [];
+  }
+}
+
+export function subscribeToAllLocalesFirestore(
+  onUpdate: (locales: StoreLocal[]) => void
+): () => void {
+  return onSnapshot(
+    collection(db, LOCALES_COLLECTION),
+    (snapshot) => {
+      const list: StoreLocal[] = [];
+      snapshot.forEach((docSnap) => {
+        const data = docSnap.data() as StoreLocal;
+        const code = normalizeLocalCode(data.code || docSnap.id);
+        list.push({
+          ...data,
+          id: code,
+          code,
+          licenseStatus: data.licenseStatus || 'activo',
+        });
+      });
+      list.sort((a, b) =>
+        String(b.createdAt || '').localeCompare(String(a.createdAt || ''))
+      );
+      onUpdate(list);
+    },
+    (error) => {
+      console.error('Error subscribing to all locales:', error);
+    }
+  );
+}
+
+export async function fetchGlobalAppConfig(): Promise<GlobalAppConfig> {
+  try {
+    const snap = await getDoc(doc(db, APP_CONFIG_COLLECTION, 'global'));
+    if (snap.exists()) {
+      const data = snap.data() as GlobalAppConfig;
+      return {
+        id: 'global',
+        supportWhatsapp: data.supportWhatsapp || '',
+        updatedAt: data.updatedAt,
+      };
+    }
+  } catch (error) {
+    console.error('Error fetching global app config:', error);
+  }
+  return { id: 'global', supportWhatsapp: '' };
+}
+
+export async function saveGlobalAppConfig(config: GlobalAppConfig): Promise<boolean> {
+  try {
+    await setDoc(
+      doc(db, APP_CONFIG_COLLECTION, 'global'),
+      sanitizeForFirestore({
+        id: 'global',
+        supportWhatsapp: (config.supportWhatsapp || '').trim(),
+        updatedAt: new Date().toISOString(),
+      }),
+      { merge: true }
+    );
+    return true;
+  } catch (error) {
+    console.error('Error saving global app config:', error);
     return false;
   }
 }

@@ -12,8 +12,10 @@ function isMobileDevice(): boolean {
 export function generateServiceOrderPDFDoc(
   order: ServiceOrder,
   currency = 'S/',
-  storeName = 'TecniControl 360'
+  storeName = 'TecniControl 360',
+  customOrderText?: string
 ): jsPDF {
+  const legalText = (customOrderText || '').trim() || MANDATORY_LEGAL_TEXT;
   const doc = new jsPDF({
     orientation: 'portrait',
     unit: 'mm',
@@ -170,10 +172,10 @@ export function generateServiceOrderPDFDoc(
 
   y += 20;
 
-  // MANDATORY LEGAL TERMS BOX AT THE BOTTOM
+  // CUSTOMIZABLE OR DEFAULT LEGAL TERMS BOX AT THE BOTTOM
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7.4);
-  const legalLines = doc.splitTextToSize(MANDATORY_LEGAL_TEXT, contentWidth - 8);
+  const legalLines = doc.splitTextToSize(legalText, contentWidth - 8);
   const legalBoxHeight = legalLines.length * 3.5 + 6;
 
   doc.setFillColor(254, 242, 242); // Soft warning red/amber tint
@@ -238,26 +240,29 @@ export async function saveOrSharePDFDocument(
 export function downloadServiceOrderPDF(
   order: ServiceOrder,
   currency = 'S/',
-  storeName = 'TecniControl 360'
+  storeName = 'TecniControl 360',
+  customOrderText?: string
 ): void {
-  const doc = generateServiceOrderPDFDoc(order, currency, storeName);
+  const doc = generateServiceOrderPDFDoc(order, currency, storeName, customOrderText);
   const fileName = getOrderPDFFileName(order);
   saveOrSharePDFDocument(
     doc,
     fileName,
     `Orden de Ingreso ${order.code} - ${storeName}`,
-    buildServiceOrderWhatsAppText(order, currency, storeName)
+    buildServiceOrderWhatsAppText(order, currency, storeName, customOrderText)
   );
 }
 
 export function buildServiceOrderWhatsAppText(
   order: ServiceOrder,
   currency = 'S/',
-  storeName = 'TecniControl 360'
+  storeName = 'TecniControl 360',
+  customOrderText?: string
 ): string {
   const costo = Number(order.costoEstimado) || 0;
   const adelanto = Number(order.adelanto) || 0;
   const saldo = Math.max(0, costo - adelanto);
+  const legalText = (customOrderText || '').trim() || MANDATORY_LEGAL_TEXT;
 
   return (
     `📋 *${(storeName || 'TECNICONTROL 360').toUpperCase()} - ORDEN DE INGRESO ${order.code}*\n` +
@@ -272,18 +277,19 @@ export function buildServiceOrderWhatsAppText(
       ? ` (Adelanto: ${currency} ${adelanto.toFixed(2)} | Saldo: ${currency} ${saldo.toFixed(2)})`
       : '') +
     `\n👷 *Recibido por:* ${order.tecnicoNombre}\n\n` +
-    `⚠️ *${MANDATORY_LEGAL_TEXT}*`
+    `⚠️ *${legalText}*`
   );
 }
 
 export function buildServiceOrderWhatsAppUrl(
   order: ServiceOrder,
   currency = 'S/',
-  storeName = 'TecniControl 360'
+  storeName = 'TecniControl 360',
+  customOrderText?: string
 ): string {
   const cleanPhone = (order.clienteTelefono || '').replace(/\D/g, '');
   const phoneWithCountry = cleanPhone.length === 9 ? `51${cleanPhone}` : cleanPhone;
-  const text = buildServiceOrderWhatsAppText(order, currency, storeName);
+  const text = buildServiceOrderWhatsAppText(order, currency, storeName, customOrderText);
 
   return phoneWithCountry
     ? `https://wa.me/${phoneWithCountry}?text=${encodeURIComponent(text)}`
@@ -303,18 +309,20 @@ export function openExternalLinkSafely(url: string): void {
 export function openServiceOrderWhatsApp(
   order: ServiceOrder,
   currency = 'S/',
-  storeName = 'TecniControl 360'
+  storeName = 'TecniControl 360',
+  customOrderText?: string
 ): void {
-  const waUrl = buildServiceOrderWhatsAppUrl(order, currency, storeName);
+  const waUrl = buildServiceOrderWhatsAppUrl(order, currency, storeName, customOrderText);
   openExternalLinkSafely(waUrl);
 }
 
 export async function shareServiceOrderPDF(
   order: ServiceOrder,
   currency = 'S/',
-  storeName = 'TecniControl 360'
+  storeName = 'TecniControl 360',
+  customOrderText?: string
 ): Promise<'shared' | 'downloaded_and_whatsapp'> {
-  const doc = generateServiceOrderPDFDoc(order, currency, storeName);
+  const doc = generateServiceOrderPDFDoc(order, currency, storeName, customOrderText);
   const fileName = getOrderPDFFileName(order);
 
   try {
@@ -329,7 +337,7 @@ export async function shareServiceOrderPDF(
     ) {
       await navigator.share({
         title: `Orden de Ingreso ${order.code} - ${storeName}`,
-        text: buildServiceOrderWhatsAppText(order, currency, storeName),
+        text: buildServiceOrderWhatsAppText(order, currency, storeName, customOrderText),
         files: [file],
       });
       return 'shared';
@@ -341,7 +349,7 @@ export async function shareServiceOrderPDF(
   }
 
   doc.save(fileName);
-  openServiceOrderWhatsApp(order, currency, storeName);
+  openServiceOrderWhatsApp(order, currency, storeName, customOrderText);
   return 'downloaded_and_whatsapp';
 }
 

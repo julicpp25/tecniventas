@@ -34,6 +34,7 @@ interface CustomerHistoryProps {
   serviceOrders: ServiceOrder[];
   currency: string;
   storeName?: string;
+  customOrderText?: string;
   readOnly?: boolean;
   initialCustomer?: string | null;
   onClearInitialCustomer?: () => void;
@@ -94,6 +95,7 @@ export const CustomerHistory: React.FC<CustomerHistoryProps> = ({
   serviceOrders,
   currency,
   storeName = 'TecniControl 360',
+  customOrderText,
   readOnly = false,
   initialCustomer,
   onClearInitialCustomer,
@@ -922,12 +924,12 @@ export const CustomerHistory: React.FC<CustomerHistoryProps> = ({
 
                     <div className="flex items-center justify-between pt-1.5 border-t border-slate-800/80 gap-1.5">
                       <a
-                        href={buildServiceOrderWhatsAppUrl(ord, currency)}
+                        href={buildServiceOrderWhatsAppUrl(ord, currency, storeName, customOrderText)}
                         target="_blank"
                         rel="noopener noreferrer"
                         onClick={() => {
                           triggerHaptic(40);
-                          downloadServiceOrderPDF(ord, currency);
+                          downloadServiceOrderPDF(ord, currency, storeName, customOrderText);
                           showTempNotice('PDF descargado y WhatsApp del cliente abierto.');
                         }}
                         className="flex-1 py-1.5 px-2.5 bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold rounded-xl flex items-center justify-center gap-1 cursor-pointer no-underline"
@@ -937,7 +939,7 @@ export const CustomerHistory: React.FC<CustomerHistoryProps> = ({
                       </a>
                       <button
                         type="button"
-                        onClick={() => shareServiceOrderPDF(ord, currency)}
+                        onClick={() => shareServiceOrderPDF(ord, currency, storeName, customOrderText)}
                         className="py-1.5 px-2.5 bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-bold rounded-xl flex items-center gap-1 cursor-pointer"
                       >
                         <Share2 className="w-3 h-3" />
@@ -945,7 +947,7 @@ export const CustomerHistory: React.FC<CustomerHistoryProps> = ({
                       </button>
                       <button
                         type="button"
-                        onClick={() => downloadServiceOrderPDF(ord, currency)}
+                        onClick={() => downloadServiceOrderPDF(ord, currency, storeName, customOrderText)}
                         className="py-1.5 px-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-bold rounded-xl flex items-center gap-1 cursor-pointer"
                       >
                         <FileText className="w-3 h-3 text-sky-400" />
@@ -1353,12 +1355,12 @@ export const CustomerHistory: React.FC<CustomerHistoryProps> = ({
 
                   <div className="flex items-center justify-between pt-1.5 border-t border-slate-800/80 gap-1.5">
                     <a
-                      href={buildServiceOrderWhatsAppUrl(ord, currency)}
+                      href={buildServiceOrderWhatsAppUrl(ord, currency, storeName, customOrderText)}
                       target="_blank"
                       rel="noopener noreferrer"
                       onClick={() => {
                         triggerHaptic(40);
-                        downloadServiceOrderPDF(ord, currency);
+                        downloadServiceOrderPDF(ord, currency, storeName, customOrderText);
                         showTempNotice('PDF descargado y WhatsApp del cliente abierto.');
                       }}
                       className="flex-1 py-1.5 px-2.5 bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold rounded-xl flex items-center justify-center gap-1 cursor-pointer no-underline"
@@ -1368,7 +1370,7 @@ export const CustomerHistory: React.FC<CustomerHistoryProps> = ({
                     </a>
                     <button
                       type="button"
-                      onClick={() => shareServiceOrderPDF(ord, currency)}
+                      onClick={() => shareServiceOrderPDF(ord, currency, storeName, customOrderText)}
                       className="py-1.5 px-2.5 bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-bold rounded-xl flex items-center gap-1 cursor-pointer"
                     >
                       <Share2 className="w-3.5 h-3.5" />
@@ -1376,7 +1378,7 @@ export const CustomerHistory: React.FC<CustomerHistoryProps> = ({
                     </button>
                     <button
                       type="button"
-                      onClick={() => downloadServiceOrderPDF(ord, currency)}
+                      onClick={() => downloadServiceOrderPDF(ord, currency, storeName, customOrderText)}
                       className="py-1.5 px-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-bold rounded-xl flex items-center gap-1 border border-slate-700 cursor-pointer"
                     >
                       <FileText className="w-3.5 h-3.5 text-sky-400" />

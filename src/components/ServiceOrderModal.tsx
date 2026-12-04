@@ -45,6 +45,8 @@ interface ServiceOrderModalProps {
   currentUser: User;
   currency: string;
   storeName?: string;
+  customOrderText?: string;
+  onUpdateCustomOrderText?: (newText: string) => Promise<void>;
   allTransactions: Transaction[];
   allOrders: ServiceOrder[];
   onSaveOrder: (
@@ -76,6 +78,8 @@ export const ServiceOrderModal: React.FC<ServiceOrderModalProps> = ({
   currentUser,
   currency,
   storeName = 'TecniControl 360',
+  customOrderText,
+  onUpdateCustomOrderText,
   allTransactions,
   allOrders,
   onSaveOrder,
@@ -89,6 +93,12 @@ export const ServiceOrderModal: React.FC<ServiceOrderModalProps> = ({
   const [clienteTelefono, setClienteTelefono] = useState('');
   const [costoEstimado, setCostoEstimado] = useState('');
   const [adelanto, setAdelanto] = useState('');
+
+  // Editable custom order legal/terms text state
+  const activeOrderFooterText = (customOrderText || '').trim() || MANDATORY_LEGAL_TEXT;
+  const [isEditingOrderText, setIsEditingOrderText] = useState(false);
+  const [orderTextDraft, setOrderTextDraft] = useState(activeOrderFooterText);
+  const [savingOrderText, setSavingOrderText] = useState(false);
 
   // Voice recording state for quick intake dictation
   const [isListening, setIsListening] = useState(false);
@@ -362,7 +372,12 @@ export const ServiceOrderModal: React.FC<ServiceOrderModalProps> = ({
 
   // STEP 2: Success screen with PDF download/share, direct WhatsApp link, and Edit button
   if (createdOrder && !isEditingCreated) {
-    const waUrl = buildServiceOrderWhatsAppUrl(createdOrder, currency, storeName);
+    const waUrl = buildServiceOrderWhatsAppUrl(
+      createdOrder,
+      currency,
+      storeName,
+      activeOrderFooterText
+    );
 
     return (
       <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-3 overflow-y-auto animate-in fade-in duration-150">
@@ -437,10 +452,62 @@ export const ServiceOrderModal: React.FC<ServiceOrderModalProps> = ({
             )}
           </div>
 
-          {/* Preview of Mandatory Legal Clause included in PDF */}
+          {/* Preview of Customizable Legal/Footer Text included in PDF */}
           <div className="bg-rose-950/30 border border-rose-800/60 rounded-xl p-2.5 text-[10px] text-rose-200/90 leading-snug">
-            <strong className="text-rose-300 block mb-0.5">Cláusula incluida en el PDF:</strong>
-            {MANDATORY_LEGAL_TEXT}
+            <div className="flex items-center justify-between mb-1">
+              <strong className="text-rose-300">Texto de la orden (PDF / WhatsApp):</strong>
+              {onUpdateCustomOrderText && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOrderTextDraft(activeOrderFooterText);
+                    setIsEditingOrderText(!isEditingOrderText);
+                  }}
+                  className="text-sky-400 hover:text-sky-300 font-bold flex items-center gap-0.5 cursor-pointer"
+                >
+                  <Edit2 className="w-2.5 h-2.5" />
+                  <span>Personalizar</span>
+                </button>
+              )}
+            </div>
+            {isEditingOrderText && onUpdateCustomOrderText ? (
+              <div className="flex flex-col gap-1.5 mt-1">
+                <textarea
+                  rows={3}
+                  maxLength={950}
+                  value={orderTextDraft}
+                  onChange={(e) => setOrderTextDraft(e.target.value)}
+                  className="w-full bg-slate-950 text-white text-[11px] p-2 rounded-lg border border-slate-700 focus:outline-none focus:border-sky-500"
+                />
+                <div className="flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setOrderTextDraft(MANDATORY_LEGAL_TEXT)}
+                    className="text-[10px] text-slate-400 hover:text-white cursor-pointer"
+                  >
+                    Restaurar original
+                  </button>
+                  <button
+                    type="button"
+                    disabled={savingOrderText}
+                    onClick={async () => {
+                      setSavingOrderText(true);
+                      await onUpdateCustomOrderText(
+                        orderTextDraft.trim() || MANDATORY_LEGAL_TEXT
+                      );
+                      setSavingOrderText(false);
+                      setIsEditingOrderText(false);
+                      setFeedbackMsg('¡Texto personalizado guardado para tus órdenes!');
+                    }}
+                    className="px-2.5 py-1 bg-sky-600 hover:bg-sky-500 text-white font-bold rounded-lg text-[10px] cursor-pointer"
+                  >
+                    {savingOrderText ? 'Guardando...' : 'Guardar Texto'}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <span>{activeOrderFooterText}</span>
+            )}
           </div>
 
           {/* Primary Actions: Unblocked Direct WhatsApp + Automatic PDF Download */}
@@ -451,7 +518,12 @@ export const ServiceOrderModal: React.FC<ServiceOrderModalProps> = ({
               rel="noopener noreferrer"
               onClick={() => {
                 triggerHaptic(50);
-                downloadServiceOrderPDF(createdOrder, currency, storeName);
+                downloadServiceOrderPDF(
+                  createdOrder,
+                  currency,
+                  storeName,
+                  activeOrderFooterText
+                );
                 setFeedbackMsg(
                   '¡PDF generado y WhatsApp abierto! Adjunta el PDF en el chat.'
                 );
@@ -467,7 +539,12 @@ export const ServiceOrderModal: React.FC<ServiceOrderModalProps> = ({
                 type="button"
                 onClick={async () => {
                   triggerHaptic(40);
-                  const res = await shareServiceOrderPDF(createdOrder, currency, storeName);
+                  const res = await shareServiceOrderPDF(
+                    createdOrder,
+                    currency,
+                    storeName,
+                    activeOrderFooterText
+                  );
                   if (res === 'downloaded_and_whatsapp') {
                     setFeedbackMsg('PDF descargado y WhatsApp abierto.');
                   }
@@ -482,7 +559,12 @@ export const ServiceOrderModal: React.FC<ServiceOrderModalProps> = ({
                 type="button"
                 onClick={() => {
                   triggerHaptic(40);
-                  downloadServiceOrderPDF(createdOrder, currency, storeName);
+                  downloadServiceOrderPDF(
+                    createdOrder,
+                    currency,
+                    storeName,
+                    activeOrderFooterText
+                  );
                   setFeedbackMsg('¡Archivo PDF generado en tu dispositivo!');
                 }}
                 className="py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 border border-slate-700 transition-colors cursor-pointer"
@@ -749,6 +831,69 @@ export const ServiceOrderModal: React.FC<ServiceOrderModalProps> = ({
                 />
               </div>
             </div>
+          </div>
+
+          {/* 4. Customizable Footer Text on Order PDF */}
+          <div className="bg-slate-950/70 border border-slate-800/90 rounded-2xl p-3 flex flex-col gap-1.5">
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                Texto al pie de la Orden PDF
+              </span>
+              {onUpdateCustomOrderText && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOrderTextDraft(activeOrderFooterText);
+                    setIsEditingOrderText(!isEditingOrderText);
+                  }}
+                  className="text-[10px] font-bold text-sky-400 hover:text-sky-300 flex items-center gap-1 cursor-pointer"
+                >
+                  <Edit2 className="w-3 h-3" />
+                  <span>{isEditingOrderText ? 'Cerrar' : 'Personalizar'}</span>
+                </button>
+              )}
+            </div>
+            {isEditingOrderText && onUpdateCustomOrderText ? (
+              <div className="flex flex-col gap-1.5">
+                <textarea
+                  rows={3}
+                  maxLength={950}
+                  value={orderTextDraft}
+                  onChange={(e) => setOrderTextDraft(e.target.value)}
+                  placeholder="Escribe tus condiciones o mensaje para la orden de ingreso..."
+                  className="w-full bg-slate-900 text-white text-[11px] p-2 rounded-xl border border-slate-700 focus:outline-none focus:border-sky-500"
+                />
+                <div className="flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setOrderTextDraft(MANDATORY_LEGAL_TEXT)}
+                    className="text-[10px] text-slate-400 hover:text-white cursor-pointer"
+                  >
+                    Restaurar texto por defecto
+                  </button>
+                  <button
+                    type="button"
+                    disabled={savingOrderText}
+                    onClick={async () => {
+                      setSavingOrderText(true);
+                      await onUpdateCustomOrderText(
+                        orderTextDraft.trim() || MANDATORY_LEGAL_TEXT
+                      );
+                      setSavingOrderText(false);
+                      setIsEditingOrderText(false);
+                      triggerHaptic(30);
+                    }}
+                    className="px-3 py-1 bg-sky-600 hover:bg-sky-500 text-white text-[10px] font-bold rounded-lg cursor-pointer"
+                  >
+                    {savingOrderText ? 'Guardando...' : 'Guardar Texto'}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <p className="text-[10px] text-slate-400 line-clamp-2 leading-snug">
+                {activeOrderFooterText}
+              </p>
+            )}
           </div>
 
           {errorMsg && (

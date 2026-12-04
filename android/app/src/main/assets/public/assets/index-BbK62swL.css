@@ -71,9 +71,11 @@
     --color-amber-300: oklch(87.9% .169 91.605);
     --color-amber-400: oklch(82.8% .189 84.429);
     --color-amber-500: oklch(76.9% .188 70.08);
+    --color-amber-600: oklch(66.6% .179 58.318);
     --color-amber-700: oklch(55.5% .163 48.998);
     --color-amber-800: oklch(47.3% .137 46.201);
     --color-amber-950: oklch(27.9% .077 45.635);
+    --color-emerald-200: oklch(90.5% .093 164.15);
     --color-emerald-300: oklch(84.5% .143 164.978);
     --color-emerald-400: oklch(76.5% .177 163.223);
     --color-emerald-500: oklch(69.6% .17 162.48);
@@ -84,6 +86,7 @@
     --color-emerald-950: oklch(26.2% .051 172.552);
     --color-cyan-400: oklch(78.9% .154 211.53);
     --color-cyan-500: oklch(71.5% .143 215.221);
+    --color-sky-200: oklch(90.1% .058 230.902);
     --color-sky-300: oklch(82.8% .111 230.318);
     --color-sky-400: oklch(74.6% .16 232.661);
     --color-sky-500: oklch(68.5% .169 237.323);
@@ -98,6 +101,7 @@
     --color-rose-400: oklch(71.2% .194 13.428);
     --color-rose-500: oklch(64.5% .246 16.439);
     --color-rose-600: oklch(58.6% .253 17.585);
+    --color-rose-700: oklch(51.4% .222 16.935);
     --color-rose-800: oklch(45.5% .188 13.697);
     --color-rose-900: oklch(41% .159 10.272);
     --color-rose-950: oklch(27.1% .105 12.094);
@@ -139,7 +143,6 @@
     --tracking-tight: -.025em;
     --tracking-wide: .025em;
     --tracking-wider: .05em;
-    --tracking-widest: .1em;
     --leading-tight: 1.25;
     --leading-snug: 1.375;
     --leading-relaxed: 1.625;
@@ -474,6 +477,10 @@
     right: 0;
   }
 
+  .right-2 {
+    right: calc(var(--spacing) * 2);
+  }
+
   .right-2\.5 {
     right: calc(var(--spacing) * 2.5);
   }
@@ -500,6 +507,10 @@
 
   .z-50 {
     z-index: 50;
+  }
+
+  .mx-4 {
+    margin-inline: calc(var(--spacing) * 4);
   }
 
   .mx-auto {
@@ -597,6 +608,13 @@
     overflow: hidden;
   }
 
+  .line-clamp-2 {
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    display: -webkit-box;
+    overflow: hidden;
+  }
+
   .block {
     display: block;
   }
@@ -679,6 +697,14 @@
 
   .h-11 {
     height: calc(var(--spacing) * 11);
+  }
+
+  .h-14 {
+    height: calc(var(--spacing) * 14);
+  }
+
+  .h-16 {
+    height: calc(var(--spacing) * 16);
   }
 
   .h-20 {
@@ -781,6 +807,14 @@
     width: calc(var(--spacing) * 11);
   }
 
+  .w-14 {
+    width: calc(var(--spacing) * 14);
+  }
+
+  .w-16 {
+    width: calc(var(--spacing) * 16);
+  }
+
   .w-24 {
     width: calc(var(--spacing) * 24);
   }
@@ -803,6 +837,10 @@
 
   .max-w-\[85px\] {
     max-width: 85px;
+  }
+
+  .max-w-\[120px\] {
+    max-width: 120px;
   }
 
   .max-w-\[140px\] {
@@ -1074,8 +1112,28 @@
     }
   }
 
+  .border-amber-600\/60 {
+    border-color: #dd740099;
+  }
+
+  @supports (color: color-mix(in lab, red, red)) {
+    .border-amber-600\/60 {
+      border-color: color-mix(in oklab, var(--color-amber-600) 60%, transparent);
+    }
+  }
+
   .border-amber-700 {
     border-color: var(--color-amber-700);
+  }
+
+  .border-amber-700\/50 {
+    border-color: #b7500080;
+  }
+
+  @supports (color: color-mix(in lab, red, red)) {
+    .border-amber-700\/50 {
+      border-color: color-mix(in oklab, var(--color-amber-700) 50%, transparent);
+    }
   }
 
   .border-amber-700\/60 {
@@ -1164,6 +1222,16 @@
     border-color: var(--color-emerald-700);
   }
 
+  .border-emerald-700\/60 {
+    border-color: #00795699;
+  }
+
+  @supports (color: color-mix(in lab, red, red)) {
+    .border-emerald-700\/60 {
+      border-color: color-mix(in oklab, var(--color-emerald-700) 60%, transparent);
+    }
+  }
+
   .border-emerald-700\/80 {
     border-color: #007956cc;
   }
@@ -1206,6 +1274,10 @@
     .border-emerald-800\/80 {
       border-color: color-mix(in oklab, var(--color-emerald-800) 80%, transparent);
     }
+  }
+
+  .border-rose-700 {
+    border-color: var(--color-rose-700);
   }
 
   .border-rose-800 {
@@ -1252,6 +1324,16 @@
     }
   }
 
+  .border-rose-900\/60 {
+    border-color: #8b083699;
+  }
+
+  @supports (color: color-mix(in lab, red, red)) {
+    .border-rose-900\/60 {
+      border-color: color-mix(in oklab, var(--color-rose-900) 60%, transparent);
+    }
+  }
+
   .border-sky-500 {
     border-color: var(--color-sky-500);
   }
@@ -1263,6 +1345,16 @@
   @supports (color: color-mix(in lab, red, red)) {
     .border-sky-500\/30 {
       border-color: color-mix(in oklab, var(--color-sky-500) 30%, transparent);
+    }
+  }
+
+  .border-sky-600\/60 {
+    border-color: #0084cc99;
+  }
+
+  @supports (color: color-mix(in lab, red, red)) {
+    .border-sky-600\/60 {
+      border-color: color-mix(in oklab, var(--color-sky-600) 60%, transparent);
     }
   }
 
@@ -1331,6 +1423,16 @@
   @supports (color: color-mix(in lab, red, red)) {
     .border-sky-900\/50 {
       border-color: color-mix(in oklab, var(--color-sky-900) 50%, transparent);
+    }
+  }
+
+  .border-sky-900\/60 {
+    border-color: #024a7099;
+  }
+
+  @supports (color: color-mix(in lab, red, red)) {
+    .border-sky-900\/60 {
+      border-color: color-mix(in oklab, var(--color-sky-900) 60%, transparent);
     }
   }
 
@@ -1468,6 +1570,16 @@
     }
   }
 
+  .bg-amber-950\/90 {
+    background-color: #461901e6;
+  }
+
+  @supports (color: color-mix(in lab, red, red)) {
+    .bg-amber-950\/90 {
+      background-color: color-mix(in oklab, var(--color-amber-950) 90%, transparent);
+    }
+  }
+
   .bg-black\/80 {
     background-color: #000c;
   }
@@ -1502,6 +1614,16 @@
 
   .bg-emerald-700 {
     background-color: var(--color-emerald-700);
+  }
+
+  .bg-emerald-700\/80 {
+    background-color: #007956cc;
+  }
+
+  @supports (color: color-mix(in lab, red, red)) {
+    .bg-emerald-700\/80 {
+      background-color: color-mix(in oklab, var(--color-emerald-700) 80%, transparent);
+    }
   }
 
   .bg-emerald-950 {
@@ -2054,6 +2176,10 @@
     padding: calc(var(--spacing) * 5);
   }
 
+  .p-6 {
+    padding: calc(var(--spacing) * 6);
+  }
+
   .px-1 {
     padding-inline: var(--spacing);
   }
@@ -2122,6 +2248,10 @@
     padding-block: calc(var(--spacing) * 12);
   }
 
+  .pt-0\.5 {
+    padding-top: calc(var(--spacing) * .5);
+  }
+
   .pt-1 {
     padding-top: var(--spacing);
   }
@@ -2150,6 +2280,14 @@
     padding-right: calc(var(--spacing) * 8);
   }
 
+  .pr-9 {
+    padding-right: calc(var(--spacing) * 9);
+  }
+
+  .pr-10 {
+    padding-right: calc(var(--spacing) * 10);
+  }
+
   .pb-1 {
     padding-bottom: var(--spacing);
   }
@@ -2176,6 +2314,14 @@
 
   .pl-2 {
     padding-left: calc(var(--spacing) * 2);
+  }
+
+  .pl-2\.5 {
+    padding-left: calc(var(--spacing) * 2.5);
+  }
+
+  .pl-3 {
+    padding-left: calc(var(--spacing) * 3);
   }
 
   .pl-8 {
@@ -2298,9 +2444,9 @@
     font-weight: var(--font-weight-semibold);
   }
 
-  .tracking-\[0\.4em\] {
-    --tw-tracking: .4em;
-    letter-spacing: .4em;
+  .tracking-\[0\.3em\] {
+    --tw-tracking: .3em;
+    letter-spacing: .3em;
   }
 
   .tracking-tight {
@@ -2316,11 +2462,6 @@
   .tracking-wider {
     --tw-tracking: var(--tracking-wider);
     letter-spacing: var(--tracking-wider);
-  }
-
-  .tracking-widest {
-    --tw-tracking: var(--tracking-widest);
-    letter-spacing: var(--tracking-widest);
   }
 
   .text-amber-200 {
@@ -2347,6 +2488,10 @@
 
   .text-cyan-400 {
     color: var(--color-cyan-400);
+  }
+
+  .text-emerald-200 {
+    color: var(--color-emerald-200);
   }
 
   .text-emerald-300 {
@@ -2381,6 +2526,10 @@
 
   .text-rose-400 {
     color: var(--color-rose-400);
+  }
+
+  .text-sky-200 {
+    color: var(--color-sky-200);
   }
 
   .text-sky-300 {
@@ -2738,6 +2887,10 @@
       background-color: var(--color-emerald-500);
     }
 
+    .hover\:bg-emerald-600:hover {
+      background-color: var(--color-emerald-600);
+    }
+
     .hover\:bg-emerald-900:hover {
       background-color: var(--color-emerald-900);
     }
@@ -2844,8 +2997,16 @@
       color: var(--color-amber-300);
     }
 
+    .hover\:text-amber-400:hover {
+      color: var(--color-amber-400);
+    }
+
     .hover\:text-emerald-300:hover {
       color: var(--color-emerald-300);
+    }
+
+    .hover\:text-rose-300:hover {
+      color: var(--color-rose-300);
     }
 
     .hover\:text-rose-400:hover {
@@ -2889,6 +3050,10 @@
 
   .focus\:border-amber-500:focus {
     border-color: var(--color-amber-500);
+  }
+
+  .focus\:border-emerald-500:focus {
+    border-color: var(--color-emerald-500);
   }
 
   .focus\:border-sky-500:focus {

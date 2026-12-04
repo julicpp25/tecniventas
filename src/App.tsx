@@ -30,7 +30,9 @@ import {
 } from './utils/storage';
 import {
   fetchLocalByCodeFromFirestore,
+  subscribeToLocalFirestore,
   saveLocalToFirestore,
+  fetchGlobalAppConfig,
   fetchTransactionsFromFirestore,
   subscribeToTransactionsFirestore,
   saveTransactionToFirestore,
@@ -44,11 +46,14 @@ import {
   saveUserToFirestore,
   deleteUserFromFirestore,
 } from './utils/firestoreService';
+import { pickGoogleAccountWithPopup } from './firebase';
 import { Header } from './components/Header';
 import { VoiceRecorder } from './components/VoiceRecorder';
 import { QuickManualModal } from './components/QuickManualModal';
 import { ServiceOrderModal } from './components/ServiceOrderModal';
 import { LoginScreen } from './components/LoginScreen';
+import { PendingActivationScreen } from './components/PendingActivationScreen';
+import { SuperAdminPanel } from './components/SuperAdminPanel';
 import { AdminDashboard } from './components/AdminDashboard';
 import { AdminHistory } from './components/AdminHistory';
 import { CustomerHistory } from './components/CustomerHistory';
@@ -78,6 +83,11 @@ export default function App() {
   const [isServiceOrderModalOpen, setIsServiceOrderModalOpen] = useState(false);
   const [lastSavedTx, setLastSavedTx] = useState<Transaction | null>(null);
   const [isOnline, setIsOnline] = useState(true);
+  const [supportWhatsapp, setSupportWhatsapp] = useState('');
+  const [welcomeEmailStatus, setWelcomeEmailStatus] = useState<
+    'sent' | 'not_configured' | 'error' | null
+  >(null);
+  const [isSuperAdminOpen, setIsSuperAdminOpen] = useState(false);
 
   const localCode = normalizeLocalCode(activeLocal.code);
 
@@ -105,14 +115,23 @@ export default function App() {
 
     setCurrencyState(getCurrency());
 
+    fetchGlobalAppConfig().then((cfg) => {
+      if (cfg.supportWhatsapp) {
+        setSupportWhatsapp(cfg.supportWhatsapp);
+      }
+    });
+
     // Refresh local metadata from Firestore if online
     fetchLocalByCodeFromFirestore(localCode).then((cloudLocal) => {
       if (cloudLocal) {
         setActiveLocal(cloudLocal);
-        setActiveLocalState((prev) =>
-          prev.name !== cloudLocal.name || prev.code !== cloudLocal.code ? cloudLocal : prev
-        );
+        setActiveLocalState(cloudLocal);
       }
+    });
+
+    const unsubLocal = subscribeToLocalFirestore(localCode, (cloudLocal) => {
+      setActiveLocal(cloudLocal);
+      setActiveLocalState(cloudLocal);
     });
 
     // Push any local transactions for this Local that aren't in Firestore yet
@@ -185,6 +204,7 @@ export default function App() {
       window.addEventListener('offline', handleOffline);
 
       return () => {
+        unsubLocal();
         unsubTransactions();
         unsubOrders();
         unsubUsers();
@@ -194,6 +214,7 @@ export default function App() {
     }
 
     return () => {
+      unsubLocal();
       unsubTransactions();
       unsubOrders();
       unsubUsers();
@@ -244,6 +265,8 @@ export default function App() {
     name: string;
     adminName: string;
     adminPin: string;
+    ownerEmail: string;
+    ownerWhatsapp: string;
   }): Promise<{ ok: boolean; message?: string }> => {
     const code = normalizeLocalCode(data.code);
     const existing = await fetchLocalByCodeFromFirestore(code);
@@ -254,11 +277,17 @@ export default function App() {
       };
     }
 
+    const cleanEmail = data.ownerEmail.trim().toLowerCase();
+    const cleanWhatsapp = data.ownerWhatsapp.trim();
+
     const newLocal: StoreLocal = {
       id: code,
       code,
       name: data.name.trim(),
       createdAt: new Date().toISOString(),
+      ownerEmail: cleanEmail,
+      ...(cleanWhatsapp ? { ownerWhatsapp: cleanWhatsapp } : {}),
+      licenseStatus: code === 'COMPUFAST' ? 'activo' : 'pendiente',
     };
 
     const newAdmin: User = {
@@ -266,10 +295,11 @@ export default function App() {
       localId: code,
       name: data.adminName.trim(),
       username: data.adminName.trim().toLowerCase().replace(/\s+/g, '_'),
-      pin: data.adminPin,
+      pin: data.adminPin.trim(),
       role: 'admin',
       color: '#0284c7',
       active: true,
+      email: cleanEmail,
     };
 
     await saveLocalToFirestore(newLocal);
@@ -287,6 +317,34 @@ export default function App() {
     setCurrentUser(newAdmin);
     setCurrentUserLocal(newAdmin);
     setAdminTab('registro');
+    setWelcomeEmailStatus(null);
+
+    // Send automatic Welcome Email via owner Gmail SMTP (non-blocking if SMTP not yet configured)
+    fetch('/api/email/welcome', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        toEmail: cleanEmail,
+        storeName: newLocal.name,
+        storeCode: code,
+        adminName: newAdmin.name,
+        password: newAdmin.pin,
+        brandName: appBrandName,
+      }),
+    })
+      .then((res) => res.json())
+      .then((json) => {
+        if (json?.sent) {
+          setWelcomeEmailStatus('sent');
+        } else if (json?.reason === 'smtp_not_configured') {
+          setWelcomeEmailStatus('not_configured');
+        } else {
+          setWelcomeEmailStatus('error');
+        }
+      })
+      .catch(() => {
+        setWelcomeEmailStatus('error');
+      });
 
     return { ok: true };
   };
@@ -301,10 +359,272 @@ export default function App() {
     await saveLocalToFirestore(updated);
   };
 
+  const handleUpdateCustomOrderText = async (newText: string) => {
+    const cleanText = newText.trim().slice(0, 1000);
+    const updated: StoreLocal = {
+      ...activeLocal,
+      customOrderText: cleanText,
+    };
+    setActiveLocal(updated);
+    setActiveLocalState(updated);
+    await saveLocalToFirestore(updated);
+  };
+
   const handleUpdateAppBrandName = (newBrand: string) => {
     const clean = (newBrand || 'TecniControl 360').trim() || 'TecniControl 360';
     setAppBrandName(clean);
     setAppBrandNameState(clean);
+  };
+
+  const handleActivateWithCode = async (
+    rawCode: string
+  ): Promise<{ ok: boolean; message?: string }> => {
+    const entered = rawCode.trim().toUpperCase();
+    const cloudLocal = (await fetchLocalByCodeFromFirestore(localCode)) || activeLocal;
+
+    if (cloudLocal.licenseStatus === 'activo') {
+      setActiveLocal(cloudLocal);
+      setActiveLocalState(cloudLocal);
+      return { ok: true };
+    }
+
+    if (
+      cloudLocal.activationCode &&
+      cloudLocal.activationCode.trim().toUpperCase() === entered
+    ) {
+      const activated: StoreLocal = {
+        ...cloudLocal,
+        licenseStatus: 'activo',
+        activatedAt: new Date().toISOString(),
+      };
+      await saveLocalToFirestore(activated);
+      setActiveLocal(activated);
+      setActiveLocalState(activated);
+      return { ok: true };
+    }
+
+    return {
+      ok: false,
+      message: 'Código de activación incorrecto o aún no asignado a tu tienda.',
+    };
+  };
+
+  const handleRefreshLicenseStatus = async () => {
+    const cloudLocal = await fetchLocalByCodeFromFirestore(localCode);
+    if (cloudLocal) {
+      setActiveLocal(cloudLocal);
+      setActiveLocalState(cloudLocal);
+    }
+    const cfg = await fetchGlobalAppConfig();
+    if (cfg.supportWhatsapp) {
+      setSupportWhatsapp(cfg.supportWhatsapp);
+    }
+  };
+
+  const handleVerifyRecoveryWithGoogle = async (data: {
+    storeCode: string;
+    username: string;
+  }): Promise<{ ok: boolean; message?: string; matchedEmail?: string }> => {
+    const code = normalizeLocalCode(data.storeCode);
+    const cleanUser = data.username.trim().toLowerCase();
+    const targetLocal = await fetchLocalByCodeFromFirestore(code);
+    if (!targetLocal) {
+      return { ok: false, message: `La tienda "${code}" no existe.` };
+    }
+
+    const storeUsers = await fetchUsersFromFirestore(code);
+    const matchedUser = storeUsers.find(
+      (u) =>
+        u.active !== false &&
+        (u.name.trim().toLowerCase() === cleanUser ||
+          u.username.trim().toLowerCase() === cleanUser ||
+          u.name.trim().toLowerCase().replace(/\s+/g, '_') ===
+            cleanUser.replace(/\s+/g, '_'))
+    );
+
+    if (!matchedUser) {
+      return {
+        ok: false,
+        message: `No se encontró el usuario "${data.username}" en "${code}".`,
+      };
+    }
+
+    const allowedEmails = [
+      matchedUser.email?.trim().toLowerCase(),
+      matchedUser.role === 'admin' ? targetLocal.ownerEmail?.trim().toLowerCase() : undefined,
+    ].filter(Boolean) as string[];
+
+    if (allowedEmails.length === 0) {
+      return {
+        ok: false,
+        message: 'Este usuario no tiene un correo Google asociado en la tienda.',
+      };
+    }
+
+    try {
+      const picked = await pickGoogleAccountWithPopup();
+      const pickedEmail = picked.email.trim().toLowerCase();
+      if (!allowedEmails.includes(pickedEmail)) {
+        return {
+          ok: false,
+          message: `El correo "${picked.email}" no coincide con el correo registrado para este usuario.`,
+        };
+      }
+      return { ok: true, matchedEmail: picked.email };
+    } catch (err: any) {
+      return {
+        ok: false,
+        message: err?.message || 'No se pudo completar la verificación con Google.',
+      };
+    }
+  };
+
+  const handleRequestRecoveryCode = async (data: {
+    storeCode: string;
+    username: string;
+    email: string;
+  }): Promise<{ ok: boolean; message?: string; emailSent?: boolean }> => {
+    const code = normalizeLocalCode(data.storeCode);
+    const cleanUser = data.username.trim().toLowerCase();
+    const cleanEmail = data.email.trim().toLowerCase();
+
+    const targetLocal = await fetchLocalByCodeFromFirestore(code);
+    if (!targetLocal) {
+      return { ok: false, message: `La tienda "${code}" no existe.` };
+    }
+
+    const storeUsers = await fetchUsersFromFirestore(code);
+    const matchedUser = storeUsers.find(
+      (u) =>
+        u.active !== false &&
+        (u.name.trim().toLowerCase() === cleanUser ||
+          u.username.trim().toLowerCase() === cleanUser ||
+          u.name.trim().toLowerCase().replace(/\s+/g, '_') ===
+            cleanUser.replace(/\s+/g, '_'))
+    );
+
+    if (!matchedUser) {
+      return {
+        ok: false,
+        message: `El usuario "${data.username}" no existe en "${code}".`,
+      };
+    }
+
+    const allowedEmails = [
+      matchedUser.email?.trim().toLowerCase(),
+      matchedUser.role === 'admin' ? targetLocal.ownerEmail?.trim().toLowerCase() : undefined,
+    ].filter(Boolean) as string[];
+
+    if (!allowedEmails.includes(cleanEmail)) {
+      return {
+        ok: false,
+        message: 'Ese correo no coincide con el correo registrado para este usuario.',
+      };
+    }
+
+    const recoveryCode = String(Math.floor(100000 + Math.random() * 900000));
+    const recoveryExpiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
+
+    await saveUserToFirestore(
+      {
+        ...matchedUser,
+        email: matchedUser.email || cleanEmail,
+        recoveryCode,
+        recoveryExpiresAt,
+      },
+      code
+    );
+
+    try {
+      const resp = await fetch('/api/email/recovery', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          toEmail: cleanEmail,
+          storeCode: code,
+          username: matchedUser.name,
+          recoveryCode,
+          brandName: appBrandName,
+        }),
+      });
+      const json = await resp.json();
+      if (json.sent) {
+        return { ok: true, emailSent: true };
+      }
+      if (json.reason === 'smtp_not_configured') {
+        return {
+          ok: false,
+          emailSent: false,
+          message:
+            'El envío por correo aún no está activado en el servidor. Toca "Verificar con mi Google del celular" arriba.',
+        };
+      }
+      return { ok: false, message: json.error || 'No se pudo enviar el correo.' };
+    } catch {
+      return { ok: false, message: 'Error de conexión al enviar correo.' };
+    }
+  };
+
+  const handleResetPasswordWithCode = async (data: {
+    storeCode: string;
+    username: string;
+    recoveryCode?: string;
+    verifiedByGoogle?: boolean;
+    newPassword: string;
+  }): Promise<{ ok: boolean; message?: string }> => {
+    const code = normalizeLocalCode(data.storeCode);
+    const cleanUser = data.username.trim().toLowerCase();
+    const newPass = data.newPassword.trim();
+
+    if (newPass.length < 6 || newPass.length > 32) {
+      return { ok: false, message: 'La nueva clave debe tener entre 6 y 32 caracteres.' };
+    }
+
+    const storeUsers = await fetchUsersFromFirestore(code);
+    const matchedUser = storeUsers.find(
+      (u) =>
+        u.active !== false &&
+        (u.name.trim().toLowerCase() === cleanUser ||
+          u.username.trim().toLowerCase() === cleanUser ||
+          u.name.trim().toLowerCase().replace(/\s+/g, '_') ===
+            cleanUser.replace(/\s+/g, '_'))
+    );
+
+    if (!matchedUser) {
+      return { ok: false, message: 'Usuario no encontrado.' };
+    }
+
+    if (!data.verifiedByGoogle) {
+      const validCode =
+        matchedUser.recoveryCode &&
+        matchedUser.recoveryCode === (data.recoveryCode || '').trim();
+      const notExpired =
+        matchedUser.recoveryExpiresAt &&
+        new Date(matchedUser.recoveryExpiresAt).getTime() > Date.now();
+
+      if (!validCode || !notExpired) {
+        return {
+          ok: false,
+          message: 'El código es incorrecto o ya expiró. Solicita uno nuevo.',
+        };
+      }
+    }
+
+    const updatedUser: User = {
+      ...matchedUser,
+      pin: newPass,
+      recoveryCode: '',
+      recoveryExpiresAt: '',
+    };
+
+    await saveUserToFirestore(updatedUser, code);
+    const nextUsers = storeUsers.map((u) => (u.id === updatedUser.id ? updatedUser : u));
+    saveStoredUsers(nextUsers, code);
+    if (code === localCode) {
+      setUsers(nextUsers);
+    }
+
+    return { ok: true };
   };
 
   const handleLoginWithCredentials = async (data: {
@@ -510,6 +830,13 @@ export default function App() {
     setAdminTab('clientes');
   };
 
+  const effectiveLicenseStatus =
+    localCode === 'COMPUFAST' ? 'activo' : activeLocal.licenseStatus || 'activo';
+  const isLicenseLocked =
+    Boolean(currentUser) &&
+    localCode !== 'COMPUFAST' &&
+    (effectiveLicenseStatus === 'pendiente' || effectiveLicenseStatus === 'suspendido');
+
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center font-sans antialiased selection:bg-sky-500 selection:text-white">
       <div className="w-full h-screen sm:h-[94vh] max-w-[440px] flex flex-col bg-slate-950 sm:rounded-[36px] sm:border-[8px] sm:border-slate-800 sm:shadow-[0_25px_60px_-15px_rgba(0,0,0,0.9)] sm:ring-1 sm:ring-slate-700/60 overflow-hidden">
@@ -524,9 +851,25 @@ export default function App() {
             onLoginWithCredentials={handleLoginWithCredentials}
             onConnectLocalByCode={handleConnectLocalByCode}
             onCreateNewLocal={handleCreateNewLocal}
+            onVerifyRecoveryWithGoogle={handleVerifyRecoveryWithGoogle}
+            onRequestRecoveryCode={handleRequestRecoveryCode}
+            onResetPasswordWithCode={handleResetPasswordWithCode}
+            onOpenSuperAdmin={() => setIsSuperAdminOpen(true)}
+          />
+        ) : isLicenseLocked ? (
+          /* Commercial License Lockout Screen while Pending or Suspended */
+          <PendingActivationScreen
+            activeLocal={activeLocal}
+            currentUser={currentUser}
+            appBrandName={appBrandName}
+            supportWhatsapp={supportWhatsapp}
+            welcomeEmailStatus={welcomeEmailStatus}
+            onActivateWithCode={handleActivateWithCode}
+            onRefreshStatus={handleRefreshLicenseStatus}
+            onLogout={handleLogout}
           />
         ) : (
-          /* Authenticated Screen */
+          /* Authenticated & Active Screen */
           <>
             {/* Mobile Header */}
             <Header
@@ -577,6 +920,7 @@ export default function App() {
                   serviceOrders={serviceOrders}
                   currency={currency}
                   storeName={activeLocal.name}
+                  customOrderText={activeLocal.customOrderText}
                   readOnly={currentUser.role === 'tecnico'}
                   initialCustomer={selectedCustomerForHistory}
                   onClearInitialCustomer={() => setSelectedCustomerForHistory(null)}
@@ -598,6 +942,7 @@ export default function App() {
                   onDeleteUser={handleDeleteUser}
                   onUpdateLocalName={handleUpdateLocalName}
                   onUpdateAppBrandName={handleUpdateAppBrandName}
+                  onUpdateCustomOrderText={handleUpdateCustomOrderText}
                 />
               )}
             </main>
@@ -681,7 +1026,7 @@ export default function App() {
         )}
 
         {/* Quick Manual Entry Modal */}
-        {currentUser && (
+        {currentUser && !isLicenseLocked && (
           <QuickManualModal
             currentUser={currentUser}
             currency={currency}
@@ -692,13 +1037,15 @@ export default function App() {
         )}
 
         {/* Service Order Intake + PDF Modal */}
-        {currentUser && (
+        {currentUser && !isLicenseLocked && (
           <ServiceOrderModal
             isOpen={isServiceOrderModalOpen}
             onClose={() => setIsServiceOrderModalOpen(false)}
             currentUser={currentUser}
             currency={currency}
             storeName={activeLocal.name}
+            customOrderText={activeLocal.customOrderText}
+            onUpdateCustomOrderText={handleUpdateCustomOrderText}
             allTransactions={transactions}
             allOrders={serviceOrders}
             onSaveOrder={handleSaveServiceOrder}
@@ -707,14 +1054,24 @@ export default function App() {
         )}
 
         {/* Success Receipt & Optional Customer Capture Modal */}
-        <SuccessReceiptModal
-          transaction={lastSavedTx}
-          allTransactions={transactions}
-          currency={currency}
-          onClose={() => setLastSavedTx(null)}
-          onUpdateCustomer={handleUpdateTransaction}
-          isTechnician={currentUser?.role === 'tecnico'}
-        />
+        {!isLicenseLocked && (
+          <SuccessReceiptModal
+            transaction={lastSavedTx}
+            allTransactions={transactions}
+            currency={currency}
+            onClose={() => setLastSavedTx(null)}
+            onUpdateCustomer={handleUpdateTransaction}
+            isTechnician={currentUser?.role === 'tecnico'}
+          />
+        )}
+
+        {/* Super-Admin License Management Panel */}
+        {isSuperAdminOpen && (
+          <SuperAdminPanel
+            appBrandName={appBrandName}
+            onClose={() => setIsSuperAdminOpen(false)}
+          />
+        )}
       </div>
     </div>
   );
