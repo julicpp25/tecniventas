@@ -52723,6 +52723,498 @@ _setExternalJSProvider({
 	recaptchaEnterpriseScript: "https://www.google.com/recaptcha/enterprise.js?render="
 });
 registerAuth("Browser");
+// node_modules/@capacitor/core/dist/index.js
+/*! Capacitor: https://capacitorjs.com/ - MIT License */
+var createCapacitorPlatforms = (win) => {
+	const defaultPlatformMap = /* @__PURE__ */ new Map();
+	defaultPlatformMap.set("web", { name: "web" });
+	const capPlatforms = win.CapacitorPlatforms || {
+		currentPlatform: { name: "web" },
+		platforms: defaultPlatformMap
+	};
+	const addPlatform = (name, platform) => {
+		capPlatforms.platforms.set(name, platform);
+	};
+	const setPlatform = (name) => {
+		if (capPlatforms.platforms.has(name)) capPlatforms.currentPlatform = capPlatforms.platforms.get(name);
+	};
+	capPlatforms.addPlatform = addPlatform;
+	capPlatforms.setPlatform = setPlatform;
+	return capPlatforms;
+};
+var initPlatforms = (win) => win.CapacitorPlatforms = createCapacitorPlatforms(win);
+/**
+* @deprecated Set `CapacitorCustomPlatform` on the window object prior to runtime executing in the web app instead
+*/
+var CapacitorPlatforms = /*#__PURE__*/ initPlatforms(typeof globalThis !== "undefined" ? globalThis : typeof self !== "undefined" ? self : typeof window !== "undefined" ? window : typeof global !== "undefined" ? global : {});
+CapacitorPlatforms.addPlatform;
+CapacitorPlatforms.setPlatform;
+var ExceptionCode;
+(function(ExceptionCode) {
+	/**
+	* API is not implemented.
+	*
+	* This usually means the API can't be used because it is not implemented for
+	* the current platform.
+	*/
+	ExceptionCode["Unimplemented"] = "UNIMPLEMENTED";
+	/**
+	* API is not available.
+	*
+	* This means the API can't be used right now because:
+	*   - it is currently missing a prerequisite, such as network connectivity
+	*   - it requires a particular platform or browser version
+	*/
+	ExceptionCode["Unavailable"] = "UNAVAILABLE";
+})(ExceptionCode || (ExceptionCode = {}));
+var CapacitorException = class extends Error {
+	constructor(message, code, data) {
+		super(message);
+		this.message = message;
+		this.code = code;
+		this.data = data;
+	}
+};
+var getPlatformId = (win) => {
+	var _a, _b;
+	if (win === null || win === void 0 ? void 0 : win.androidBridge) return "android";
+	else if ((_b = (_a = win === null || win === void 0 ? void 0 : win.webkit) === null || _a === void 0 ? void 0 : _a.messageHandlers) === null || _b === void 0 ? void 0 : _b.bridge) return "ios";
+	else return "web";
+};
+var createCapacitor = (win) => {
+	var _a, _b, _c, _d, _e;
+	const capCustomPlatform = win.CapacitorCustomPlatform || null;
+	const cap = win.Capacitor || {};
+	const Plugins = cap.Plugins = cap.Plugins || {};
+	/**
+	* @deprecated Use `capCustomPlatform` instead, default functions like registerPlugin will function with the new object.
+	*/
+	const capPlatforms = win.CapacitorPlatforms;
+	const defaultGetPlatform = () => {
+		return capCustomPlatform !== null ? capCustomPlatform.name : getPlatformId(win);
+	};
+	const getPlatform = ((_a = capPlatforms === null || capPlatforms === void 0 ? void 0 : capPlatforms.currentPlatform) === null || _a === void 0 ? void 0 : _a.getPlatform) || defaultGetPlatform;
+	const defaultIsNativePlatform = () => getPlatform() !== "web";
+	const isNativePlatform = ((_b = capPlatforms === null || capPlatforms === void 0 ? void 0 : capPlatforms.currentPlatform) === null || _b === void 0 ? void 0 : _b.isNativePlatform) || defaultIsNativePlatform;
+	const defaultIsPluginAvailable = (pluginName) => {
+		const plugin = registeredPlugins.get(pluginName);
+		if (plugin === null || plugin === void 0 ? void 0 : plugin.platforms.has(getPlatform())) return true;
+		if (getPluginHeader(pluginName)) return true;
+		return false;
+	};
+	const isPluginAvailable = ((_c = capPlatforms === null || capPlatforms === void 0 ? void 0 : capPlatforms.currentPlatform) === null || _c === void 0 ? void 0 : _c.isPluginAvailable) || defaultIsPluginAvailable;
+	const defaultGetPluginHeader = (pluginName) => {
+		var _a;
+		return (_a = cap.PluginHeaders) === null || _a === void 0 ? void 0 : _a.find((h) => h.name === pluginName);
+	};
+	const getPluginHeader = ((_d = capPlatforms === null || capPlatforms === void 0 ? void 0 : capPlatforms.currentPlatform) === null || _d === void 0 ? void 0 : _d.getPluginHeader) || defaultGetPluginHeader;
+	const handleError = (err) => win.console.error(err);
+	const pluginMethodNoop = (_target, prop, pluginName) => {
+		return Promise.reject(`${pluginName} does not have an implementation of "${prop}".`);
+	};
+	const registeredPlugins = /* @__PURE__ */ new Map();
+	const defaultRegisterPlugin = (pluginName, jsImplementations = {}) => {
+		const registeredPlugin = registeredPlugins.get(pluginName);
+		if (registeredPlugin) {
+			console.warn(`Capacitor plugin "${pluginName}" already registered. Cannot register plugins twice.`);
+			return registeredPlugin.proxy;
+		}
+		const platform = getPlatform();
+		const pluginHeader = getPluginHeader(pluginName);
+		let jsImplementation;
+		const loadPluginImplementation = async () => {
+			if (!jsImplementation && platform in jsImplementations) jsImplementation = typeof jsImplementations[platform] === "function" ? jsImplementation = await jsImplementations[platform]() : jsImplementation = jsImplementations[platform];
+			else if (capCustomPlatform !== null && !jsImplementation && "web" in jsImplementations) jsImplementation = typeof jsImplementations["web"] === "function" ? jsImplementation = await jsImplementations["web"]() : jsImplementation = jsImplementations["web"];
+			return jsImplementation;
+		};
+		const createPluginMethod = (impl, prop) => {
+			var _a, _b;
+			if (pluginHeader) {
+				const methodHeader = pluginHeader === null || pluginHeader === void 0 ? void 0 : pluginHeader.methods.find((m) => prop === m.name);
+				if (methodHeader) {
+					if (methodHeader.rtype === "promise") return (options) => cap.nativePromise(pluginName, prop.toString(), options);
+					else return (options, callback) => cap.nativeCallback(pluginName, prop.toString(), options, callback);
+				} else if (impl) return (_a = impl[prop]) === null || _a === void 0 ? void 0 : _a.bind(impl);
+			} else if (impl) return (_b = impl[prop]) === null || _b === void 0 ? void 0 : _b.bind(impl);
+			else throw new CapacitorException(`"${pluginName}" plugin is not implemented on ${platform}`, ExceptionCode.Unimplemented);
+		};
+		const createPluginMethodWrapper = (prop) => {
+			let remove;
+			const wrapper = (...args) => {
+				const p = loadPluginImplementation().then((impl) => {
+					const fn = createPluginMethod(impl, prop);
+					if (fn) {
+						const p = fn(...args);
+						remove = p === null || p === void 0 ? void 0 : p.remove;
+						return p;
+					} else throw new CapacitorException(`"${pluginName}.${prop}()" is not implemented on ${platform}`, ExceptionCode.Unimplemented);
+				});
+				if (prop === "addListener") p.remove = async () => remove();
+				return p;
+			};
+			wrapper.toString = () => `${prop.toString()}() { [capacitor code] }`;
+			Object.defineProperty(wrapper, "name", {
+				value: prop,
+				writable: false,
+				configurable: false
+			});
+			return wrapper;
+		};
+		const addListener = createPluginMethodWrapper("addListener");
+		const removeListener = createPluginMethodWrapper("removeListener");
+		const addListenerNative = (eventName, callback) => {
+			const call = addListener({ eventName }, callback);
+			const remove = async () => {
+				const callbackId = await call;
+				removeListener({
+					eventName,
+					callbackId
+				}, callback);
+			};
+			const p = new Promise((resolve) => call.then(() => resolve({ remove })));
+			p.remove = async () => {
+				console.warn(`Using addListener() without 'await' is deprecated.`);
+				await remove();
+			};
+			return p;
+		};
+		const proxy = new Proxy({}, { get(_, prop) {
+			switch (prop) {
+				case "$$typeof": return;
+				case "toJSON": return () => ({});
+				case "addListener": return pluginHeader ? addListenerNative : addListener;
+				case "removeListener": return removeListener;
+				default: return createPluginMethodWrapper(prop);
+			}
+		} });
+		Plugins[pluginName] = proxy;
+		registeredPlugins.set(pluginName, {
+			name: pluginName,
+			proxy,
+			platforms: /* @__PURE__ */ new Set([...Object.keys(jsImplementations), ...pluginHeader ? [platform] : []])
+		});
+		return proxy;
+	};
+	const registerPlugin = ((_e = capPlatforms === null || capPlatforms === void 0 ? void 0 : capPlatforms.currentPlatform) === null || _e === void 0 ? void 0 : _e.registerPlugin) || defaultRegisterPlugin;
+	if (!cap.convertFileSrc) cap.convertFileSrc = (filePath) => filePath;
+	cap.getPlatform = getPlatform;
+	cap.handleError = handleError;
+	cap.isNativePlatform = isNativePlatform;
+	cap.isPluginAvailable = isPluginAvailable;
+	cap.pluginMethodNoop = pluginMethodNoop;
+	cap.registerPlugin = registerPlugin;
+	cap.Exception = CapacitorException;
+	cap.DEBUG = !!cap.DEBUG;
+	cap.isLoggingEnabled = !!cap.isLoggingEnabled;
+	cap.platform = cap.getPlatform();
+	cap.isNative = cap.isNativePlatform();
+	return cap;
+};
+var initCapacitorGlobal = (win) => win.Capacitor = createCapacitor(win);
+var Capacitor = /*#__PURE__*/ initCapacitorGlobal(typeof globalThis !== "undefined" ? globalThis : typeof self !== "undefined" ? self : typeof window !== "undefined" ? window : typeof global !== "undefined" ? global : {});
+var registerPlugin = Capacitor.registerPlugin;
+Capacitor.Plugins;
+/**
+* Base class web plugins should extend.
+*/
+var WebPlugin = class {
+	constructor(config) {
+		this.listeners = {};
+		this.retainedEventArguments = {};
+		this.windowListeners = {};
+		if (config) {
+			console.warn(`Capacitor WebPlugin "${config.name}" config object was deprecated in v3 and will be removed in v4.`);
+			this.config = config;
+		}
+	}
+	addListener(eventName, listenerFunc) {
+		let firstListener = false;
+		if (!this.listeners[eventName]) {
+			this.listeners[eventName] = [];
+			firstListener = true;
+		}
+		this.listeners[eventName].push(listenerFunc);
+		const windowListener = this.windowListeners[eventName];
+		if (windowListener && !windowListener.registered) this.addWindowListener(windowListener);
+		if (firstListener) this.sendRetainedArgumentsForEvent(eventName);
+		const remove = async () => this.removeListener(eventName, listenerFunc);
+		return Promise.resolve({ remove });
+	}
+	async removeAllListeners() {
+		this.listeners = {};
+		for (const listener in this.windowListeners) this.removeWindowListener(this.windowListeners[listener]);
+		this.windowListeners = {};
+	}
+	notifyListeners(eventName, data, retainUntilConsumed) {
+		const listeners = this.listeners[eventName];
+		if (!listeners) {
+			if (retainUntilConsumed) {
+				let args = this.retainedEventArguments[eventName];
+				if (!args) args = [];
+				args.push(data);
+				this.retainedEventArguments[eventName] = args;
+			}
+			return;
+		}
+		listeners.forEach((listener) => listener(data));
+	}
+	hasListeners(eventName) {
+		return !!this.listeners[eventName].length;
+	}
+	registerWindowListener(windowEventName, pluginEventName) {
+		this.windowListeners[pluginEventName] = {
+			registered: false,
+			windowEventName,
+			pluginEventName,
+			handler: (event) => {
+				this.notifyListeners(pluginEventName, event);
+			}
+		};
+	}
+	unimplemented(msg = "not implemented") {
+		return new Capacitor.Exception(msg, ExceptionCode.Unimplemented);
+	}
+	unavailable(msg = "not available") {
+		return new Capacitor.Exception(msg, ExceptionCode.Unavailable);
+	}
+	async removeListener(eventName, listenerFunc) {
+		const listeners = this.listeners[eventName];
+		if (!listeners) return;
+		const index = listeners.indexOf(listenerFunc);
+		this.listeners[eventName].splice(index, 1);
+		if (!this.listeners[eventName].length) this.removeWindowListener(this.windowListeners[eventName]);
+	}
+	addWindowListener(handle) {
+		window.addEventListener(handle.windowEventName, handle.handler);
+		handle.registered = true;
+	}
+	removeWindowListener(handle) {
+		if (!handle) return;
+		window.removeEventListener(handle.windowEventName, handle.handler);
+		handle.registered = false;
+	}
+	sendRetainedArgumentsForEvent(eventName) {
+		const args = this.retainedEventArguments[eventName];
+		if (!args) return;
+		delete this.retainedEventArguments[eventName];
+		args.forEach((arg) => {
+			this.notifyListeners(eventName, arg);
+		});
+	}
+};
+/******** END WEB VIEW PLUGIN ********/
+/******** COOKIES PLUGIN ********/
+/**
+* Safely web encode a string value (inspired by js-cookie)
+* @param str The string value to encode
+*/
+var encode$1 = (str) => encodeURIComponent(str).replace(/%(2[346B]|5E|60|7C)/g, decodeURIComponent).replace(/[()]/g, escape);
+/**
+* Safely web decode a string value (inspired by js-cookie)
+* @param str The string value to decode
+*/
+var decode$1 = (str) => str.replace(/(%[\dA-F]{2})+/gi, decodeURIComponent);
+var CapacitorCookiesPluginWeb = class extends WebPlugin {
+	async getCookies() {
+		const cookies = document.cookie;
+		const cookieMap = {};
+		cookies.split(";").forEach((cookie) => {
+			if (cookie.length <= 0) return;
+			let [key, value] = cookie.replace(/=/, "CAP_COOKIE").split("CAP_COOKIE");
+			key = decode$1(key).trim();
+			value = decode$1(value).trim();
+			cookieMap[key] = value;
+		});
+		return cookieMap;
+	}
+	async setCookie(options) {
+		try {
+			const encodedKey = encode$1(options.key);
+			const encodedValue = encode$1(options.value);
+			const expires = `; expires=${(options.expires || "").replace("expires=", "")}`;
+			const path = (options.path || "/").replace("path=", "");
+			const domain = options.url != null && options.url.length > 0 ? `domain=${options.url}` : "";
+			document.cookie = `${encodedKey}=${encodedValue || ""}${expires}; path=${path}; ${domain};`;
+		} catch (error) {
+			return Promise.reject(error);
+		}
+	}
+	async deleteCookie(options) {
+		try {
+			document.cookie = `${options.key}=; Max-Age=0`;
+		} catch (error) {
+			return Promise.reject(error);
+		}
+	}
+	async clearCookies() {
+		try {
+			const cookies = document.cookie.split(";") || [];
+			for (const cookie of cookies) document.cookie = cookie.replace(/^ +/, "").replace(/=.*/, `=;expires=${(/* @__PURE__ */ new Date()).toUTCString()};path=/`);
+		} catch (error) {
+			return Promise.reject(error);
+		}
+	}
+	async clearAllCookies() {
+		try {
+			await this.clearCookies();
+		} catch (error) {
+			return Promise.reject(error);
+		}
+	}
+};
+registerPlugin("CapacitorCookies", { web: () => new CapacitorCookiesPluginWeb() });
+/**
+* Read in a Blob value and return it as a base64 string
+* @param blob The blob value to convert to a base64 string
+*/
+var readBlobAsBase64 = async (blob) => new Promise((resolve, reject) => {
+	const reader = new FileReader();
+	reader.onload = () => {
+		const base64String = reader.result;
+		resolve(base64String.indexOf(",") >= 0 ? base64String.split(",")[1] : base64String);
+	};
+	reader.onerror = (error) => reject(error);
+	reader.readAsDataURL(blob);
+});
+/**
+* Normalize an HttpHeaders map by lowercasing all of the values
+* @param headers The HttpHeaders object to normalize
+*/
+var normalizeHttpHeaders = (headers = {}) => {
+	const originalKeys = Object.keys(headers);
+	return Object.keys(headers).map((k) => k.toLocaleLowerCase()).reduce((acc, key, index) => {
+		acc[key] = headers[originalKeys[index]];
+		return acc;
+	}, {});
+};
+/**
+* Builds a string of url parameters that
+* @param params A map of url parameters
+* @param shouldEncode true if you should encodeURIComponent() the values (true by default)
+*/
+var buildUrlParams = (params, shouldEncode = true) => {
+	if (!params) return null;
+	return Object.entries(params).reduce((accumulator, entry) => {
+		const [key, value] = entry;
+		let encodedValue;
+		let item;
+		if (Array.isArray(value)) {
+			item = "";
+			value.forEach((str) => {
+				encodedValue = shouldEncode ? encodeURIComponent(str) : str;
+				item += `${key}=${encodedValue}&`;
+			});
+			item.slice(0, -1);
+		} else {
+			encodedValue = shouldEncode ? encodeURIComponent(value) : value;
+			item = `${key}=${encodedValue}`;
+		}
+		return `${accumulator}&${item}`;
+	}, "").substr(1);
+};
+/**
+* Build the RequestInit object based on the options passed into the initial request
+* @param options The Http plugin options
+* @param extra Any extra RequestInit values
+*/
+var buildRequestInit = (options, extra = {}) => {
+	const output = Object.assign({
+		method: options.method || "GET",
+		headers: options.headers
+	}, extra);
+	const type = normalizeHttpHeaders(options.headers)["content-type"] || "";
+	if (typeof options.data === "string") output.body = options.data;
+	else if (type.includes("application/x-www-form-urlencoded")) {
+		const params = new URLSearchParams();
+		for (const [key, value] of Object.entries(options.data || {})) params.set(key, value);
+		output.body = params.toString();
+	} else if (type.includes("multipart/form-data") || options.data instanceof FormData) {
+		const form = new FormData();
+		if (options.data instanceof FormData) options.data.forEach((value, key) => {
+			form.append(key, value);
+		});
+		else for (const key of Object.keys(options.data)) form.append(key, options.data[key]);
+		output.body = form;
+		const headers = new Headers(output.headers);
+		headers.delete("content-type");
+		output.headers = headers;
+	} else if (type.includes("application/json") || typeof options.data === "object") output.body = JSON.stringify(options.data);
+	return output;
+};
+var CapacitorHttpPluginWeb = class extends WebPlugin {
+	/**
+	* Perform an Http request given a set of options
+	* @param options Options to build the HTTP request
+	*/
+	async request(options) {
+		const requestInit = buildRequestInit(options, options.webFetchExtra);
+		const urlParams = buildUrlParams(options.params, options.shouldEncodeUrlParams);
+		const url = urlParams ? `${options.url}?${urlParams}` : options.url;
+		const response = await fetch(url, requestInit);
+		const contentType = response.headers.get("content-type") || "";
+		let { responseType = "text" } = response.ok ? options : {};
+		if (contentType.includes("application/json")) responseType = "json";
+		let data;
+		let blob;
+		switch (responseType) {
+			case "arraybuffer":
+			case "blob":
+				blob = await response.blob();
+				data = await readBlobAsBase64(blob);
+				break;
+			case "json":
+				data = await response.json();
+				break;
+			default: data = await response.text();
+		}
+		const headers = {};
+		response.headers.forEach((value, key) => {
+			headers[key] = value;
+		});
+		return {
+			data,
+			headers,
+			status: response.status,
+			url: response.url
+		};
+	}
+	/**
+	* Perform an Http GET request given a set of options
+	* @param options Options to build the HTTP request
+	*/
+	async get(options) {
+		return this.request(Object.assign(Object.assign({}, options), { method: "GET" }));
+	}
+	/**
+	* Perform an Http POST request given a set of options
+	* @param options Options to build the HTTP request
+	*/
+	async post(options) {
+		return this.request(Object.assign(Object.assign({}, options), { method: "POST" }));
+	}
+	/**
+	* Perform an Http PUT request given a set of options
+	* @param options Options to build the HTTP request
+	*/
+	async put(options) {
+		return this.request(Object.assign(Object.assign({}, options), { method: "PUT" }));
+	}
+	/**
+	* Perform an Http PATCH request given a set of options
+	* @param options Options to build the HTTP request
+	*/
+	async patch(options) {
+		return this.request(Object.assign(Object.assign({}, options), { method: "PATCH" }));
+	}
+	/**
+	* Perform an Http DELETE request given a set of options
+	* @param options Options to build the HTTP request
+	*/
+	async delete(options) {
+		return this.request(Object.assign(Object.assign({}, options), { method: "DELETE" }));
+	}
+};
+registerPlugin("CapacitorHttp", { web: () => new CapacitorHttpPluginWeb() });
 var firebase_applet_config_default = {
 	projectId: "gen-lang-client-0547751944",
 	appId: "1:41449749934:web:c93c85dc3d7c31574a9c3f",
@@ -52745,20 +53237,57 @@ try {
 }
 var db = firestoreDb;
 var auth = getAuth(app);
+var DeviceAccount = registerPlugin("DeviceAccount");
 var googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: "select_account" });
+function isNativeAndroidApp() {
+	try {
+		return Capacitor.isNativePlatform();
+	} catch {
+		return false;
+	}
+}
+var DEFAULT_NATIVE_API_BASE = "https://ais-pre-dprabny24zrb2ek5szulxp-373507003832.us-east1.run.app";
+function getApiUrl(path) {
+	if (!isNativeAndroidApp()) return path;
+	return `${String(DEFAULT_NATIVE_API_BASE).replace(/\/+$/, "")}${path}`;
+}
+function formatFirebaseAuthError(err) {
+	const code = String(err?.code || "").toLowerCase();
+	const msg = String(err?.message || "").toLowerCase();
+	if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request") return "Selección cancelada.";
+	if (code === "auth/popup-blocked") return "Tu navegador bloqueó la ventana emergente de Google. Usa el botón de código por correo o escribe tu Gmail.";
+	if (code === "auth/unauthorized-domain" || code === "auth/operation-not-supported-in-this-environment" || msg.includes("requested action is invalid")) return "El inicio rápido con navegador de Google no está disponible en este entorno móvil. Usa la verificación por código a tu Gmail.";
+	return err?.message || "No se pudo completar la verificación con Google.";
+}
 /**
-* Opens the native Google Account chooser on the user's phone/browser
-* so they can select their phone's Gmail account automatically in one tap.
+* Picks a Google account on the user's device:
+* - On Capacitor Android APK: opens the native Android system account chooser WITHOUT opening any browser.
+* - On Web: uses Google signInWithPopup with clear mobile error handling.
 */
 async function pickGoogleAccountWithPopup() {
-	const user = (await signInWithPopup(auth, googleProvider)).user;
-	if (!user.email) throw new Error("No se pudo obtener el correo de la cuenta Google.");
-	return {
-		email: user.email,
-		displayName: user.displayName || user.email.split("@")[0],
-		uid: user.uid
-	};
+	if (isNativeAndroidApp()) {
+		const res = await DeviceAccount.pickGoogleAccount();
+		if (!res?.email) throw new Error("No se seleccionó ninguna cuenta del celular.");
+		return {
+			email: res.email.trim(),
+			displayName: res.email.split("@")[0],
+			uid: `native_${res.email.trim().toLowerCase()}`,
+			source: "native-android"
+		};
+	}
+	try {
+		const user = (await signInWithPopup(auth, googleProvider)).user;
+		if (!user.email) throw new Error("No se pudo obtener el correo de la cuenta Google.");
+		return {
+			email: user.email,
+			displayName: user.displayName || user.email.split("@")[0],
+			uid: user.uid,
+			source: "google-popup"
+		};
+	} catch (err) {
+		throw new Error(formatFirebaseAuthError(err));
+	}
 }
 async function signOutGoogleAuth() {
 	try {
@@ -54776,7 +55305,7 @@ async function parseVoiceTranscript(rawTranscript) {
 	try {
 		const controller = new AbortController();
 		const timeout = setTimeout(() => controller.abort(), 2500);
-		const res = await fetch("/api/parse-voice", {
+		const res = await fetch(getApiUrl("/api/parse-voice"), {
 			method: "POST",
 			headers: { "Content-Type": "application/json" },
 			body: JSON.stringify({ transcript: rawTranscript }),
@@ -75047,7 +75576,7 @@ function le() {
 	}, t.allowFsRead = void 0, t.loadImageFile = t.loadFile;
 }(E.API), function(e) {
 	function r() {
-		return (i.html2canvas ? Promise.resolve(i.html2canvas) : __vitePreload(() => import("./html2canvas-DcGz8Mcn.js").then((m) => /* @__PURE__ */ __toESM(m.default)), [])).catch(function(t) {
+		return (i.html2canvas ? Promise.resolve(i.html2canvas) : __vitePreload(() => import("./html2canvas-DJj3dFhn.js").then((m) => /* @__PURE__ */ __toESM(m.default)), [])).catch(function(t) {
 			return Promise.reject(/* @__PURE__ */ new Error("Could not load html2canvas: " + t));
 		}).then(function(t) {
 			return t.default ? t.default : t;
@@ -76214,7 +76743,7 @@ function le() {
 		ignoreAnimation: !0,
 		ignoreDimensions: !0
 	}, d = this;
-	return (i.canvg ? Promise.resolve(i.canvg) : __vitePreload(() => import("./index.es-iv3ss35T.js"), [])).catch(function(t) {
+	return (i.canvg ? Promise.resolve(i.canvg) : __vitePreload(() => import("./index.es-C6by50Xs.js"), [])).catch(function(t) {
 		return Promise.reject(/* @__PURE__ */ new Error("Could not load canvg: " + t));
 	}).then(function(t) {
 		return t.default ? t.default : t;
@@ -80597,6 +81126,7 @@ var LoginScreen = ({ appBrandName, onUpdateAppBrandName, onLoginWithCredentials,
 		setIsEditingBrand(false);
 		triggerHaptic(30);
 	};
+	const isNativeApp = isNativeAndroidApp();
 	const handlePickGoogleEmail = async () => {
 		setPickingGoogleEmail(true);
 		setRegisterError(null);
@@ -80607,7 +81137,7 @@ var LoginScreen = ({ appBrandName, onUpdateAppBrandName, onLoginWithCredentials,
 			if (!newAdminName.trim() && account.displayName) setNewAdminName(account.displayName);
 			triggerHaptic(45);
 		} catch (err) {
-			setRegisterError(err?.message || "No se pudo abrir el selector de Google. Puedes escribir tu correo manualmente.");
+			setRegisterError(err?.message || "Toca la casilla de correo para elegir tu Gmail desde el teclado o escríbelo.");
 		} finally {
 			setPickingGoogleEmail(false);
 		}
@@ -81027,7 +81557,7 @@ var LoginScreen = ({ appBrandName, onUpdateAppBrandName, onLoginWithCredentials,
 						}),
 						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("form", {
 							onSubmit: handleRegisterNewLocal,
-							autoComplete: "off",
+							autoComplete: "on",
 							className: "flex flex-col gap-2.5",
 							children: [
 								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
@@ -81050,7 +81580,7 @@ var LoginScreen = ({ appBrandName, onUpdateAppBrandName, onLoginWithCredentials,
 									type: "text",
 									required: true,
 									maxLength: 120,
-									autoComplete: "off",
+									autoComplete: "organization",
 									value: newLocalName,
 									onChange: (e) => setNewLocalName(e.target.value),
 									placeholder: "Escribe el nombre de tu negocio",
@@ -81066,24 +81596,31 @@ var LoginScreen = ({ appBrandName, onUpdateAppBrandName, onLoginWithCredentials,
 												children: "3. Tu Correo (Para bienvenida y recuperar clave)"
 											})
 										}),
-										/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+										isNativeApp ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 											type: "button",
 											onClick: handlePickGoogleEmail,
 											disabled: pickingGoogleEmail,
 											className: "w-full py-2 px-3 bg-slate-800 hover:bg-slate-700 border border-sky-600/60 text-sky-200 text-[11px] font-bold rounded-xl flex items-center justify-center gap-2 cursor-pointer transition-colors",
-											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Sparkles, { className: "w-3.5 h-3.5 text-amber-400" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: pickingGoogleEmail ? "Abriendo cuentas del celular..." : "Elegir correo del celular (Google)" })]
-										}),
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Sparkles, { className: "w-3.5 h-3.5 text-amber-400" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: pickingGoogleEmail ? "Abriendo cuentas del celular..." : "Elegir correo guardado en el celular" })]
+										}) : null,
 										/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 											className: "relative flex items-center",
 											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Mail, { className: "w-3.5 h-3.5 text-sky-400 absolute left-3 pointer-events-none" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
 												type: "email",
+												name: "email",
+												autoComplete: "email",
+												inputMode: "email",
 												required: true,
 												maxLength: 150,
 												value: ownerEmail,
 												onChange: (e) => setOwnerEmail(e.target.value),
-												placeholder: "tu_correo@gmail.com",
+												placeholder: "Toca para elegir correo del teclado o escríbelo",
 												className: "w-full bg-slate-950 text-white text-xs pl-8 pr-3 py-2 rounded-xl border border-slate-800 focus:outline-none focus:border-sky-500"
 											})]
+										}),
+										!isNativeApp && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+											className: "text-[10px] text-slate-400 leading-tight px-0.5",
+											children: "En tu celular, al tocar la casilla aparecerán tus correos arriba del teclado."
 										})
 									]
 								}),
@@ -81228,29 +81765,14 @@ var LoginScreen = ({ appBrandName, onUpdateAppBrandName, onLoginWithCredentials,
 									placeholder: "Tu usuario",
 									className: "w-full bg-slate-950 text-white text-xs px-3 py-2 rounded-xl border border-slate-800 focus:outline-none focus:border-sky-500"
 								})] }),
-								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-									type: "button",
-									onClick: handleVerifyWithGoogle,
-									disabled: recLoading,
-									className: "w-full py-2.5 px-3 bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white text-xs font-bold rounded-xl flex items-center justify-center gap-2 cursor-pointer",
-									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Sparkles, { className: "w-4 h-4 text-amber-300" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: recLoading ? "Verificando..." : "Verificar con mi Google del celular" })]
-								}),
-								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-									className: "relative flex items-center justify-center my-1",
-									children: [
-										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", { className: "border-t border-slate-800 w-full" }),
-										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-											className: "bg-slate-900 px-2 text-[10px] text-slate-500 uppercase",
-											children: "o recibe un código"
-										}),
-										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", { className: "border-t border-slate-800 w-full" })
-									]
-								}),
 								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("form", {
 									onSubmit: handleSendRecoveryEmail,
 									className: "flex flex-col gap-2",
 									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
 										type: "email",
+										name: "email",
+										autoComplete: "email",
+										inputMode: "email",
 										value: recEmail,
 										onChange: (e) => setRecEmail(e.target.value),
 										placeholder: "Tu correo registrado (@gmail.com)",
@@ -81258,9 +81780,27 @@ var LoginScreen = ({ appBrandName, onUpdateAppBrandName, onLoginWithCredentials,
 									}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 										type: "submit",
 										disabled: recLoading,
-										className: "w-full py-2 px-3 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sky-300 text-xs font-bold rounded-xl flex items-center justify-center gap-1.5 cursor-pointer",
-										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Mail, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Enviar código de recuperación por correo" })]
+										className: "w-full py-2.5 px-3 bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white text-xs font-bold rounded-xl flex items-center justify-center gap-1.5 cursor-pointer",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Mail, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Enviar código de recuperación a mi correo" })]
 									})]
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "relative flex items-center justify-center my-1",
+									children: [
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", { className: "border-t border-slate-800 w-full" }),
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+											className: "bg-slate-900 px-2 text-[10px] text-slate-500 uppercase",
+											children: "o verifica directo"
+										}),
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", { className: "border-t border-slate-800 w-full" })
+									]
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+									type: "button",
+									onClick: handleVerifyWithGoogle,
+									disabled: recLoading,
+									className: "w-full py-2 px-3 bg-slate-800 hover:bg-slate-700 border border-slate-700 disabled:opacity-50 text-sky-300 text-xs font-bold rounded-xl flex items-center justify-center gap-2 cursor-pointer",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Sparkles, { className: "w-3.5 h-3.5 text-amber-300" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: recLoading ? "Verificando..." : isNativeApp ? "Elegir correo guardado en el celular" : "Verificar con cuenta Google" })]
 								})
 							]
 						}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("form", {
@@ -81399,6 +81939,17 @@ var PendingActivationScreen = ({ activeLocal, currentUser, appBrandName, support
 							"."
 						] })] })]
 					}),
+					welcomeEmailStatus === "error" && contactEmail && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "bg-amber-950/60 border border-amber-800/80 rounded-2xl p-3 flex items-start gap-2.5 text-xs text-amber-200",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Mail, { className: "w-4 h-4 text-amber-400 shrink-0 mt-0.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", {
+							className: "block text-amber-300",
+							children: "Aviso de correo pendiente"
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: [
+							"Tu tienda ya quedó guardada con el ID ",
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: activeLocal.code }),
+							", aunque el correo automático no pudo enviarse ahora. Solicita tu activación por WhatsApp abajo."
+						] })] })]
+					}),
 					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 						className: "bg-slate-900 border border-slate-800 rounded-2xl p-3.5 flex flex-col gap-2",
 						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
@@ -81504,9 +82055,27 @@ function generateUniqueActivationCode() {
 	};
 	return `TC360-${part(4)}-${part(4)}`;
 }
+var SA_TOKEN_STORAGE_KEY = "tc360_sa_token";
 var SuperAdminPanel = ({ appBrandName, onClose }) => {
-	const [authEmail, setAuthEmail] = (0, import_react.useState)(auth.currentUser?.email?.toLowerCase() || null);
+	const [authEmail, setAuthEmail] = (0, import_react.useState)(() => {
+		if (auth.currentUser?.email?.toLowerCase() === "juliocporrasp1985@gmail.com".toLowerCase()) return auth.currentUser.email.toLowerCase();
+		try {
+			if (sessionStorage.getItem(SA_TOKEN_STORAGE_KEY)) return SUPER_ADMIN_EMAIL.toLowerCase();
+		} catch {}
+		return null;
+	});
+	const [saToken, setSaToken] = (0, import_react.useState)(() => {
+		try {
+			return sessionStorage.getItem(SA_TOKEN_STORAGE_KEY);
+		} catch {
+			return null;
+		}
+	});
+	const [otpSent, setOtpSent] = (0, import_react.useState)(false);
+	const [otpCode, setOtpCode] = (0, import_react.useState)("");
+	const [otpLoading, setOtpLoading] = (0, import_react.useState)(false);
 	const [authError, setAuthError] = (0, import_react.useState)(null);
+	const [authNotice, setAuthNotice] = (0, import_react.useState)(null);
 	const [authLoading, setAuthLoading] = (0, import_react.useState)(false);
 	const [locales, setLocales] = (0, import_react.useState)([]);
 	const [filterTab, setFilterTab] = (0, import_react.useState)("pendiente");
@@ -81522,8 +82091,8 @@ var SuperAdminPanel = ({ appBrandName, onClose }) => {
 		const unsub = subscribeToAllLocalesFirestore((list) => {
 			setLocales(list);
 		});
-		fetchGlobalAppConfig().then((cfg) => {
-			setSupportWhatsapp(cfg.supportWhatsapp || "");
+		Promise.all([fetchGlobalAppConfig(), fetch(getApiUrl("/api/config/public")).then((r) => r.json()).catch(() => ({ supportWhatsapp: "" }))]).then(([fsCfg, apiCfg]) => {
+			setSupportWhatsapp(apiCfg?.supportWhatsapp || fsCfg.supportWhatsapp || "");
 		});
 		return () => unsub();
 	}, [isAuthorized]);
@@ -81531,9 +82100,60 @@ var SuperAdminPanel = ({ appBrandName, onClose }) => {
 		setStatusNotice(msg);
 		setTimeout(() => setStatusNotice(null), 4e3);
 	};
+	const handleRequestOtpCode = async () => {
+		setOtpLoading(true);
+		setAuthError(null);
+		setAuthNotice(null);
+		triggerHaptic(30);
+		try {
+			const json = await (await fetch(getApiUrl("/api/superadmin/request-code"), { method: "POST" })).json();
+			if (json.sent) {
+				setOtpSent(true);
+				setAuthNotice(`Código de 6 dígitos enviado a ${SUPER_ADMIN_EMAIL}. Revisa tu Gmail.`);
+				triggerHaptic(50);
+			} else setAuthError(json.error || "No se pudo enviar el código al correo.");
+		} catch {
+			setAuthError("Error de conexión al solicitar código.");
+		} finally {
+			setOtpLoading(false);
+		}
+	};
+	const handleVerifyOtpCode = async (e) => {
+		e.preventDefault();
+		const cleaned = otpCode.trim();
+		if (cleaned.length < 4) {
+			setAuthError("Ingresa el código de 6 dígitos recibido en tu Gmail.");
+			return;
+		}
+		setOtpLoading(true);
+		setAuthError(null);
+		triggerHaptic(35);
+		try {
+			const json = await (await fetch(getApiUrl("/api/superadmin/verify-code"), {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ code: cleaned })
+			})).json();
+			if (json.ok && json.token) {
+				try {
+					sessionStorage.setItem(SA_TOKEN_STORAGE_KEY, json.token);
+				} catch {}
+				setSaToken(json.token);
+				setAuthEmail(SUPER_ADMIN_EMAIL.toLowerCase());
+				setOtpSent(false);
+				setOtpCode("");
+				triggerHaptic(60);
+			} else setAuthError(json.error || "Código inválido o expirado.");
+		} catch {
+			setAuthError("Error de conexión al verificar código.");
+		} finally {
+			setOtpLoading(false);
+		}
+	};
 	const handleGoogleSignIn = async () => {
 		setAuthLoading(true);
 		setAuthError(null);
+		setAuthNotice(null);
 		triggerHaptic(30);
 		try {
 			const account = await pickGoogleAccountWithPopup();
@@ -81587,7 +82207,7 @@ var SuperAdminPanel = ({ appBrandName, onClose }) => {
 		setSendingEmailId(local.code);
 		triggerHaptic(35);
 		try {
-			const json = await (await fetch("/api/email/activation", {
+			const json = await (await fetch(getApiUrl("/api/email/activation"), {
 				method: "POST",
 				headers: { "Content-Type": "application/json" },
 				body: JSON.stringify({
@@ -81611,12 +82231,26 @@ var SuperAdminPanel = ({ appBrandName, onClose }) => {
 		e.preventDefault();
 		setSavingConfig(true);
 		triggerHaptic(35);
-		const ok = await saveGlobalAppConfig({
-			id: "global",
-			supportWhatsapp: supportWhatsapp.trim()
-		});
+		const cleaned = supportWhatsapp.trim();
+		let saved = false;
+		if (saToken) try {
+			if ((await (await fetch(getApiUrl("/api/superadmin/config"), {
+				method: "POST",
+				headers: {
+					"Content-Type": "application/json",
+					Authorization: `Bearer ${saToken}`
+				},
+				body: JSON.stringify({ supportWhatsapp: cleaned })
+			})).json()).ok) saved = true;
+		} catch {}
+		if (auth.currentUser?.email?.toLowerCase() === "juliocporrasp1985@gmail.com".toLowerCase()) {
+			if (await saveGlobalAppConfig({
+				id: "global",
+				supportWhatsapp: cleaned
+			})) saved = true;
+		}
 		setSavingConfig(false);
-		showTempNotice(ok ? "¡WhatsApp de soporte guardado para todas las tiendas nuevas!" : "No se pudo guardar la configuración.");
+		showTempNotice(saved ? "¡WhatsApp de soporte guardado para todas las tiendas nuevas!" : "No se pudo guardar. Vuelve a iniciar sesión en Super-Admin.");
 	};
 	const handleCopy = (text) => {
 		if (navigator.clipboard) navigator.clipboard.writeText(text);
@@ -81669,29 +82303,84 @@ var SuperAdminPanel = ({ appBrandName, onClose }) => {
 				children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(X$1, { className: "w-4 h-4" })
 			})]
 		}), !isAuthorized ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-			className: "flex-1 flex flex-col justify-center items-center p-6 text-center gap-4",
+			className: "flex-1 flex flex-col justify-center items-center p-5 text-center gap-3 overflow-y-auto",
 			children: [
 				/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-					className: "w-16 h-16 rounded-3xl bg-slate-900 border border-amber-700/50 flex items-center justify-center text-amber-400 shadow-xl",
-					children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(KeyRound, { className: "w-8 h-8" })
+					className: "w-14 h-14 rounded-3xl bg-slate-900 border border-amber-700/50 flex items-center justify-center text-amber-400 shadow-xl",
+					children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(KeyRound, { className: "w-7 h-7" })
 				}),
 				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", {
 					className: "text-base font-bold text-white",
 					children: "Acceso Exclusivo del Propietario"
-				}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+				}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
 					className: "text-xs text-slate-400 mt-1 max-w-xs",
-					children: "Inicia sesión con tu cuenta de Google autorizada para administrar licencias, generar códigos únicos y activar clientes."
+					children: [
+						"Verifica tu identidad con un código de 6 dígitos enviado a",
+						" ",
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", {
+							className: "text-amber-300",
+							children: SUPER_ADMIN_EMAIL
+						}),
+						" sin abrir navegadores."
+					]
 				})] }),
+				authNotice && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+					className: "bg-emerald-950/80 border border-emerald-700 text-emerald-200 text-xs py-2 px-3 rounded-xl max-w-xs font-medium",
+					children: authNotice
+				}),
 				authError && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 					className: "bg-rose-950/90 border border-rose-800 text-rose-300 text-xs py-2.5 px-3 rounded-xl max-w-xs font-semibold",
 					children: authError
 				}),
-				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+				!otpSent ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 					type: "button",
-					onClick: handleGoogleSignIn,
-					disabled: authLoading,
+					onClick: handleRequestOtpCode,
+					disabled: otpLoading,
 					className: "w-full max-w-xs py-3 px-4 bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-black text-xs uppercase rounded-xl shadow-lg flex items-center justify-center gap-2 cursor-pointer",
-					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(LogIn, { className: "w-4 h-4" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: authLoading ? "Verificando Cuenta Google..." : "Ingresar con mi Google Propietario" })]
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Mail, { className: "w-4 h-4" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: otpLoading ? "Enviando código..." : "Enviar código a mi Gmail" })]
+				}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("form", {
+					onSubmit: handleVerifyOtpCode,
+					className: "w-full max-w-xs bg-slate-900 border border-slate-800 rounded-2xl p-3.5 flex flex-col gap-2.5",
+					children: [
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
+							className: "text-[10px] font-bold text-amber-400 uppercase block text-left",
+							children: "Ingresa el código de 6 dígitos"
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+							type: "text",
+							inputMode: "numeric",
+							maxLength: 8,
+							required: true,
+							autoFocus: true,
+							value: otpCode,
+							onChange: (e) => setOtpCode(e.target.value.replace(/\D/g, "")),
+							placeholder: "000000",
+							className: "w-full bg-slate-950 text-amber-300 font-mono font-black tracking-[0.4em] text-base text-center py-2.5 rounded-xl border border-slate-700 focus:outline-none focus:border-amber-500"
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+							type: "submit",
+							disabled: otpLoading,
+							className: "w-full py-2.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-black text-xs uppercase rounded-xl cursor-pointer",
+							children: otpLoading ? "Verificando..." : "Ingresar al Panel"
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+							type: "button",
+							onClick: handleRequestOtpCode,
+							disabled: otpLoading,
+							className: "text-[11px] text-sky-400 hover:text-sky-300 font-semibold cursor-pointer",
+							children: "Reenviar código a mi Gmail"
+						})
+					]
+				}),
+				!isNativeAndroidApp() && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+					className: "w-full max-w-xs pt-2 border-t border-slate-800/80 flex flex-col gap-2",
+					children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+						type: "button",
+						onClick: handleGoogleSignIn,
+						disabled: authLoading,
+						className: "w-full py-2.5 px-3 bg-slate-900 hover:bg-slate-800 border border-slate-700 disabled:opacity-50 text-slate-300 font-bold text-xs rounded-xl flex items-center justify-center gap-2 cursor-pointer",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(LogIn, { className: "w-3.5 h-3.5 text-sky-400" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: authLoading ? "Verificando Google..." : "O ingresar con ventana Google (PC)" })]
+					})
 				})
 			]
 		}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
@@ -81873,6 +82562,10 @@ var SuperAdminPanel = ({ appBrandName, onClose }) => {
 					}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 						type: "button",
 						onClick: async () => {
+							try {
+								sessionStorage.removeItem(SA_TOKEN_STORAGE_KEY);
+							} catch {}
+							setSaToken(null);
 							await signOutGoogleAuth();
 							setAuthEmail(null);
 						},
@@ -85194,8 +85887,9 @@ function App() {
 			setCurrentUserLocal(null);
 		}
 		setCurrencyState(getCurrency());
-		fetchGlobalAppConfig().then((cfg) => {
-			if (cfg.supportWhatsapp) setSupportWhatsapp(cfg.supportWhatsapp);
+		Promise.all([fetchGlobalAppConfig(), fetch(getApiUrl("/api/config/public")).then((r) => r.json()).catch(() => ({ supportWhatsapp: "" }))]).then(([fsCfg, apiCfg]) => {
+			const wa = apiCfg?.supportWhatsapp || fsCfg.supportWhatsapp || "";
+			if (wa) setSupportWhatsapp(wa);
 		});
 		fetchLocalByCodeFromFirestore(localCode).then((cloudLocal) => {
 			if (cloudLocal) {
@@ -85339,7 +86033,7 @@ function App() {
 		setCurrentUserLocal(newAdmin);
 		setAdminTab("registro");
 		setWelcomeEmailStatus(null);
-		fetch("/api/email/welcome", {
+		fetch(getApiUrl("/api/email/welcome"), {
 			method: "POST",
 			headers: { "Content-Type": "application/json" },
 			body: JSON.stringify({
@@ -85479,7 +86173,7 @@ function App() {
 			recoveryExpiresAt
 		}, code);
 		try {
-			const json = await (await fetch("/api/email/recovery", {
+			const json = await (await fetch(getApiUrl("/api/email/recovery"), {
 				method: "POST",
 				headers: { "Content-Type": "application/json" },
 				body: JSON.stringify({

@@ -1,6 +1,12 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { StoreLocal, LicenseStatus } from '../types';
-import { pickGoogleAccountWithPopup, signOutGoogleAuth, auth } from '../firebase';
+import {
+  pickGoogleAccountWithPopup,
+  signOutGoogleAuth,
+  auth,
+  isNativeAndroidApp,
+  getApiUrl,
+} from '../firebase';
 import {
   subscribeToAllLocalesFirestore,
   saveLocalToFirestore,
@@ -45,14 +51,37 @@ function generateUniqueActivationCode(): string {
   return `TC360-${part(4)}-${part(4)}`;
 }
 
+const SA_TOKEN_STORAGE_KEY = 'tc360_sa_token';
+
 export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({
   appBrandName,
   onClose,
 }) => {
-  const [authEmail, setAuthEmail] = useState<string | null>(
-    auth.currentUser?.email?.toLowerCase() || null
-  );
+  const [authEmail, setAuthEmail] = useState<string | null>(() => {
+    if (auth.currentUser?.email?.toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase()) {
+      return auth.currentUser.email.toLowerCase();
+    }
+    try {
+      if (sessionStorage.getItem(SA_TOKEN_STORAGE_KEY)) {
+        return SUPER_ADMIN_EMAIL.toLowerCase();
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    return null;
+  });
+  const [saToken, setSaToken] = useState<string | null>(() => {
+    try {
+      return sessionStorage.getItem(SA_TOKEN_STORAGE_KEY);
+    } catch {
+      return null;
+    }
+  });
+  const [otpSent, setOtpSent] = useState(false);
+  const [otpCode, setOtpCode] = useState('');
+  const [otpLoading, setOtpLoading] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
   const [authLoading, setAuthLoading] = useState(false);
 
   const [locales, setLocales] = useState<StoreLocal[]>([]);
@@ -73,8 +102,13 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({
       setLocales(list);
     });
 
-    fetchGlobalAppConfig().then((cfg) => {
-      setSupportWhatsapp(cfg.supportWhatsapp || '');
+    Promise.all([
+      fetchGlobalAppConfig(),
+      fetch(getApiUrl('/api/config/public'))
+        .then((r) => r.json())
+        .catch(() => ({ supportWhatsapp: '' })),
+    ]).then(([fsCfg, apiCfg]) => {
+      setSupportWhatsapp(apiCfg?.supportWhatsapp || fsCfg.supportWhatsapp || '');
     });
 
     return () => unsub();
@@ -85,9 +119,72 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({
     setTimeout(() => setStatusNotice(null), 4000);
   };
 
+  const handleRequestOtpCode = async () => {
+    setOtpLoading(true);
+    setAuthError(null);
+    setAuthNotice(null);
+    triggerHaptic(30);
+    try {
+      const resp = await fetch(getApiUrl('/api/superadmin/request-code'), { method: 'POST' });
+      const json = await resp.json();
+      if (json.sent) {
+        setOtpSent(true);
+        setAuthNotice(
+          `Código de 6 dígitos enviado a ${SUPER_ADMIN_EMAIL}. Revisa tu Gmail.`
+        );
+        triggerHaptic(50);
+      } else {
+        setAuthError(json.error || 'No se pudo enviar el código al correo.');
+      }
+    } catch {
+      setAuthError('Error de conexión al solicitar código.');
+    } finally {
+      setOtpLoading(false);
+    }
+  };
+
+  const handleVerifyOtpCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = otpCode.trim();
+    if (cleaned.length < 4) {
+      setAuthError('Ingresa el código de 6 dígitos recibido en tu Gmail.');
+      return;
+    }
+    setOtpLoading(true);
+    setAuthError(null);
+    triggerHaptic(35);
+    try {
+      const resp = await fetch(getApiUrl('/api/superadmin/verify-code'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: cleaned }),
+      });
+      const json = await resp.json();
+      if (json.ok && json.token) {
+        try {
+          sessionStorage.setItem(SA_TOKEN_STORAGE_KEY, json.token);
+        } catch {
+          // Ignore storage errors
+        }
+        setSaToken(json.token);
+        setAuthEmail(SUPER_ADMIN_EMAIL.toLowerCase());
+        setOtpSent(false);
+        setOtpCode('');
+        triggerHaptic(60);
+      } else {
+        setAuthError(json.error || 'Código inválido o expirado.');
+      }
+    } catch {
+      setAuthError('Error de conexión al verificar código.');
+    } finally {
+      setOtpLoading(false);
+    }
+  };
+
   const handleGoogleSignIn = async () => {
     setAuthLoading(true);
     setAuthError(null);
+    setAuthNotice(null);
     triggerHaptic(30);
     try {
       const account = await pickGoogleAccountWithPopup();
@@ -160,7 +257,7 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({
     setSendingEmailId(local.code);
     triggerHaptic(35);
     try {
-      const resp = await fetch('/api/email/activation', {
+      const resp = await fetch(getApiUrl('/api/email/activation'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -192,15 +289,39 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({
     e.preventDefault();
     setSavingConfig(true);
     triggerHaptic(35);
-    const ok = await saveGlobalAppConfig({
-      id: 'global',
-      supportWhatsapp: supportWhatsapp.trim(),
-    });
+    const cleaned = supportWhatsapp.trim();
+    let saved = false;
+
+    if (saToken) {
+      try {
+        const resp = await fetch(getApiUrl('/api/superadmin/config'), {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${saToken}`,
+          },
+          body: JSON.stringify({ supportWhatsapp: cleaned }),
+        });
+        const json = await resp.json();
+        if (json.ok) saved = true;
+      } catch {
+        // Fallback to Firestore if signed in with Firebase Auth
+      }
+    }
+
+    if (auth.currentUser?.email?.toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase()) {
+      const ok = await saveGlobalAppConfig({
+        id: 'global',
+        supportWhatsapp: cleaned,
+      });
+      if (ok) saved = true;
+    }
+
     setSavingConfig(false);
     showTempNotice(
-      ok
+      saved
         ? '¡WhatsApp de soporte guardado para todas las tiendas nuevas!'
-        : 'No se pudo guardar la configuración.'
+        : 'No se pudo guardar. Vuelve a iniciar sesión en Super-Admin.'
     );
   };
 
@@ -266,19 +387,26 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({
       </div>
 
       {!isAuthorized ? (
-        /* Super-Admin Authentication Gate */
-        <div className="flex-1 flex flex-col justify-center items-center p-6 text-center gap-4">
-          <div className="w-16 h-16 rounded-3xl bg-slate-900 border border-amber-700/50 flex items-center justify-center text-amber-400 shadow-xl">
-            <KeyRound className="w-8 h-8" />
+        /* Super-Admin Authentication Gate (Gmail OTP works everywhere + Google Popup on Desktop Web) */
+        <div className="flex-1 flex flex-col justify-center items-center p-5 text-center gap-3 overflow-y-auto">
+          <div className="w-14 h-14 rounded-3xl bg-slate-900 border border-amber-700/50 flex items-center justify-center text-amber-400 shadow-xl">
+            <KeyRound className="w-7 h-7" />
           </div>
           <div>
             <h3 className="text-base font-bold text-white">
               Acceso Exclusivo del Propietario
             </h3>
             <p className="text-xs text-slate-400 mt-1 max-w-xs">
-              Inicia sesión con tu cuenta de Google autorizada para administrar licencias, generar códigos únicos y activar clientes.
+              Verifica tu identidad con un código de 6 dígitos enviado a{' '}
+              <strong className="text-amber-300">{SUPER_ADMIN_EMAIL}</strong> sin abrir navegadores.
             </p>
           </div>
+
+          {authNotice && (
+            <div className="bg-emerald-950/80 border border-emerald-700 text-emerald-200 text-xs py-2 px-3 rounded-xl max-w-xs font-medium">
+              {authNotice}
+            </div>
+          )}
 
           {authError && (
             <div className="bg-rose-950/90 border border-rose-800 text-rose-300 text-xs py-2.5 px-3 rounded-xl max-w-xs font-semibold">
@@ -286,19 +414,74 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({
             </div>
           )}
 
-          <button
-            type="button"
-            onClick={handleGoogleSignIn}
-            disabled={authLoading}
-            className="w-full max-w-xs py-3 px-4 bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-black text-xs uppercase rounded-xl shadow-lg flex items-center justify-center gap-2 cursor-pointer"
-          >
-            <LogIn className="w-4 h-4" />
-            <span>
-              {authLoading
-                ? 'Verificando Cuenta Google...'
-                : 'Ingresar con mi Google Propietario'}
-            </span>
-          </button>
+          {!otpSent ? (
+            <button
+              type="button"
+              onClick={handleRequestOtpCode}
+              disabled={otpLoading}
+              className="w-full max-w-xs py-3 px-4 bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-black text-xs uppercase rounded-xl shadow-lg flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <Mail className="w-4 h-4" />
+              <span>
+                {otpLoading
+                  ? 'Enviando código...'
+                  : 'Enviar código a mi Gmail'}
+              </span>
+            </button>
+          ) : (
+            <form
+              onSubmit={handleVerifyOtpCode}
+              className="w-full max-w-xs bg-slate-900 border border-slate-800 rounded-2xl p-3.5 flex flex-col gap-2.5"
+            >
+              <label className="text-[10px] font-bold text-amber-400 uppercase block text-left">
+                Ingresa el código de 6 dígitos
+              </label>
+              <input
+                type="text"
+                inputMode="numeric"
+                maxLength={8}
+                required
+                autoFocus
+                value={otpCode}
+                onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ''))}
+                placeholder="000000"
+                className="w-full bg-slate-950 text-amber-300 font-mono font-black tracking-[0.4em] text-base text-center py-2.5 rounded-xl border border-slate-700 focus:outline-none focus:border-amber-500"
+              />
+              <button
+                type="submit"
+                disabled={otpLoading}
+                className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-black text-xs uppercase rounded-xl cursor-pointer"
+              >
+                {otpLoading ? 'Verificando...' : 'Ingresar al Panel'}
+              </button>
+              <button
+                type="button"
+                onClick={handleRequestOtpCode}
+                disabled={otpLoading}
+                className="text-[11px] text-sky-400 hover:text-sky-300 font-semibold cursor-pointer"
+              >
+                Reenviar código a mi Gmail
+              </button>
+            </form>
+          )}
+
+          {!isNativeAndroidApp() && (
+            <div className="w-full max-w-xs pt-2 border-t border-slate-800/80 flex flex-col gap-2">
+              <button
+                type="button"
+                onClick={handleGoogleSignIn}
+                disabled={authLoading}
+                className="w-full py-2.5 px-3 bg-slate-900 hover:bg-slate-800 border border-slate-700 disabled:opacity-50 text-slate-300 font-bold text-xs rounded-xl flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <LogIn className="w-3.5 h-3.5 text-sky-400" />
+                <span>
+                  {authLoading
+                    ? 'Verificando Google...'
+                    : 'O ingresar con ventana Google (PC)'}
+                </span>
+              </button>
+            </div>
+          )}
         </div>
       ) : (
         /* Authenticated Super-Admin Workspace */
@@ -538,6 +721,12 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({
             <button
               type="button"
               onClick={async () => {
+                try {
+                  sessionStorage.removeItem(SA_TOKEN_STORAGE_KEY);
+                } catch {
+                  // Ignore storage errors
+                }
+                setSaToken(null);
                 await signOutGoogleAuth();
                 setAuthEmail(null);
               }}

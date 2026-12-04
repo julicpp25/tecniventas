@@ -1,4 +1,5 @@
 import { ParsedVoiceResult, TransactionCategory, PaymentMethod, TransactionType } from '../types';
+import { getApiUrl } from '../firebase';
 
 // Map of common Spanish number words
 const NUMBER_WORDS: Record<string, number> = {
@@ -334,7 +335,7 @@ export async function parseVoiceTranscript(rawTranscript: string): Promise<Parse
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 2500);
 
-    const res = await fetch('/api/parse-voice', {
+    const res = await fetch(getApiUrl('/api/parse-voice'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ transcript: rawTranscript }),

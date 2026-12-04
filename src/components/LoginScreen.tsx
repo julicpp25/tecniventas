@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { User, StoreLocal } from '../types';
 import { normalizeLocalCode } from '../utils/storage';
-import { pickGoogleAccountWithPopup } from '../firebase';
+import { pickGoogleAccountWithPopup, isNativeAndroidApp } from '../firebase';
 import {
   Wrench,
   Store,
@@ -129,6 +129,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     triggerHaptic(30);
   };
 
+  const isNativeApp = isNativeAndroidApp();
+
   const handlePickGoogleEmail = async () => {
     setPickingGoogleEmail(true);
     setRegisterError(null);
@@ -143,7 +145,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     } catch (err: any) {
       setRegisterError(
         err?.message ||
-          'No se pudo abrir el selector de Google. Puedes escribir tu correo manualmente.'
+          'Toca la casilla de correo para elegir tu Gmail desde el teclado o escríbelo.'
       );
     } finally {
       setPickingGoogleEmail(false);
@@ -634,7 +636,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
             <form
               onSubmit={handleRegisterNewLocal}
-              autoComplete="off"
+              autoComplete="on"
               className="flex flex-col gap-2.5"
             >
               <div>
@@ -665,7 +667,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   type="text"
                   required
                   maxLength={120}
-                  autoComplete="off"
+                  autoComplete="organization"
                   value={newLocalName}
                   onChange={(e) => setNewLocalName(e.target.value)}
                   placeholder="Escribe el nombre de tu negocio"
@@ -673,7 +675,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 />
               </div>
 
-              {/* 3. Phone Google Email Picker + Editable Email */}
+              {/* 3. Phone Email Input (Native Android Account Dialog on APK + Keyboard Email Suggestion on Web) */}
               <div className="bg-slate-950/70 border border-sky-900/60 rounded-2xl p-2.5 flex flex-col gap-2">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[10px] font-bold text-sky-400 uppercase">
@@ -681,32 +683,42 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   </span>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={handlePickGoogleEmail}
-                  disabled={pickingGoogleEmail}
-                  className="w-full py-2 px-3 bg-slate-800 hover:bg-slate-700 border border-sky-600/60 text-sky-200 text-[11px] font-bold rounded-xl flex items-center justify-center gap-2 cursor-pointer transition-colors"
-                >
-                  <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-                  <span>
-                    {pickingGoogleEmail
-                      ? 'Abriendo cuentas del celular...'
-                      : 'Elegir correo del celular (Google)'}
-                  </span>
-                </button>
+                {isNativeApp ? (
+                  <button
+                    type="button"
+                    onClick={handlePickGoogleEmail}
+                    disabled={pickingGoogleEmail}
+                    className="w-full py-2 px-3 bg-slate-800 hover:bg-slate-700 border border-sky-600/60 text-sky-200 text-[11px] font-bold rounded-xl flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                  >
+                    <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+                    <span>
+                      {pickingGoogleEmail
+                        ? 'Abriendo cuentas del celular...'
+                        : 'Elegir correo guardado en el celular'}
+                    </span>
+                  </button>
+                ) : null}
 
                 <div className="relative flex items-center">
                   <Mail className="w-3.5 h-3.5 text-sky-400 absolute left-3 pointer-events-none" />
                   <input
                     type="email"
+                    name="email"
+                    autoComplete="email"
+                    inputMode="email"
                     required
                     maxLength={150}
                     value={ownerEmail}
                     onChange={(e) => setOwnerEmail(e.target.value)}
-                    placeholder="tu_correo@gmail.com"
+                    placeholder="Toca para elegir correo del teclado o escríbelo"
                     className="w-full bg-slate-950 text-white text-xs pl-8 pr-3 py-2 rounded-xl border border-slate-800 focus:outline-none focus:border-sky-500"
                   />
                 </div>
+                {!isNativeApp && (
+                  <span className="text-[10px] text-slate-400 leading-tight px-0.5">
+                    En tu celular, al tocar la casilla aparecerán tus correos arriba del teclado.
+                  </span>
+                )}
               </div>
 
               {/* 4. WhatsApp Number */}
@@ -881,31 +893,13 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   />
                 </div>
 
-                {/* Option 1: Instant Google Account Verification */}
-                <button
-                  type="button"
-                  onClick={handleVerifyWithGoogle}
-                  disabled={recLoading}
-                  className="w-full py-2.5 px-3 bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white text-xs font-bold rounded-xl flex items-center justify-center gap-2 cursor-pointer"
-                >
-                  <Sparkles className="w-4 h-4 text-amber-300" />
-                  <span>
-                    {recLoading ? 'Verificando...' : 'Verificar con mi Google del celular'}
-                  </span>
-                </button>
-
-                <div className="relative flex items-center justify-center my-1">
-                  <div className="border-t border-slate-800 w-full" />
-                  <span className="bg-slate-900 px-2 text-[10px] text-slate-500 uppercase">
-                    o recibe un código
-                  </span>
-                  <div className="border-t border-slate-800 w-full" />
-                </div>
-
-                {/* Option 2: 6-Digit Email Recovery Code */}
+                {/* Option 1: 6-Digit Email Recovery Code (Works reliably on Phone, APK, and PC without popups) */}
                 <form onSubmit={handleSendRecoveryEmail} className="flex flex-col gap-2">
                   <input
                     type="email"
+                    name="email"
+                    autoComplete="email"
+                    inputMode="email"
                     value={recEmail}
                     onChange={(e) => setRecEmail(e.target.value)}
                     placeholder="Tu correo registrado (@gmail.com)"
@@ -914,12 +908,37 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   <button
                     type="submit"
                     disabled={recLoading}
-                    className="w-full py-2 px-3 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sky-300 text-xs font-bold rounded-xl flex items-center justify-center gap-1.5 cursor-pointer"
+                    className="w-full py-2.5 px-3 bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white text-xs font-bold rounded-xl flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     <Mail className="w-3.5 h-3.5" />
-                    <span>Enviar código de recuperación por correo</span>
+                    <span>Enviar código de recuperación a mi correo</span>
                   </button>
                 </form>
+
+                <div className="relative flex items-center justify-center my-1">
+                  <div className="border-t border-slate-800 w-full" />
+                  <span className="bg-slate-900 px-2 text-[10px] text-slate-500 uppercase">
+                    o verifica directo
+                  </span>
+                  <div className="border-t border-slate-800 w-full" />
+                </div>
+
+                {/* Option 2: Native Phone Account Picker (APK) / Google Popup (PC) */}
+                <button
+                  type="button"
+                  onClick={handleVerifyWithGoogle}
+                  disabled={recLoading}
+                  className="w-full py-2 px-3 bg-slate-800 hover:bg-slate-700 border border-slate-700 disabled:opacity-50 text-sky-300 text-xs font-bold rounded-xl flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+                  <span>
+                    {recLoading
+                      ? 'Verificando...'
+                      : isNativeApp
+                      ? 'Elegir correo guardado en el celular'
+                      : 'Verificar con cuenta Google'}
+                  </span>
+                </button>
               </div>
             ) : (
               /* Stage 2: Set New Password (via Email Code OR Verified Google) */

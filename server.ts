@@ -3,6 +3,8 @@ import { createServer as createViteServer } from 'vite';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import fs from 'fs';
+import os from 'os';
+import crypto from 'crypto';
 import dotenv from 'dotenv';
 import { GoogleGenAI } from '@google/genai';
 import nodemailer from 'nodemailer';
@@ -24,6 +26,23 @@ const PORT =
     : Number(process.env.DEFAULT_APP_PORT) || 3000;
 
 app.use(express.json());
+app.use('/api', (req, res, next) => {
+  const origin = String(req.headers.origin || '');
+  if (
+    origin === 'https://localhost' ||
+    origin === 'http://localhost' ||
+    origin === 'capacitor://localhost'
+  ) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type,Authorization');
+  }
+  if (req.method === 'OPTIONS') {
+    res.sendStatus(204);
+    return;
+  }
+  next();
+});
 
 function escapeHtml(str: string): string {
   return String(str || '')
@@ -46,10 +65,100 @@ function getMailTransporter(): {
     service: 'gmail',
     auth: {
       user,
-      pass,
+      pass: pass.replace(/\s+/g, ''),
     },
   });
   return { transporter, fromEmail: user };
+}
+
+function formatSmtpError(error: any): string {
+  const msg = String(error?.message || '');
+  if (
+    msg.includes('535') ||
+    msg.includes('BadCredentials') ||
+    msg.includes('Username and Password not accepted')
+  ) {
+    return 'Gmail rechazó SMTP_APP_PASSWORD: debes usar una "Contraseña de aplicación" de 16 letras de Google (no tu clave normal de Gmail).';
+  }
+  return msg || 'Error al enviar correo';
+}
+
+const SUPER_ADMIN_EMAIL = 'juliocporrasp1985@gmail.com';
+const SESSION_SECRET =
+  process.env.SUPER_ADMIN_TOKEN_SECRET || crypto.randomBytes(32).toString('hex');
+const CONFIG_STORAGE_PATH = path.join(os.tmpdir(), 'tecnicontrol_global_config.json');
+
+interface PendingOtp {
+  code: string;
+  expiresAt: number;
+  attempts: number;
+}
+let activeSuperAdminOtp: PendingOtp | null = null;
+
+function readPersistedSupportWhatsapp(): string {
+  try {
+    if (fs.existsSync(CONFIG_STORAGE_PATH)) {
+      const raw = JSON.parse(fs.readFileSync(CONFIG_STORAGE_PATH, 'utf8'));
+      return typeof raw?.supportWhatsapp === 'string' ? raw.supportWhatsapp : '';
+    }
+  } catch {
+    // Ignore read errors
+  }
+  return '';
+}
+
+function writePersistedSupportWhatsapp(supportWhatsapp: string): void {
+  try {
+    fs.writeFileSync(
+      CONFIG_STORAGE_PATH,
+      JSON.stringify({ supportWhatsapp, updatedAt: new Date().toISOString() }),
+      'utf8'
+    );
+  } catch {
+    // Ignore write errors
+  }
+}
+
+function createSuperAdminToken(email: string): string {
+  const payload = Buffer.from(
+    JSON.stringify({
+      email: email.toLowerCase(),
+      exp: Date.now() + 12 * 60 * 60 * 1000,
+    })
+  ).toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', SESSION_SECRET)
+    .update(payload)
+    .digest('base64url');
+  return `${payload}.${sig}`;
+}
+
+function verifySuperAdminToken(token: string): string | null {
+  try {
+    const parts = token.split('.');
+    if (parts.length !== 2) return null;
+    const [payload, sig] = parts;
+    const expectedSig = crypto
+      .createHmac('sha256', SESSION_SECRET)
+      .update(payload)
+      .digest('base64url');
+    const sigBuf = Buffer.from(sig);
+    const expBuf = Buffer.from(expectedSig);
+    if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+      return null;
+    }
+    const decoded = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+    if (
+      decoded?.email === SUPER_ADMIN_EMAIL &&
+      typeof decoded?.exp === 'number' &&
+      decoded.exp > Date.now()
+    ) {
+      return decoded.email;
+    }
+    return null;
+  } catch {
+    return null;
+  }
 }
 
 // Lazy-initialize Gemini client so server startup is instant
@@ -66,12 +175,129 @@ app.get('/api/health', (_req: Request, res: Response) => {
   res.json({ status: 'ok', time: new Date().toISOString() });
 });
 
-// Check whether Gmail SMTP is configured on the server
-app.get('/api/email/status', (_req: Request, res: Response) => {
-  const configured = Boolean(
-    (process.env.SMTP_USER || '').trim() && (process.env.SMTP_APP_PASSWORD || '').trim()
-  );
-  res.json({ configured, sender: configured ? process.env.SMTP_USER : null });
+// Check whether Gmail SMTP is configured (and optionally verify credentials with Gmail)
+app.get('/api/email/status', async (req: Request, res: Response) => {
+  const mail = getMailTransporter();
+  if (!mail) {
+    res.json({ configured: false, sender: null });
+    return;
+  }
+
+  if (req.query.verify === '1') {
+    try {
+      await mail.transporter.verify();
+      res.json({ configured: true, verified: true, sender: mail.fromEmail });
+    } catch (error: any) {
+      res.json({
+        configured: true,
+        verified: false,
+        sender: mail.fromEmail,
+        error: error?.message || 'Error de autenticación SMTP con Gmail',
+      });
+    }
+    return;
+  }
+
+  res.json({ configured: true, sender: mail.fromEmail });
+});
+
+// Public read of global support contact config
+app.get('/api/config/public', (_req: Request, res: Response) => {
+  res.json({ supportWhatsapp: readPersistedSupportWhatsapp() });
+});
+
+// Request 6-digit Super-Admin OTP sent directly to the owner's Gmail (works reliably in Android APK & mobile without browser popups)
+app.post('/api/superadmin/request-code', async (_req: Request, res: Response) => {
+  const mail = getMailTransporter();
+  if (!mail) {
+    res.status(400).json({
+      sent: false,
+      reason: 'smtp_not_configured',
+      error: 'Configura SMTP_USER y SMTP_APP_PASSWORD en Secrets primero.',
+    });
+    return;
+  }
+
+  const code = String(crypto.randomInt(100000, 999999));
+  activeSuperAdminOtp = {
+    code,
+    expiresAt: Date.now() + 10 * 60 * 1000,
+    attempts: 0,
+  };
+
+  try {
+    await mail.transporter.sendMail({
+      from: `"TecniControl 360 Super-Admin" <${mail.fromEmail}>`,
+      to: SUPER_ADMIN_EMAIL,
+      subject: `Tu código de acceso Super-Admin: ${code}`,
+      html: `
+        <div style="font-family: Arial, sans-serif; max-width: 480px; margin: 0 auto; background: #0f172a; color: #f8fafc; border-radius: 16px; padding: 24px; border: 1px solid #334155;">
+          <h2 style="color: #fbbf24; margin-top: 0;">Acceso al Panel Super-Admin</h2>
+          <p style="color: #cbd5e1; font-size: 14px;">Ingresa este código de 6 dígitos para administrar tus licencias:</p>
+          <div style="background: #020617; border: 2px solid #f59e0b; border-radius: 12px; padding: 16px; margin: 16px 0; text-align: center;">
+            <span style="font-family: monospace; font-size: 28px; font-weight: bold; letter-spacing: 6px; color: #fbbf24;">${code}</span>
+          </div>
+          <p style="color: #94a3b8; font-size: 12px;">Válido por 10 minutos para ${SUPER_ADMIN_EMAIL}.</p>
+        </div>
+      `,
+    });
+    res.json({ sent: true, email: SUPER_ADMIN_EMAIL });
+  } catch (error: any) {
+    console.error('Error sending Super-Admin OTP:', error);
+    res.status(500).json({
+      sent: false,
+      error: formatSmtpError(error),
+    });
+  }
+});
+
+// Verify 6-digit Super-Admin OTP and issue signed 12h session token
+app.post('/api/superadmin/verify-code', (req: Request, res: Response) => {
+  const submitted = String(req.body?.code || '').trim();
+  if (!activeSuperAdminOtp) {
+    res.status(400).json({ ok: false, error: 'Primero solicita un código nuevo a tu correo.' });
+    return;
+  }
+  if (Date.now() > activeSuperAdminOtp.expiresAt) {
+    activeSuperAdminOtp = null;
+    res.status(400).json({ ok: false, error: 'El código expiró. Solicita uno nuevo.' });
+    return;
+  }
+  if (activeSuperAdminOtp.attempts >= 5) {
+    activeSuperAdminOtp = null;
+    res.status(429).json({ ok: false, error: 'Demasiados intentos. Solicita un código nuevo.' });
+    return;
+  }
+
+  const submittedBuf = Buffer.from(submitted);
+  const expectedBuf = Buffer.from(activeSuperAdminOtp.code);
+  const isMatch =
+    submittedBuf.length === expectedBuf.length &&
+    crypto.timingSafeEqual(submittedBuf, expectedBuf);
+
+  if (!isMatch) {
+    activeSuperAdminOtp.attempts += 1;
+    res.status(401).json({ ok: false, error: 'Código incorrecto.' });
+    return;
+  }
+
+  activeSuperAdminOtp = null;
+  const token = createSuperAdminToken(SUPER_ADMIN_EMAIL);
+  res.json({ ok: true, email: SUPER_ADMIN_EMAIL, token });
+});
+
+// Update global support WhatsApp (requires valid Super-Admin session token)
+app.post('/api/superadmin/config', (req: Request, res: Response) => {
+  const authHeader = String(req.headers.authorization || '');
+  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  const verifiedEmail = token ? verifySuperAdminToken(token) : null;
+  if (!verifiedEmail) {
+    res.status(401).json({ ok: false, error: 'Sesión Super-Admin no autorizada.' });
+    return;
+  }
+  const supportWhatsapp = String(req.body?.supportWhatsapp || '').trim().slice(0, 40);
+  writePersistedSupportWhatsapp(supportWhatsapp);
+  res.json({ ok: true, supportWhatsapp });
 });
 
 // Send automatic Welcome Email with credentials & pending notice upon registration
@@ -119,7 +345,7 @@ app.post('/api/email/welcome', async (req: Request, res: Response) => {
     res.json({ sent: true });
   } catch (error: any) {
     console.error('Error sending welcome email:', error);
-    res.json({ sent: false, reason: 'smtp_error', error: error?.message || 'Error al enviar correo' });
+    res.json({ sent: false, reason: 'smtp_error', error: formatSmtpError(error) });
   }
 });
 
@@ -161,7 +387,7 @@ app.post('/api/email/activation', async (req: Request, res: Response) => {
     res.json({ sent: true });
   } catch (error: any) {
     console.error('Error sending activation email:', error);
-    res.json({ sent: false, reason: 'smtp_error', error: error?.message || 'Error al enviar correo' });
+    res.json({ sent: false, reason: 'smtp_error', error: formatSmtpError(error) });
   }
 });
 
@@ -203,7 +429,7 @@ app.post('/api/email/recovery', async (req: Request, res: Response) => {
     res.json({ sent: true });
   } catch (error: any) {
     console.error('Error sending recovery email:', error);
-    res.json({ sent: false, reason: 'smtp_error', error: error?.message || 'Error al enviar correo' });
+    res.json({ sent: false, reason: 'smtp_error', error: formatSmtpError(error) });
   }
 });
 

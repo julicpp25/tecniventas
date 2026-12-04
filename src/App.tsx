@@ -46,7 +46,7 @@ import {
   saveUserToFirestore,
   deleteUserFromFirestore,
 } from './utils/firestoreService';
-import { pickGoogleAccountWithPopup } from './firebase';
+import { pickGoogleAccountWithPopup, getApiUrl } from './firebase';
 import { Header } from './components/Header';
 import { VoiceRecorder } from './components/VoiceRecorder';
 import { QuickManualModal } from './components/QuickManualModal';
@@ -115,9 +115,15 @@ export default function App() {
 
     setCurrencyState(getCurrency());
 
-    fetchGlobalAppConfig().then((cfg) => {
-      if (cfg.supportWhatsapp) {
-        setSupportWhatsapp(cfg.supportWhatsapp);
+    Promise.all([
+      fetchGlobalAppConfig(),
+      fetch(getApiUrl('/api/config/public'))
+        .then((r) => r.json())
+        .catch(() => ({ supportWhatsapp: '' })),
+    ]).then(([fsCfg, apiCfg]) => {
+      const wa = apiCfg?.supportWhatsapp || fsCfg.supportWhatsapp || '';
+      if (wa) {
+        setSupportWhatsapp(wa);
       }
     });
 
@@ -320,7 +326,7 @@ export default function App() {
     setWelcomeEmailStatus(null);
 
     // Send automatic Welcome Email via owner Gmail SMTP (non-blocking if SMTP not yet configured)
-    fetch('/api/email/welcome', {
+    fetch(getApiUrl('/api/email/welcome'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -536,7 +542,7 @@ export default function App() {
     );
 
     try {
-      const resp = await fetch('/api/email/recovery', {
+      const resp = await fetch(getApiUrl('/api/email/recovery'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

@@ -135,6 +135,20 @@ export const PendingActivationScreen: React.FC<PendingActivationScreenProps> = (
           </div>
         )}
 
+        {welcomeEmailStatus === 'error' && contactEmail && (
+          <div className="bg-amber-950/60 border border-amber-800/80 rounded-2xl p-3 flex items-start gap-2.5 text-xs text-amber-200">
+            <Mail className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+            <div>
+              <strong className="block text-amber-300">
+                Aviso de correo pendiente
+              </strong>
+              <span>
+                Tu tienda ya quedó guardada con el ID <strong>{activeLocal.code}</strong>, aunque el correo automático no pudo enviarse ahora. Solicita tu activación por WhatsApp abajo.
+              </span>
+            </div>
+          </div>
+        )}
+
         {/* Store Identifier Summary */}
         <div className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 flex flex-col gap-2">
           <div className="flex items-center justify-between">
