@@ -20,7 +20,6 @@ import {
   Phone,
   Eye,
   EyeOff,
-  ShieldCheck,
   HelpCircle,
   Sparkles,
   CheckCircle2,
@@ -116,10 +115,28 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   const [recLoading, setRecLoading] = useState(false);
   const [recError, setRecError] = useState<string | null>(null);
   const [recNotice, setRecNotice] = useState<string | null>(null);
+  const [secretTapCount, setSecretTapCount] = useState(0);
 
   useEffect(() => {
     setBrandInput(appBrandName);
   }, [appBrandName]);
+
+  useEffect(() => {
+    if (secretTapCount === 0) return;
+    const timer = setTimeout(() => setSecretTapCount(0), 2500);
+    return () => clearTimeout(timer);
+  }, [secretTapCount]);
+
+  const handleSecretHeaderTap = () => {
+    const next = secretTapCount + 1;
+    if (next >= 5) {
+      setSecretTapCount(0);
+      triggerHaptic(50);
+      onOpenSuperAdmin();
+    } else {
+      setSecretTapCount(next);
+    }
+  };
 
   const handleSaveBrand = (e: React.FormEvent) => {
     e.preventDefault();
@@ -365,7 +382,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     <div className="min-h-full bg-slate-950 text-slate-100 flex flex-col justify-between p-4 max-w-md mx-auto w-full overflow-y-auto">
       {/* Top Multi-Business Branding Header */}
       <div className="pt-2 pb-2 text-center">
-        <div className="inline-flex items-center justify-center gap-2 px-3 py-1.5 rounded-2xl bg-gradient-to-r from-sky-600/20 via-cyan-500/20 to-amber-500/20 border border-sky-500/30 mb-2 shadow-lg">
+        <div
+          onClick={handleSecretHeaderTap}
+          className="inline-flex items-center justify-center gap-2 px-3 py-1.5 rounded-2xl bg-gradient-to-r from-sky-600/20 via-cyan-500/20 to-amber-500/20 border border-sky-500/30 mb-2 shadow-lg cursor-default select-none"
+        >
           <Laptop className="w-4 h-4 text-sky-400" />
           <Printer className="w-4 h-4 text-cyan-400" />
           <Smartphone className="w-4 h-4 text-emerald-400" />
@@ -820,19 +840,11 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         )}
       </div>
 
-      {/* Footer Info + Discrete Super-Admin Button */}
-      <div className="text-center pt-1 pb-1 flex flex-col items-center gap-1.5">
+      {/* Footer Info (100% clean, no Super-Admin clutter on welcome screen) */}
+      <div className="text-center pt-1 pb-1">
         <p className="text-[10px] text-slate-500">
           Acceso privado · Ingresa tus credenciales para acceder a tu tienda.
         </p>
-        <button
-          type="button"
-          onClick={onOpenSuperAdmin}
-          className="inline-flex items-center gap-1 text-[10px] font-semibold text-slate-600 hover:text-amber-400 transition-colors cursor-pointer py-0.5 px-2 rounded-lg"
-        >
-          <ShieldCheck className="w-3 h-3" />
-          <span>Panel Super-Admin</span>
-        </button>
       </div>
 
       {/* Password / PIN Recovery Modal */}

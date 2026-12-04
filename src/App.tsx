@@ -53,7 +53,7 @@ import { QuickManualModal } from './components/QuickManualModal';
 import { ServiceOrderModal } from './components/ServiceOrderModal';
 import { LoginScreen } from './components/LoginScreen';
 import { PendingActivationScreen } from './components/PendingActivationScreen';
-import { SuperAdminPanel } from './components/SuperAdminPanel';
+import { SuperAdminPanel, SUPER_ADMIN_EMAIL } from './components/SuperAdminPanel';
 import { AdminDashboard } from './components/AdminDashboard';
 import { AdminHistory } from './components/AdminHistory';
 import { CustomerHistory } from './components/CustomerHistory';
@@ -85,8 +85,17 @@ export default function App() {
   const [isOnline, setIsOnline] = useState(true);
   const [supportWhatsapp, setSupportWhatsapp] = useState('');
   const [welcomeEmailStatus, setWelcomeEmailStatus] = useState<
-    'sent' | 'not_configured' | 'error' | null
+    'sending' | 'sent' | 'not_configured' | 'error' | null
   >(null);
+  const [welcomeEmailError, setWelcomeEmailError] = useState<string | null>(null);
+  const [lastWelcomePayload, setLastWelcomePayload] = useState<{
+    toEmail: string;
+    storeName: string;
+    storeCode: string;
+    adminName: string;
+    password: string;
+    brandName: string;
+  } | null>(null);
   const [isSuperAdminOpen, setIsSuperAdminOpen] = useState(false);
 
   const localCode = normalizeLocalCode(activeLocal.code);
@@ -117,11 +126,13 @@ export default function App() {
 
     Promise.all([
       fetchGlobalAppConfig(),
+      fetchLocalByCodeFromFirestore('COMPUFAST'),
       fetch(getApiUrl('/api/config/public'))
         .then((r) => r.json())
         .catch(() => ({ supportWhatsapp: '' })),
-    ]).then(([fsCfg, apiCfg]) => {
-      const wa = apiCfg?.supportWhatsapp || fsCfg.supportWhatsapp || '';
+    ]).then(([fsCfg, compufastLoc, apiCfg]) => {
+      const wa =
+        compufastLoc?.ownerWhatsapp || apiCfg?.supportWhatsapp || fsCfg.supportWhatsapp || '';
       if (wa) {
         setSupportWhatsapp(wa);
       }
@@ -323,36 +334,64 @@ export default function App() {
     setCurrentUser(newAdmin);
     setCurrentUserLocal(newAdmin);
     setAdminTab('registro');
-    setWelcomeEmailStatus(null);
-
-    // Send automatic Welcome Email via owner Gmail SMTP (non-blocking if SMTP not yet configured)
-    fetch(getApiUrl('/api/email/welcome'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        toEmail: cleanEmail,
-        storeName: newLocal.name,
-        storeCode: code,
-        adminName: newAdmin.name,
-        password: newAdmin.pin,
-        brandName: appBrandName,
-      }),
-    })
-      .then((res) => res.json())
-      .then((json) => {
-        if (json?.sent) {
-          setWelcomeEmailStatus('sent');
-        } else if (json?.reason === 'smtp_not_configured') {
-          setWelcomeEmailStatus('not_configured');
-        } else {
-          setWelcomeEmailStatus('error');
-        }
-      })
-      .catch(() => {
-        setWelcomeEmailStatus('error');
-      });
+    const welcomePayload = {
+      toEmail: cleanEmail,
+      storeName: newLocal.name,
+      storeCode: code,
+      adminName: newAdmin.name,
+      password: newAdmin.pin,
+      brandName: appBrandName,
+    };
+    setLastWelcomePayload(welcomePayload);
+    dispatchWelcomeEmail(welcomePayload);
 
     return { ok: true };
+  };
+
+  const dispatchWelcomeEmail = async (payload: {
+    toEmail: string;
+    storeName: string;
+    storeCode: string;
+    adminName: string;
+    password: string;
+    brandName: string;
+  }) => {
+    setWelcomeEmailStatus('sending');
+    setWelcomeEmailError(null);
+    try {
+      const res = await fetch(getApiUrl('/api/email/welcome'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const contentType = res.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) {
+        setWelcomeEmailStatus('error');
+        setWelcomeEmailError(
+          res.status === 404
+            ? 'El servidor público aún no está publicado en AI Studio (Error 404). Publica/comparte la app para enviar correos desde la APK.'
+            : `El servidor devolvió una respuesta inválida (HTTP ${res.status}).`
+        );
+        return;
+      }
+      const json = await res.json();
+      if (json?.sent) {
+        setWelcomeEmailStatus('sent');
+      } else if (json?.reason === 'smtp_not_configured') {
+        setWelcomeEmailStatus('not_configured');
+        setWelcomeEmailError(
+          'Falta configurar SMTP_USER y SMTP_APP_PASSWORD en los Secrets del servidor.'
+        );
+      } else {
+        setWelcomeEmailStatus('error');
+        setWelcomeEmailError(json?.error || 'No se pudo enviar el correo desde Gmail.');
+      }
+    } catch {
+      setWelcomeEmailStatus('error');
+      setWelcomeEmailError(
+        'Error de conexión con el servidor de correos. Verifica internet o que la app esté publicada.'
+      );
+    }
   };
 
   const handleUpdateLocalName = async (newName: string) => {
@@ -553,6 +592,16 @@ export default function App() {
           brandName: appBrandName,
         }),
       });
+      const contentType = resp.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) {
+        return {
+          ok: false,
+          message:
+            resp.status === 404
+              ? 'El servidor público aún no está publicado (Error 404). Toca "Verificar con mi Google del celular" arriba.'
+              : 'El servidor de correo no respondió correctamente.',
+        };
+      }
       const json = await resp.json();
       if (json.sent) {
         return { ok: true, emailSent: true };
@@ -842,6 +891,8 @@ export default function App() {
     Boolean(currentUser) &&
     localCode !== 'COMPUFAST' &&
     (effectiveLicenseStatus === 'pendiente' || effectiveLicenseStatus === 'suspendido');
+  const isCompufastAdmin =
+    Boolean(currentUser) && localCode === 'COMPUFAST' && currentUser?.role === 'admin';
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center font-sans antialiased selection:bg-sky-500 selection:text-white">
@@ -870,6 +921,12 @@ export default function App() {
             appBrandName={appBrandName}
             supportWhatsapp={supportWhatsapp}
             welcomeEmailStatus={welcomeEmailStatus}
+            welcomeEmailError={welcomeEmailError}
+            onResendWelcomeEmail={
+              lastWelcomePayload
+                ? () => dispatchWelcomeEmail(lastWelcomePayload)
+                : undefined
+            }
             onActivateWithCode={handleActivateWithCode}
             onRefreshStatus={handleRefreshLicenseStatus}
             onLogout={handleLogout}
@@ -882,6 +939,9 @@ export default function App() {
               currentUser={currentUser}
               activeLocal={activeLocal}
               onLogout={handleLogout}
+              onOpenSuperAdmin={
+                isCompufastAdmin ? () => setIsSuperAdminOpen(true) : undefined
+              }
               isOnline={isOnline}
               currency={currency}
             />
@@ -949,6 +1009,9 @@ export default function App() {
                   onUpdateLocalName={handleUpdateLocalName}
                   onUpdateAppBrandName={handleUpdateAppBrandName}
                   onUpdateCustomOrderText={handleUpdateCustomOrderText}
+                  onOpenSuperAdmin={
+                    isCompufastAdmin ? () => setIsSuperAdminOpen(true) : undefined
+                  }
                 />
               )}
             </main>
@@ -1075,6 +1138,7 @@ export default function App() {
         {isSuperAdminOpen && (
           <SuperAdminPanel
             appBrandName={appBrandName}
+            preAuthorizedEmail={isCompufastAdmin ? SUPER_ADMIN_EMAIL : null}
             onClose={() => setIsSuperAdminOpen(false)}
           />
         )}

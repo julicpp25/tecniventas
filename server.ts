@@ -314,17 +314,21 @@ app.post('/api/email/welcome', async (req: Request, res: Response) => {
     return;
   }
 
-  const appTitle = escapeHtml(brandName || 'TecniControl 360');
+  const safeFromBrand =
+    String(brandName || 'TecniControl 360')
+      .replace(/["<>]/g, '')
+      .trim() || 'TecniControl 360';
+  const appTitle = escapeHtml(safeFromBrand);
   const safeStoreName = escapeHtml(storeName || storeCode);
   const safeStoreCode = escapeHtml(storeCode);
   const safeAdmin = escapeHtml(adminName);
   const safePassword = escapeHtml(password);
 
   try {
-    await mail.transporter.sendMail({
-      from: `"${brandName || 'TecniControl 360'}" <${mail.fromEmail}>`,
+    const info = await mail.transporter.sendMail({
+      from: `"${safeFromBrand}" <${mail.fromEmail}>`,
       to: toEmail.trim(),
-      subject: `Bienvenido a ${brandName || 'TecniControl 360'} - Tus datos de acceso (${storeCode})`,
+      subject: `Bienvenido a ${safeFromBrand} - Tus datos de acceso (${storeCode})`,
       html: `
         <div style="font-family: Arial, sans-serif; max-width: 520px; margin: 0 auto; background: #0f172a; color: #f8fafc; border-radius: 16px; padding: 24px; border: 1px solid #1e293b;">
           <h2 style="color: #38bdf8; margin-top: 0;">¡Bienvenido a ${appTitle}!</h2>
@@ -342,7 +346,7 @@ app.post('/api/email/welcome', async (req: Request, res: Response) => {
         </div>
       `,
     });
-    res.json({ sent: true });
+    res.json({ sent: true, messageId: info.messageId, accepted: info.accepted });
   } catch (error: any) {
     console.error('Error sending welcome email:', error);
     res.json({ sent: false, reason: 'smtp_error', error: formatSmtpError(error) });
@@ -363,16 +367,20 @@ app.post('/api/email/activation', async (req: Request, res: Response) => {
     return;
   }
 
-  const appTitle = escapeHtml(brandName || 'TecniControl 360');
+  const safeFromBrand =
+    String(brandName || 'TecniControl 360')
+      .replace(/["<>]/g, '')
+      .trim() || 'TecniControl 360';
+  const appTitle = escapeHtml(safeFromBrand);
   const safeStoreName = escapeHtml(storeName || storeCode);
   const safeStoreCode = escapeHtml(storeCode);
   const safeCode = escapeHtml(activationCode);
 
   try {
-    await mail.transporter.sendMail({
-      from: `"${brandName || 'TecniControl 360'}" <${mail.fromEmail}>`,
+    const info = await mail.transporter.sendMail({
+      from: `"${safeFromBrand}" <${mail.fromEmail}>`,
       to: toEmail.trim(),
-      subject: `Código de Activación - ${storeName || storeCode} (${brandName || 'TecniControl 360'})`,
+      subject: `Código de Activación - ${storeName || storeCode} (${safeFromBrand})`,
       html: `
         <div style="font-family: Arial, sans-serif; max-width: 520px; margin: 0 auto; background: #0f172a; color: #f8fafc; border-radius: 16px; padding: 24px; border: 1px solid #1e293b;">
           <h2 style="color: #34d399; margin-top: 0;">¡Tu licencia en ${appTitle} está lista!</h2>
@@ -384,7 +392,7 @@ app.post('/api/email/activation', async (req: Request, res: Response) => {
         </div>
       `,
     });
-    res.json({ sent: true });
+    res.json({ sent: true, messageId: info.messageId, accepted: info.accepted });
   } catch (error: any) {
     console.error('Error sending activation email:', error);
     res.json({ sent: false, reason: 'smtp_error', error: formatSmtpError(error) });
@@ -405,16 +413,20 @@ app.post('/api/email/recovery', async (req: Request, res: Response) => {
     return;
   }
 
-  const appTitle = escapeHtml(brandName || 'TecniControl 360');
+  const safeFromBrand =
+    String(brandName || 'TecniControl 360')
+      .replace(/["<>]/g, '')
+      .trim() || 'TecniControl 360';
+  const appTitle = escapeHtml(safeFromBrand);
   const safeCode = escapeHtml(recoveryCode);
   const safeStore = escapeHtml(storeCode);
   const safeUser = escapeHtml(username);
 
   try {
-    await mail.transporter.sendMail({
-      from: `"${brandName || 'TecniControl 360'}" <${mail.fromEmail}>`,
+    const info = await mail.transporter.sendMail({
+      from: `"${safeFromBrand}" <${mail.fromEmail}>`,
       to: toEmail.trim(),
-      subject: `Código de recuperación de clave - ${brandName || 'TecniControl 360'}`,
+      subject: `Código de recuperación de clave - ${safeFromBrand}`,
       html: `
         <div style="font-family: Arial, sans-serif; max-width: 520px; margin: 0 auto; background: #0f172a; color: #f8fafc; border-radius: 16px; padding: 24px; border: 1px solid #1e293b;">
           <h2 style="color: #38bdf8; margin-top: 0;">Recuperación de Clave · ${appTitle}</h2>
@@ -426,7 +438,7 @@ app.post('/api/email/recovery', async (req: Request, res: Response) => {
         </div>
       `,
     });
-    res.json({ sent: true });
+    res.json({ sent: true, messageId: info.messageId, accepted: info.accepted });
   } catch (error: any) {
     console.error('Error sending recovery email:', error);
     res.json({ sent: false, reason: 'smtp_error', error: formatSmtpError(error) });

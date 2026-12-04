@@ -10,8 +10,10 @@ import {
 import {
   subscribeToAllLocalesFirestore,
   saveLocalToFirestore,
+  fetchLocalByCodeFromFirestore,
   fetchGlobalAppConfig,
   saveGlobalAppConfig,
+  fetchUsersFromFirestore,
 } from '../utils/firestoreService';
 import {
   ShieldCheck,
@@ -36,6 +38,7 @@ export const SUPER_ADMIN_EMAIL = 'juliocporrasp1985@gmail.com';
 
 interface SuperAdminPanelProps {
   appBrandName: string;
+  preAuthorizedEmail?: string | null;
   onClose: () => void;
 }
 
@@ -55,9 +58,16 @@ const SA_TOKEN_STORAGE_KEY = 'tc360_sa_token';
 
 export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({
   appBrandName,
+  preAuthorizedEmail,
   onClose,
 }) => {
   const [authEmail, setAuthEmail] = useState<string | null>(() => {
+    if (
+      preAuthorizedEmail &&
+      preAuthorizedEmail.toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase()
+    ) {
+      return SUPER_ADMIN_EMAIL.toLowerCase();
+    }
     if (auth.currentUser?.email?.toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase()) {
       return auth.currentUser.email.toLowerCase();
     }
@@ -77,6 +87,9 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({
       return null;
     }
   });
+  const [ownerEmailInput, setOwnerEmailInput] = useState('');
+  const [adminUserInput, setAdminUserInput] = useState('');
+  const [adminPinInput, setAdminPinInput] = useState('');
   const [otpSent, setOtpSent] = useState(false);
   const [otpCode, setOtpCode] = useState('');
   const [otpLoading, setOtpLoading] = useState(false);
@@ -104,11 +117,14 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({
 
     Promise.all([
       fetchGlobalAppConfig(),
+      fetchLocalByCodeFromFirestore('COMPUFAST'),
       fetch(getApiUrl('/api/config/public'))
         .then((r) => r.json())
         .catch(() => ({ supportWhatsapp: '' })),
-    ]).then(([fsCfg, apiCfg]) => {
-      setSupportWhatsapp(apiCfg?.supportWhatsapp || fsCfg.supportWhatsapp || '');
+    ]).then(([fsCfg, compufastLoc, apiCfg]) => {
+      setSupportWhatsapp(
+        compufastLoc?.ownerWhatsapp || apiCfg?.supportWhatsapp || fsCfg.supportWhatsapp || ''
+      );
     });
 
     return () => unsub();
@@ -119,6 +135,52 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({
     setTimeout(() => setStatusNotice(null), 4000);
   };
 
+  const handleDirectFirestoreLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanEmail = ownerEmailInput.trim().toLowerCase();
+    const cleanUser = adminUserInput.trim().toLowerCase();
+    const cleanPin = adminPinInput.trim();
+
+    if (cleanEmail !== SUPER_ADMIN_EMAIL.toLowerCase()) {
+      setAuthError('El correo de propietario no coincide.');
+      return;
+    }
+    if (!cleanUser || !cleanPin) {
+      setAuthError('Ingresa tu usuario y clave de Administrador de COMPUFAST.');
+      return;
+    }
+
+    setAuthLoading(true);
+    setAuthError(null);
+    triggerHaptic(30);
+
+    try {
+      const storeUsers = await fetchUsersFromFirestore('COMPUFAST');
+      const matchedAdmin = storeUsers.find(
+        (u) =>
+          u.active !== false &&
+          u.role === 'admin' &&
+          (u.name.trim().toLowerCase() === cleanUser ||
+            u.username.trim().toLowerCase() === cleanUser ||
+            u.name.trim().toLowerCase().replace(/\s+/g, '_') ===
+              cleanUser.replace(/\s+/g, '_'))
+      );
+
+      if (!matchedAdmin || matchedAdmin.pin !== cleanPin) {
+        setAuthError('Usuario o clave de Administrador COMPUFAST incorrectos.');
+        setAuthLoading(false);
+        return;
+      }
+
+      setAuthEmail(SUPER_ADMIN_EMAIL.toLowerCase());
+      triggerHaptic(60);
+    } catch {
+      setAuthError('No se pudo verificar con Firebase en este momento.');
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
   const handleRequestOtpCode = async () => {
     setOtpLoading(true);
     setAuthError(null);
@@ -126,6 +188,13 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({
     triggerHaptic(30);
     try {
       const resp = await fetch(getApiUrl('/api/superadmin/request-code'), { method: 'POST' });
+      const contentType = resp.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) {
+        setAuthError(
+          'El servidor de correo no respondió en esta URL. Usa el acceso directo con tu clave de COMPUFAST arriba.'
+        );
+        return;
+      }
       const json = await resp.json();
       if (json.sent) {
         setOtpSent(true);
@@ -137,7 +206,9 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({
         setAuthError(json.error || 'No se pudo enviar el código al correo.');
       }
     } catch {
-      setAuthError('Error de conexión al solicitar código.');
+      setAuthError(
+        'No se pudo contactar al servidor de correo desde aquí. Usa el acceso directo arriba.'
+      );
     } finally {
       setOtpLoading(false);
     }
@@ -159,6 +230,11 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ code: cleaned }),
       });
+      const contentType = resp.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) {
+        setAuthError('Respuesta inválida del servidor.');
+        return;
+      }
       const json = await resp.json();
       if (json.ok && json.token) {
         try {
@@ -268,6 +344,15 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({
           brandName: appBrandName,
         }),
       });
+      const contentType = resp.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) {
+        showTempNotice(
+          resp.status === 404
+            ? 'El servidor público aún no está publicado en AI Studio (Error 404). Publica la app para enviar correos desde la APK.'
+            : `Respuesta inválida del servidor (HTTP ${resp.status}).`
+        );
+        return;
+      }
       const json = await resp.json();
       if (json.sent) {
         showTempNotice(`Correo enviado con éxito a ${local.ownerEmail}`);
@@ -289,8 +374,19 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({
     e.preventDefault();
     setSavingConfig(true);
     triggerHaptic(35);
-    const cleaned = supportWhatsapp.trim();
+    const cleaned = supportWhatsapp.trim().slice(0, 40);
     let saved = false;
+
+    const compufastLocal =
+      locales.find((l) => l.code === 'COMPUFAST') ||
+      (await fetchLocalByCodeFromFirestore('COMPUFAST'));
+    if (compufastLocal) {
+      const okLocal = await saveLocalToFirestore({
+        ...compufastLocal,
+        ownerWhatsapp: cleaned,
+      });
+      if (okLocal) saved = true;
+    }
 
     if (saToken) {
       try {
@@ -305,7 +401,7 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({
         const json = await resp.json();
         if (json.ok) saved = true;
       } catch {
-        // Fallback to Firestore if signed in with Firebase Auth
+        // Fallback already saved to Firestore
       }
     }
 
@@ -321,7 +417,7 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({
     showTempNotice(
       saved
         ? '¡WhatsApp de soporte guardado para todas las tiendas nuevas!'
-        : 'No se pudo guardar. Vuelve a iniciar sesión en Super-Admin.'
+        : 'No se pudo guardar la configuración.'
     );
   };
 
@@ -387,18 +483,17 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({
       </div>
 
       {!isAuthorized ? (
-        /* Super-Admin Authentication Gate (Gmail OTP works everywhere + Google Popup on Desktop Web) */
+        /* Super-Admin Authentication Gate: Direct Owner+Admin Firestore verification + optional Gmail OTP / Google */
         <div className="flex-1 flex flex-col justify-center items-center p-5 text-center gap-3 overflow-y-auto">
-          <div className="w-14 h-14 rounded-3xl bg-slate-900 border border-amber-700/50 flex items-center justify-center text-amber-400 shadow-xl">
-            <KeyRound className="w-7 h-7" />
+          <div className="w-12 h-12 rounded-2xl bg-slate-900 border border-amber-700/50 flex items-center justify-center text-amber-400 shadow-xl shrink-0">
+            <KeyRound className="w-6 h-6" />
           </div>
           <div>
             <h3 className="text-base font-bold text-white">
               Acceso Exclusivo del Propietario
             </h3>
-            <p className="text-xs text-slate-400 mt-1 max-w-xs">
-              Verifica tu identidad con un código de 6 dígitos enviado a{' '}
-              <strong className="text-amber-300">{SUPER_ADMIN_EMAIL}</strong> sin abrir navegadores.
+            <p className="text-[11px] text-slate-400 mt-0.5 max-w-xs">
+              Ingresa con tu correo de propietario y tus credenciales de Admin principal, o entra directo desde tu tienda COMPUFAST.
             </p>
           </div>
 
@@ -409,79 +504,120 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({
           )}
 
           {authError && (
-            <div className="bg-rose-950/90 border border-rose-800 text-rose-300 text-xs py-2.5 px-3 rounded-xl max-w-xs font-semibold">
+            <div className="bg-rose-950/90 border border-rose-800 text-rose-300 text-xs py-2 px-3 rounded-xl max-w-xs font-semibold">
               {authError}
             </div>
           )}
 
-          {!otpSent ? (
-            <button
-              type="button"
-              onClick={handleRequestOtpCode}
-              disabled={otpLoading}
-              className="w-full max-w-xs py-3 px-4 bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-black text-xs uppercase rounded-xl shadow-lg flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <Mail className="w-4 h-4" />
-              <span>
-                {otpLoading
-                  ? 'Enviando código...'
-                  : 'Enviar código a mi Gmail'}
-              </span>
-            </button>
-          ) : (
-            <form
-              onSubmit={handleVerifyOtpCode}
-              className="w-full max-w-xs bg-slate-900 border border-slate-800 rounded-2xl p-3.5 flex flex-col gap-2.5"
-            >
-              <label className="text-[10px] font-bold text-amber-400 uppercase block text-left">
-                Ingresa el código de 6 dígitos
+          <form
+            onSubmit={handleDirectFirestoreLogin}
+            className="w-full max-w-xs bg-slate-900 border border-slate-800 rounded-2xl p-3.5 flex flex-col gap-2.5 text-left"
+          >
+            <div>
+              <label className="text-[10px] font-bold text-amber-400 uppercase block mb-1">
+                Correo del Propietario
               </label>
               <input
-                type="text"
-                inputMode="numeric"
-                maxLength={8}
+                type="email"
+                name="email"
+                autoComplete="email"
                 required
-                autoFocus
-                value={otpCode}
-                onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ''))}
-                placeholder="000000"
-                className="w-full bg-slate-950 text-amber-300 font-mono font-black tracking-[0.4em] text-base text-center py-2.5 rounded-xl border border-slate-700 focus:outline-none focus:border-amber-500"
+                value={ownerEmailInput}
+                onChange={(e) => setOwnerEmailInput(e.target.value)}
+                placeholder="Tu Gmail de propietario"
+                className="w-full bg-slate-950 text-white text-xs px-3 py-2 rounded-xl border border-slate-800 focus:outline-none focus:border-amber-500"
               />
-              <button
-                type="submit"
-                disabled={otpLoading}
-                className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-black text-xs uppercase rounded-xl cursor-pointer"
-              >
-                {otpLoading ? 'Verificando...' : 'Ingresar al Panel'}
-              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="text-[10px] font-bold text-sky-400 uppercase block mb-1">
+                  Usuario COMPUFAST
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={adminUserInput}
+                  onChange={(e) => setAdminUserInput(e.target.value)}
+                  placeholder="Usuario admin"
+                  className="w-full bg-slate-950 text-white text-xs px-2.5 py-2 rounded-xl border border-slate-800 focus:outline-none focus:border-sky-500"
+                />
+              </div>
+              <div>
+                <label className="text-[10px] font-bold text-emerald-400 uppercase block mb-1">
+                  Clave / PIN
+                </label>
+                <input
+                  type="password"
+                  required
+                  value={adminPinInput}
+                  onChange={(e) => setAdminPinInput(e.target.value)}
+                  placeholder="Tu clave"
+                  className="w-full bg-slate-950 text-amber-300 font-mono font-bold text-xs px-2.5 py-2 rounded-xl border border-slate-800 focus:outline-none focus:border-emerald-500"
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={authLoading}
+              className="w-full py-2.5 bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-black text-xs uppercase rounded-xl shadow cursor-pointer mt-0.5"
+            >
+              {authLoading ? 'Verificando...' : 'Ingresar a Licencias'}
+            </button>
+          </form>
+
+          {/* Optional Gmail OTP & Google PC Sign-in */}
+          <div className="w-full max-w-xs pt-1 flex flex-col gap-2">
+            {!otpSent ? (
               <button
                 type="button"
                 onClick={handleRequestOtpCode}
                 disabled={otpLoading}
-                className="text-[11px] text-sky-400 hover:text-sky-300 font-semibold cursor-pointer"
+                className="w-full py-2 px-3 bg-slate-900 hover:bg-slate-800 border border-slate-800 disabled:opacity-50 text-slate-300 font-semibold text-[11px] rounded-xl flex items-center justify-center gap-1.5 cursor-pointer"
               >
-                Reenviar código a mi Gmail
+                <Mail className="w-3.5 h-3.5 text-amber-400" />
+                <span>
+                  {otpLoading ? 'Enviando código...' : 'O recibir código de 6 dígitos en Gmail'}
+                </span>
               </button>
-            </form>
-          )}
+            ) : (
+              <form
+                onSubmit={handleVerifyOtpCode}
+                className="w-full bg-slate-900 border border-slate-800 rounded-2xl p-3 flex flex-col gap-2"
+              >
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={8}
+                  required
+                  value={otpCode}
+                  onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ''))}
+                  placeholder="Código 6 dígitos"
+                  className="w-full bg-slate-950 text-amber-300 font-mono font-black tracking-[0.3em] text-sm text-center py-2 rounded-xl border border-slate-700"
+                />
+                <button
+                  type="submit"
+                  disabled={otpLoading}
+                  className="w-full py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl cursor-pointer"
+                >
+                  {otpLoading ? 'Verificando...' : 'Confirmar código'}
+                </button>
+              </form>
+            )}
 
-          {!isNativeAndroidApp() && (
-            <div className="w-full max-w-xs pt-2 border-t border-slate-800/80 flex flex-col gap-2">
+            {!isNativeAndroidApp() && (
               <button
                 type="button"
                 onClick={handleGoogleSignIn}
                 disabled={authLoading}
-                className="w-full py-2.5 px-3 bg-slate-900 hover:bg-slate-800 border border-slate-700 disabled:opacity-50 text-slate-300 font-bold text-xs rounded-xl flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full py-2 px-3 bg-slate-900 hover:bg-slate-800 border border-slate-800 disabled:opacity-50 text-slate-400 font-semibold text-[11px] rounded-xl flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <LogIn className="w-3.5 h-3.5 text-sky-400" />
-                <span>
-                  {authLoading
-                    ? 'Verificando Google...'
-                    : 'O ingresar con ventana Google (PC)'}
-                </span>
+                <span>O ingresar con ventana Google (PC)</span>
               </button>
-            </div>
-          )}
+            )}
+          </div>
         </div>
       ) : (
         /* Authenticated Super-Admin Workspace */

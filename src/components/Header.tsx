@@ -1,11 +1,12 @@
 import React from 'react';
 import { User, StoreLocal } from '../types';
-import { LogOut, Laptop, Wifi, WifiOff } from 'lucide-react';
+import { LogOut, Laptop, Wifi, WifiOff, ShieldCheck } from 'lucide-react';
 
 interface HeaderProps {
   currentUser: User;
   activeLocal: StoreLocal;
   onLogout: () => void;
+  onOpenSuperAdmin?: () => void;
   isOnline: boolean;
   currency: string;
 }
@@ -14,6 +15,7 @@ export const Header: React.FC<HeaderProps> = ({
   currentUser,
   activeLocal,
   onLogout,
+  onOpenSuperAdmin,
   isOnline,
   currency,
 }) => {
@@ -48,8 +50,20 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
         </div>
 
-        {/* User Profile Info & Logout */}
-        <div className="flex items-center gap-2 shrink-0">
+        {/* User Profile Info, Super-Admin Shortcut (COMPUFAST Admin only) & Logout */}
+        <div className="flex items-center gap-1.5 shrink-0">
+          {onOpenSuperAdmin && (
+            <button
+              type="button"
+              onClick={onOpenSuperAdmin}
+              className="flex items-center gap-1 px-2 py-1.5 bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/50 text-amber-300 text-[10px] font-bold rounded-xl transition-colors cursor-pointer"
+              title="Panel Super-Admin de Licencias"
+            >
+              <ShieldCheck className="w-3.5 h-3.5 text-amber-400" />
+              <span className="hidden xs:inline">Licencias</span>
+            </button>
+          )}
+
           <div
             className="flex items-center gap-1 text-[11px] text-slate-400 hidden sm:flex"
             title={isOnline ? 'Sincronizado en tiempo real' : 'Modo sin conexión'}

@@ -30,6 +30,7 @@ interface AdminUserManagerProps {
   onUpdateLocalName?: (newName: string) => Promise<void>;
   onUpdateAppBrandName?: (newBrand: string) => void;
   onUpdateCustomOrderText?: (newText: string) => Promise<void>;
+  onOpenSuperAdmin?: () => void;
 }
 
 const USER_COLORS = [
@@ -53,6 +54,7 @@ export const AdminUserManager: React.FC<AdminUserManagerProps> = ({
   onUpdateLocalName,
   onUpdateAppBrandName,
   onUpdateCustomOrderText,
+  onOpenSuperAdmin,
 }) => {
   const [editingUser, setEditingUser] = useState<User | null>(null);
   const [isCreating, setIsCreating] = useState(false);
@@ -222,6 +224,30 @@ export const AdminUserManager: React.FC<AdminUserManagerProps> = ({
       </div>
 
       <div className="p-4 flex flex-col gap-3 max-w-md mx-auto w-full">
+        {/* Super-Admin Licenses Shortcut (Only visible to COMPUFAST Admin) */}
+        {onOpenSuperAdmin && (
+          <div className="bg-gradient-to-r from-amber-950/70 to-slate-900 border border-amber-600/60 rounded-2xl p-3.5 flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <span className="text-[10px] font-black uppercase text-amber-400 block">
+                Propietario del Sistema
+              </span>
+              <h3 className="text-xs font-bold text-white">
+                Panel Super-Admin · Licencias
+              </h3>
+              <p className="text-[10px] text-slate-300">
+                Aprueba tiendas nuevas y genera códigos de activación
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onOpenSuperAdmin}
+              className="px-3 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black rounded-xl shrink-0 cursor-pointer shadow"
+            >
+              Abrir
+            </button>
+          </div>
+        )}
+
         {/* Local Identity & Code Card */}
         <div className="bg-slate-900 border border-amber-800/60 rounded-2xl p-3.5 flex flex-col gap-2">
           <div className="flex items-center justify-between">

@@ -18,7 +18,9 @@ interface PendingActivationScreenProps {
   currentUser: User;
   appBrandName: string;
   supportWhatsapp: string;
-  welcomeEmailStatus?: 'sent' | 'not_configured' | 'error' | null;
+  welcomeEmailStatus?: 'sending' | 'sent' | 'not_configured' | 'error' | null;
+  welcomeEmailError?: string | null;
+  onResendWelcomeEmail?: () => Promise<void>;
   onActivateWithCode: (code: string) => Promise<{ ok: boolean; message?: string }>;
   onRefreshStatus: () => Promise<void>;
   onLogout: () => void;
@@ -30,6 +32,8 @@ export const PendingActivationScreen: React.FC<PendingActivationScreenProps> = (
   appBrandName,
   supportWhatsapp,
   welcomeEmailStatus,
+  welcomeEmailError,
+  onResendWelcomeEmail,
   onActivateWithCode,
   onRefreshStatus,
   onLogout,
@@ -37,6 +41,7 @@ export const PendingActivationScreen: React.FC<PendingActivationScreenProps> = (
   const [activationInput, setActivationInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [resendingEmail, setResendingEmail] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
@@ -74,6 +79,14 @@ export const PendingActivationScreen: React.FC<PendingActivationScreenProps> = (
     triggerHaptic(25);
     await onRefreshStatus();
     setRefreshing(false);
+  };
+
+  const handleResend = async () => {
+    if (!onResendWelcomeEmail) return;
+    setResendingEmail(true);
+    triggerHaptic(25);
+    await onResendWelcomeEmail();
+    setResendingEmail(false);
   };
 
   const cleanSupportPhone = (supportWhatsapp || '').replace(/\D/g, '');
@@ -121,33 +134,67 @@ export const PendingActivationScreen: React.FC<PendingActivationScreenProps> = (
       {/* Main Activation Card */}
       <div className="flex-1 flex flex-col justify-center my-auto py-2 gap-3">
         {/* Welcome Email Notification Notice */}
-        {welcomeEmailStatus === 'sent' && contactEmail && (
-          <div className="bg-emerald-950/70 border border-emerald-800/80 rounded-2xl p-3 flex items-start gap-2.5 text-xs text-emerald-200">
-            <Mail className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-            <div>
-              <strong className="block text-emerald-300">
-                ¡Correo de bienvenida enviado!
-              </strong>
-              <span>
-                Enviamos tus datos de acceso a <strong>{contactEmail}</strong>.
-              </span>
-            </div>
+        {(welcomeEmailStatus === 'sending' || resendingEmail) && contactEmail && (
+          <div className="bg-sky-950/70 border border-sky-800/80 rounded-2xl p-3 flex items-center gap-2.5 text-xs text-sky-200">
+            <RefreshCw className="w-4 h-4 text-sky-400 shrink-0 animate-spin" />
+            <span>
+              Enviando correo de bienvenida a <strong>{contactEmail}</strong>...
+            </span>
           </div>
         )}
 
-        {welcomeEmailStatus === 'error' && contactEmail && (
-          <div className="bg-amber-950/60 border border-amber-800/80 rounded-2xl p-3 flex items-start gap-2.5 text-xs text-amber-200">
-            <Mail className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-            <div>
-              <strong className="block text-amber-300">
-                Aviso de correo pendiente
-              </strong>
-              <span>
-                Tu tienda ya quedó guardada con el ID <strong>{activeLocal.code}</strong>, aunque el correo automático no pudo enviarse ahora. Solicita tu activación por WhatsApp abajo.
-              </span>
+        {welcomeEmailStatus === 'sent' && !resendingEmail && contactEmail && (
+          <div className="bg-emerald-950/70 border border-emerald-800/80 rounded-2xl p-3 flex items-start justify-between gap-2 text-xs text-emerald-200">
+            <div className="flex items-start gap-2.5">
+              <Mail className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+              <div>
+                <strong className="block text-emerald-300">
+                  ¡Correo de bienvenida enviado!
+                </strong>
+                <span>
+                  Enviamos tus datos de acceso a <strong>{contactEmail}</strong> (revisa Recibidos o Spam).
+                </span>
+              </div>
             </div>
+            {onResendWelcomeEmail && (
+              <button
+                type="button"
+                onClick={handleResend}
+                className="text-[10px] font-bold text-emerald-300 underline shrink-0 cursor-pointer"
+              >
+                Reenviar
+              </button>
+            )}
           </div>
         )}
+
+        {(welcomeEmailStatus === 'error' || welcomeEmailStatus === 'not_configured') &&
+          !resendingEmail &&
+          contactEmail && (
+            <div className="bg-amber-950/70 border border-amber-700/80 rounded-2xl p-3 flex flex-col gap-2 text-xs text-amber-200">
+              <div className="flex items-start gap-2.5">
+                <Mail className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                <div>
+                  <strong className="block text-amber-300">
+                    No llegó el correo automático
+                  </strong>
+                  <span>
+                    {welcomeEmailError ||
+                      `Tu tienda quedó guardada con el ID ${activeLocal.code}, aunque el servidor no pudo enviar el correo ahora.`}
+                  </span>
+                </div>
+              </div>
+              {onResendWelcomeEmail && (
+                <button
+                  type="button"
+                  onClick={handleResend}
+                  className="self-end px-3 py-1.5 bg-amber-600 hover:bg-amber-500 text-slate-950 font-bold text-[11px] rounded-xl cursor-pointer"
+                >
+                  Reintentar envío de correo
+                </button>
+              )}
+            </div>
+          )}
 
         {/* Store Identifier Summary */}
         <div className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 flex flex-col gap-2">

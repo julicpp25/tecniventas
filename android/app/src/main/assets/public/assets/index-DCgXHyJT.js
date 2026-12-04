@@ -55058,7 +55058,7 @@ var require_react_jsx_runtime_production = /* @__PURE__ */ __commonJSMin(((expor
 var import_jsx_runtime = (/* @__PURE__ */ __commonJSMin(((exports, module) => {
 	module.exports = require_react_jsx_runtime_production();
 })))();
-var Header = ({ currentUser, activeLocal, onLogout, isOnline, currency }) => {
+var Header = ({ currentUser, activeLocal, onLogout, onOpenSuperAdmin, isOnline, currency }) => {
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("header", {
 		className: "bg-slate-900 text-white px-4 py-3 border-b border-slate-800 shrink-0",
 		children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
@@ -55092,36 +55092,49 @@ var Header = ({ currentUser, activeLocal, onLogout, isOnline, currency }) => {
 					})]
 				})]
 			}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-				className: "flex items-center gap-2 shrink-0",
-				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-					className: "flex items-center gap-1 text-[11px] text-slate-400 hidden sm:flex",
-					title: isOnline ? "Sincronizado en tiempo real" : "Modo sin conexión",
-					children: isOnline ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Wifi, { className: "w-3.5 h-3.5 text-emerald-400" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(WifiOff, { className: "w-3.5 h-3.5 text-amber-400" })
-				}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-					className: "flex items-center gap-2 bg-slate-800/90 pl-2 pr-1 py-1 rounded-xl border border-slate-700/70",
-					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "flex items-center gap-1.5",
-						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-							className: "w-6 h-6 rounded-lg flex items-center justify-center text-xs font-bold text-white shadow-inner",
-							style: { backgroundColor: currentUser.color || "#0284c7" },
-							children: currentUser.name.charAt(0).toUpperCase()
-						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: "text-left",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-								className: "text-xs font-medium text-slate-200 block leading-tight max-w-[85px] truncate",
-								children: currentUser.name.split(" ")[0]
-							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-								className: "text-[10px] text-sky-400 block leading-none font-semibold",
-								children: currentUser.role === "admin" ? "Admin" : "Técnico"
-							})]
+				className: "flex items-center gap-1.5 shrink-0",
+				children: [
+					onOpenSuperAdmin && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+						type: "button",
+						onClick: onOpenSuperAdmin,
+						className: "flex items-center gap-1 px-2 py-1.5 bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/50 text-amber-300 text-[10px] font-bold rounded-xl transition-colors cursor-pointer",
+						title: "Panel Super-Admin de Licencias",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ShieldCheck, { className: "w-3.5 h-3.5 text-amber-400" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+							className: "hidden xs:inline",
+							children: "Licencias"
 						})]
-					}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-						onClick: onLogout,
-						className: "flex items-center gap-1 px-2 py-1 bg-rose-950/80 hover:bg-rose-900 border border-rose-800 text-rose-300 text-xs font-bold rounded-lg transition-colors ml-1 cursor-pointer",
-						title: "Cerrar sesión",
-						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(LogOut, { className: "w-3.5 h-3.5 text-rose-400" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Salir" })]
-					})]
-				})]
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+						className: "flex items-center gap-1 text-[11px] text-slate-400 hidden sm:flex",
+						title: isOnline ? "Sincronizado en tiempo real" : "Modo sin conexión",
+						children: isOnline ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Wifi, { className: "w-3.5 h-3.5 text-emerald-400" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(WifiOff, { className: "w-3.5 h-3.5 text-amber-400" })
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "flex items-center gap-2 bg-slate-800/90 pl-2 pr-1 py-1 rounded-xl border border-slate-700/70",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "flex items-center gap-1.5",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+								className: "w-6 h-6 rounded-lg flex items-center justify-center text-xs font-bold text-white shadow-inner",
+								style: { backgroundColor: currentUser.color || "#0284c7" },
+								children: currentUser.name.charAt(0).toUpperCase()
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "text-left",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+									className: "text-xs font-medium text-slate-200 block leading-tight max-w-[85px] truncate",
+									children: currentUser.name.split(" ")[0]
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+									className: "text-[10px] text-sky-400 block leading-none font-semibold",
+									children: currentUser.role === "admin" ? "Admin" : "Técnico"
+								})]
+							})]
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+							onClick: onLogout,
+							className: "flex items-center gap-1 px-2 py-1 bg-rose-950/80 hover:bg-rose-900 border border-rose-800 text-rose-300 text-xs font-bold rounded-lg transition-colors ml-1 cursor-pointer",
+							title: "Cerrar sesión",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(LogOut, { className: "w-3.5 h-3.5 text-rose-400" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Salir" })]
+						})]
+					})
+				]
 			})]
 		})
 	});
@@ -75576,7 +75589,7 @@ function le() {
 	}, t.allowFsRead = void 0, t.loadImageFile = t.loadFile;
 }(E.API), function(e) {
 	function r() {
-		return (i.html2canvas ? Promise.resolve(i.html2canvas) : __vitePreload(() => import("./html2canvas-DJj3dFhn.js").then((m) => /* @__PURE__ */ __toESM(m.default)), [])).catch(function(t) {
+		return (i.html2canvas ? Promise.resolve(i.html2canvas) : __vitePreload(() => import("./html2canvas-BGt5SKW4.js").then((m) => /* @__PURE__ */ __toESM(m.default)), [])).catch(function(t) {
 			return Promise.reject(/* @__PURE__ */ new Error("Could not load html2canvas: " + t));
 		}).then(function(t) {
 			return t.default ? t.default : t;
@@ -76743,7 +76756,7 @@ function le() {
 		ignoreAnimation: !0,
 		ignoreDimensions: !0
 	}, d = this;
-	return (i.canvg ? Promise.resolve(i.canvg) : __vitePreload(() => import("./index.es-C6by50Xs.js"), [])).catch(function(t) {
+	return (i.canvg ? Promise.resolve(i.canvg) : __vitePreload(() => import("./index.es-yIjVbplX.js"), [])).catch(function(t) {
 		return Promise.reject(/* @__PURE__ */ new Error("Could not load canvg: " + t));
 	}).then(function(t) {
 		return t.default ? t.default : t;
@@ -81117,9 +81130,23 @@ var LoginScreen = ({ appBrandName, onUpdateAppBrandName, onLoginWithCredentials,
 	const [recLoading, setRecLoading] = (0, import_react.useState)(false);
 	const [recError, setRecError] = (0, import_react.useState)(null);
 	const [recNotice, setRecNotice] = (0, import_react.useState)(null);
+	const [secretTapCount, setSecretTapCount] = (0, import_react.useState)(0);
 	(0, import_react.useEffect)(() => {
 		setBrandInput(appBrandName);
 	}, [appBrandName]);
+	(0, import_react.useEffect)(() => {
+		if (secretTapCount === 0) return;
+		const timer = setTimeout(() => setSecretTapCount(0), 2500);
+		return () => clearTimeout(timer);
+	}, [secretTapCount]);
+	const handleSecretHeaderTap = () => {
+		const next = secretTapCount + 1;
+		if (next >= 5) {
+			setSecretTapCount(0);
+			triggerHaptic(50);
+			onOpenSuperAdmin();
+		} else setSecretTapCount(next);
+	};
 	const handleSaveBrand = (e) => {
 		e.preventDefault();
 		onUpdateAppBrandName(brandInput.trim() || "TecniControl 360");
@@ -81331,7 +81358,8 @@ var LoginScreen = ({ appBrandName, onUpdateAppBrandName, onLoginWithCredentials,
 				className: "pt-2 pb-2 text-center",
 				children: [
 					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "inline-flex items-center justify-center gap-2 px-3 py-1.5 rounded-2xl bg-gradient-to-r from-sky-600/20 via-cyan-500/20 to-amber-500/20 border border-sky-500/30 mb-2 shadow-lg",
+						onClick: handleSecretHeaderTap,
+						className: "inline-flex items-center justify-center gap-2 px-3 py-1.5 rounded-2xl bg-gradient-to-r from-sky-600/20 via-cyan-500/20 to-amber-500/20 border border-sky-500/30 mb-2 shadow-lg cursor-default select-none",
 						children: [
 							/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Laptop, { className: "w-4 h-4 text-sky-400" }),
 							/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Printer, { className: "w-4 h-4 text-cyan-400" }),
@@ -81702,17 +81730,12 @@ var LoginScreen = ({ appBrandName, onUpdateAppBrandName, onLoginWithCredentials,
 					]
 				})
 			}),
-			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-				className: "text-center pt-1 pb-1 flex flex-col items-center gap-1.5",
-				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+			/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+				className: "text-center pt-1 pb-1",
+				children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
 					className: "text-[10px] text-slate-500",
 					children: "Acceso privado · Ingresa tus credenciales para acceder a tu tienda."
-				}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-					type: "button",
-					onClick: onOpenSuperAdmin,
-					className: "inline-flex items-center gap-1 text-[10px] font-semibold text-slate-600 hover:text-amber-400 transition-colors cursor-pointer py-0.5 px-2 rounded-lg",
-					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ShieldCheck, { className: "w-3 h-3" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Panel Super-Admin" })]
-				})]
+				})
 			}),
 			isRecoveryOpen && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 				className: "fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto",
@@ -81867,10 +81890,11 @@ var LoginScreen = ({ appBrandName, onUpdateAppBrandName, onLoginWithCredentials,
 	});
 };
 // src/components/PendingActivationScreen.tsx
-var PendingActivationScreen = ({ activeLocal, currentUser, appBrandName, supportWhatsapp, welcomeEmailStatus, onActivateWithCode, onRefreshStatus, onLogout }) => {
+var PendingActivationScreen = ({ activeLocal, currentUser, appBrandName, supportWhatsapp, welcomeEmailStatus, welcomeEmailError, onResendWelcomeEmail, onActivateWithCode, onRefreshStatus, onLogout }) => {
 	const [activationInput, setActivationInput] = (0, import_react.useState)("");
 	const [loading, setLoading] = (0, import_react.useState)(false);
 	const [refreshing, setRefreshing] = (0, import_react.useState)(false);
+	const [resendingEmail, setResendingEmail] = (0, import_react.useState)(false);
 	const [errorMsg, setErrorMsg] = (0, import_react.useState)(null);
 	const [successMsg, setSuccessMsg] = (0, import_react.useState)(null);
 	const isSuspended = activeLocal.licenseStatus === "suspendido";
@@ -81901,6 +81925,13 @@ var PendingActivationScreen = ({ activeLocal, currentUser, appBrandName, support
 		await onRefreshStatus();
 		setRefreshing(false);
 	};
+	const handleResend = async () => {
+		if (!onResendWelcomeEmail) return;
+		setResendingEmail(true);
+		triggerHaptic(25);
+		await onResendWelcomeEmail();
+		setResendingEmail(false);
+	};
 	const cleanSupportPhone = (supportWhatsapp || "").replace(/\D/g, "");
 	const supportPhoneFormatted = cleanSupportPhone.length === 9 ? `51${cleanSupportPhone}` : cleanSupportPhone;
 	const whatsappRequestText = `Hola, acabo de registrar mi tienda en *${appBrandName}* y solicito mi código de activación:\n• *Código de Tienda:* ${activeLocal.code}\n• *Negocio:* ${activeLocal.name}\n` + (contactEmail ? `• *Correo:* ${contactEmail}\n` : "") + `• *Usuario:* ${currentUser.name}`;
@@ -81928,27 +81959,47 @@ var PendingActivationScreen = ({ activeLocal, currentUser, appBrandName, support
 			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 				className: "flex-1 flex flex-col justify-center my-auto py-2 gap-3",
 				children: [
-					welcomeEmailStatus === "sent" && contactEmail && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "bg-emerald-950/70 border border-emerald-800/80 rounded-2xl p-3 flex items-start gap-2.5 text-xs text-emerald-200",
-						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Mail, { className: "w-4 h-4 text-emerald-400 shrink-0 mt-0.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", {
-							className: "block text-emerald-300",
-							children: "¡Correo de bienvenida enviado!"
-						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: [
-							"Enviamos tus datos de acceso a ",
+					(welcomeEmailStatus === "sending" || resendingEmail) && contactEmail && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "bg-sky-950/70 border border-sky-800/80 rounded-2xl p-3 flex items-center gap-2.5 text-xs text-sky-200",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(RefreshCw, { className: "w-4 h-4 text-sky-400 shrink-0 animate-spin" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: [
+							"Enviando correo de bienvenida a ",
 							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: contactEmail }),
-							"."
-						] })] })]
+							"..."
+						] })]
 					}),
-					welcomeEmailStatus === "error" && contactEmail && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "bg-amber-950/60 border border-amber-800/80 rounded-2xl p-3 flex items-start gap-2.5 text-xs text-amber-200",
-						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Mail, { className: "w-4 h-4 text-amber-400 shrink-0 mt-0.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", {
-							className: "block text-amber-300",
-							children: "Aviso de correo pendiente"
-						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: [
-							"Tu tienda ya quedó guardada con el ID ",
-							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: activeLocal.code }),
-							", aunque el correo automático no pudo enviarse ahora. Solicita tu activación por WhatsApp abajo."
-						] })] })]
+					welcomeEmailStatus === "sent" && !resendingEmail && contactEmail && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "bg-emerald-950/70 border border-emerald-800/80 rounded-2xl p-3 flex items-start justify-between gap-2 text-xs text-emerald-200",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "flex items-start gap-2.5",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Mail, { className: "w-4 h-4 text-emerald-400 shrink-0 mt-0.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", {
+								className: "block text-emerald-300",
+								children: "¡Correo de bienvenida enviado!"
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: [
+								"Enviamos tus datos de acceso a ",
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: contactEmail }),
+								" (revisa Recibidos o Spam)."
+							] })] })]
+						}), onResendWelcomeEmail && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+							type: "button",
+							onClick: handleResend,
+							className: "text-[10px] font-bold text-emerald-300 underline shrink-0 cursor-pointer",
+							children: "Reenviar"
+						})]
+					}),
+					(welcomeEmailStatus === "error" || welcomeEmailStatus === "not_configured") && !resendingEmail && contactEmail && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "bg-amber-950/70 border border-amber-700/80 rounded-2xl p-3 flex flex-col gap-2 text-xs text-amber-200",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "flex items-start gap-2.5",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Mail, { className: "w-4 h-4 text-amber-400 shrink-0 mt-0.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", {
+								className: "block text-amber-300",
+								children: "No llegó el correo automático"
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: welcomeEmailError || `Tu tienda quedó guardada con el ID ${activeLocal.code}, aunque el servidor no pudo enviar el correo ahora.` })] })]
+						}), onResendWelcomeEmail && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+							type: "button",
+							onClick: handleResend,
+							className: "self-end px-3 py-1.5 bg-amber-600 hover:bg-amber-500 text-slate-950 font-bold text-[11px] rounded-xl cursor-pointer",
+							children: "Reintentar envío de correo"
+						})]
 					}),
 					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 						className: "bg-slate-900 border border-slate-800 rounded-2xl p-3.5 flex flex-col gap-2",
@@ -82056,8 +82107,9 @@ function generateUniqueActivationCode() {
 	return `TC360-${part(4)}-${part(4)}`;
 }
 var SA_TOKEN_STORAGE_KEY = "tc360_sa_token";
-var SuperAdminPanel = ({ appBrandName, onClose }) => {
+var SuperAdminPanel = ({ appBrandName, preAuthorizedEmail, onClose }) => {
 	const [authEmail, setAuthEmail] = (0, import_react.useState)(() => {
+		if (preAuthorizedEmail && preAuthorizedEmail.toLowerCase() === "juliocporrasp1985@gmail.com".toLowerCase()) return SUPER_ADMIN_EMAIL.toLowerCase();
 		if (auth.currentUser?.email?.toLowerCase() === "juliocporrasp1985@gmail.com".toLowerCase()) return auth.currentUser.email.toLowerCase();
 		try {
 			if (sessionStorage.getItem(SA_TOKEN_STORAGE_KEY)) return SUPER_ADMIN_EMAIL.toLowerCase();
@@ -82071,6 +82123,9 @@ var SuperAdminPanel = ({ appBrandName, onClose }) => {
 			return null;
 		}
 	});
+	const [ownerEmailInput, setOwnerEmailInput] = (0, import_react.useState)("");
+	const [adminUserInput, setAdminUserInput] = (0, import_react.useState)("");
+	const [adminPinInput, setAdminPinInput] = (0, import_react.useState)("");
 	const [otpSent, setOtpSent] = (0, import_react.useState)(false);
 	const [otpCode, setOtpCode] = (0, import_react.useState)("");
 	const [otpLoading, setOtpLoading] = (0, import_react.useState)(false);
@@ -82091,8 +82146,12 @@ var SuperAdminPanel = ({ appBrandName, onClose }) => {
 		const unsub = subscribeToAllLocalesFirestore((list) => {
 			setLocales(list);
 		});
-		Promise.all([fetchGlobalAppConfig(), fetch(getApiUrl("/api/config/public")).then((r) => r.json()).catch(() => ({ supportWhatsapp: "" }))]).then(([fsCfg, apiCfg]) => {
-			setSupportWhatsapp(apiCfg?.supportWhatsapp || fsCfg.supportWhatsapp || "");
+		Promise.all([
+			fetchGlobalAppConfig(),
+			fetchLocalByCodeFromFirestore("COMPUFAST"),
+			fetch(getApiUrl("/api/config/public")).then((r) => r.json()).catch(() => ({ supportWhatsapp: "" }))
+		]).then(([fsCfg, compufastLoc, apiCfg]) => {
+			setSupportWhatsapp(compufastLoc?.ownerWhatsapp || apiCfg?.supportWhatsapp || fsCfg.supportWhatsapp || "");
 		});
 		return () => unsub();
 	}, [isAuthorized]);
@@ -82100,20 +82159,56 @@ var SuperAdminPanel = ({ appBrandName, onClose }) => {
 		setStatusNotice(msg);
 		setTimeout(() => setStatusNotice(null), 4e3);
 	};
+	const handleDirectFirestoreLogin = async (e) => {
+		e.preventDefault();
+		const cleanEmail = ownerEmailInput.trim().toLowerCase();
+		const cleanUser = adminUserInput.trim().toLowerCase();
+		const cleanPin = adminPinInput.trim();
+		if (cleanEmail !== "juliocporrasp1985@gmail.com".toLowerCase()) {
+			setAuthError("El correo de propietario no coincide.");
+			return;
+		}
+		if (!cleanUser || !cleanPin) {
+			setAuthError("Ingresa tu usuario y clave de Administrador de COMPUFAST.");
+			return;
+		}
+		setAuthLoading(true);
+		setAuthError(null);
+		triggerHaptic(30);
+		try {
+			const matchedAdmin = (await fetchUsersFromFirestore("COMPUFAST")).find((u) => u.active !== false && u.role === "admin" && (u.name.trim().toLowerCase() === cleanUser || u.username.trim().toLowerCase() === cleanUser || u.name.trim().toLowerCase().replace(/\s+/g, "_") === cleanUser.replace(/\s+/g, "_")));
+			if (!matchedAdmin || matchedAdmin.pin !== cleanPin) {
+				setAuthError("Usuario o clave de Administrador COMPUFAST incorrectos.");
+				setAuthLoading(false);
+				return;
+			}
+			setAuthEmail(SUPER_ADMIN_EMAIL.toLowerCase());
+			triggerHaptic(60);
+		} catch {
+			setAuthError("No se pudo verificar con Firebase en este momento.");
+		} finally {
+			setAuthLoading(false);
+		}
+	};
 	const handleRequestOtpCode = async () => {
 		setOtpLoading(true);
 		setAuthError(null);
 		setAuthNotice(null);
 		triggerHaptic(30);
 		try {
-			const json = await (await fetch(getApiUrl("/api/superadmin/request-code"), { method: "POST" })).json();
+			const resp = await fetch(getApiUrl("/api/superadmin/request-code"), { method: "POST" });
+			if (!(resp.headers.get("content-type") || "").includes("application/json")) {
+				setAuthError("El servidor de correo no respondió en esta URL. Usa el acceso directo con tu clave de COMPUFAST arriba.");
+				return;
+			}
+			const json = await resp.json();
 			if (json.sent) {
 				setOtpSent(true);
 				setAuthNotice(`Código de 6 dígitos enviado a ${SUPER_ADMIN_EMAIL}. Revisa tu Gmail.`);
 				triggerHaptic(50);
 			} else setAuthError(json.error || "No se pudo enviar el código al correo.");
 		} catch {
-			setAuthError("Error de conexión al solicitar código.");
+			setAuthError("No se pudo contactar al servidor de correo desde aquí. Usa el acceso directo arriba.");
 		} finally {
 			setOtpLoading(false);
 		}
@@ -82129,11 +82224,16 @@ var SuperAdminPanel = ({ appBrandName, onClose }) => {
 		setAuthError(null);
 		triggerHaptic(35);
 		try {
-			const json = await (await fetch(getApiUrl("/api/superadmin/verify-code"), {
+			const resp = await fetch(getApiUrl("/api/superadmin/verify-code"), {
 				method: "POST",
 				headers: { "Content-Type": "application/json" },
 				body: JSON.stringify({ code: cleaned })
-			})).json();
+			});
+			if (!(resp.headers.get("content-type") || "").includes("application/json")) {
+				setAuthError("Respuesta inválida del servidor.");
+				return;
+			}
+			const json = await resp.json();
 			if (json.ok && json.token) {
 				try {
 					sessionStorage.setItem(SA_TOKEN_STORAGE_KEY, json.token);
@@ -82207,7 +82307,7 @@ var SuperAdminPanel = ({ appBrandName, onClose }) => {
 		setSendingEmailId(local.code);
 		triggerHaptic(35);
 		try {
-			const json = await (await fetch(getApiUrl("/api/email/activation"), {
+			const resp = await fetch(getApiUrl("/api/email/activation"), {
 				method: "POST",
 				headers: { "Content-Type": "application/json" },
 				body: JSON.stringify({
@@ -82217,7 +82317,12 @@ var SuperAdminPanel = ({ appBrandName, onClose }) => {
 					activationCode: codeToSend,
 					brandName: appBrandName
 				})
-			})).json();
+			});
+			if (!(resp.headers.get("content-type") || "").includes("application/json")) {
+				showTempNotice(resp.status === 404 ? "El servidor público aún no está publicado en AI Studio (Error 404). Publica la app para enviar correos desde la APK." : `Respuesta inválida del servidor (HTTP ${resp.status}).`);
+				return;
+			}
+			const json = await resp.json();
 			if (json.sent) showTempNotice(`Correo enviado con éxito a ${local.ownerEmail}`);
 			else if (json.reason === "smtp_not_configured") showTempNotice("Falta configurar SMTP_USER y SMTP_APP_PASSWORD en Secrets del servidor. Usa WhatsApp o copia el código.");
 			else showTempNotice(json.error || "No se pudo enviar el correo.");
@@ -82231,8 +82336,15 @@ var SuperAdminPanel = ({ appBrandName, onClose }) => {
 		e.preventDefault();
 		setSavingConfig(true);
 		triggerHaptic(35);
-		const cleaned = supportWhatsapp.trim();
+		const cleaned = supportWhatsapp.trim().slice(0, 40);
 		let saved = false;
+		const compufastLocal = locales.find((l) => l.code === "COMPUFAST") || await fetchLocalByCodeFromFirestore("COMPUFAST");
+		if (compufastLocal) {
+			if (await saveLocalToFirestore({
+				...compufastLocal,
+				ownerWhatsapp: cleaned
+			})) saved = true;
+		}
 		if (saToken) try {
 			if ((await (await fetch(getApiUrl("/api/superadmin/config"), {
 				method: "POST",
@@ -82250,7 +82362,7 @@ var SuperAdminPanel = ({ appBrandName, onClose }) => {
 			})) saved = true;
 		}
 		setSavingConfig(false);
-		showTempNotice(saved ? "¡WhatsApp de soporte guardado para todas las tiendas nuevas!" : "No se pudo guardar. Vuelve a iniciar sesión en Super-Admin.");
+		showTempNotice(saved ? "¡WhatsApp de soporte guardado para todas las tiendas nuevas!" : "No se pudo guardar la configuración.");
 	};
 	const handleCopy = (text) => {
 		if (navigator.clipboard) navigator.clipboard.writeText(text);
@@ -82306,81 +82418,106 @@ var SuperAdminPanel = ({ appBrandName, onClose }) => {
 			className: "flex-1 flex flex-col justify-center items-center p-5 text-center gap-3 overflow-y-auto",
 			children: [
 				/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-					className: "w-14 h-14 rounded-3xl bg-slate-900 border border-amber-700/50 flex items-center justify-center text-amber-400 shadow-xl",
-					children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(KeyRound, { className: "w-7 h-7" })
+					className: "w-12 h-12 rounded-2xl bg-slate-900 border border-amber-700/50 flex items-center justify-center text-amber-400 shadow-xl shrink-0",
+					children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(KeyRound, { className: "w-6 h-6" })
 				}),
 				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", {
 					className: "text-base font-bold text-white",
 					children: "Acceso Exclusivo del Propietario"
-				}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
-					className: "text-xs text-slate-400 mt-1 max-w-xs",
-					children: [
-						"Verifica tu identidad con un código de 6 dígitos enviado a",
-						" ",
-						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", {
-							className: "text-amber-300",
-							children: SUPER_ADMIN_EMAIL
-						}),
-						" sin abrir navegadores."
-					]
+				}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+					className: "text-[11px] text-slate-400 mt-0.5 max-w-xs",
+					children: "Ingresa con tu correo de propietario y tus credenciales de Admin principal, o entra directo desde tu tienda COMPUFAST."
 				})] }),
 				authNotice && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 					className: "bg-emerald-950/80 border border-emerald-700 text-emerald-200 text-xs py-2 px-3 rounded-xl max-w-xs font-medium",
 					children: authNotice
 				}),
 				authError && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-					className: "bg-rose-950/90 border border-rose-800 text-rose-300 text-xs py-2.5 px-3 rounded-xl max-w-xs font-semibold",
+					className: "bg-rose-950/90 border border-rose-800 text-rose-300 text-xs py-2 px-3 rounded-xl max-w-xs font-semibold",
 					children: authError
 				}),
-				!otpSent ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-					type: "button",
-					onClick: handleRequestOtpCode,
-					disabled: otpLoading,
-					className: "w-full max-w-xs py-3 px-4 bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-black text-xs uppercase rounded-xl shadow-lg flex items-center justify-center gap-2 cursor-pointer",
-					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Mail, { className: "w-4 h-4" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: otpLoading ? "Enviando código..." : "Enviar código a mi Gmail" })]
-				}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("form", {
-					onSubmit: handleVerifyOtpCode,
-					className: "w-full max-w-xs bg-slate-900 border border-slate-800 rounded-2xl p-3.5 flex flex-col gap-2.5",
+				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("form", {
+					onSubmit: handleDirectFirestoreLogin,
+					className: "w-full max-w-xs bg-slate-900 border border-slate-800 rounded-2xl p-3.5 flex flex-col gap-2.5 text-left",
 					children: [
-						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
-							className: "text-[10px] font-bold text-amber-400 uppercase block text-left",
-							children: "Ingresa el código de 6 dígitos"
+						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
+							className: "text-[10px] font-bold text-amber-400 uppercase block mb-1",
+							children: "Correo del Propietario"
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+							type: "email",
+							name: "email",
+							autoComplete: "email",
+							required: true,
+							value: ownerEmailInput,
+							onChange: (e) => setOwnerEmailInput(e.target.value),
+							placeholder: "Tu Gmail de propietario",
+							className: "w-full bg-slate-950 text-white text-xs px-3 py-2 rounded-xl border border-slate-800 focus:outline-none focus:border-amber-500"
+						})] }),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "grid grid-cols-2 gap-2",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
+								className: "text-[10px] font-bold text-sky-400 uppercase block mb-1",
+								children: "Usuario COMPUFAST"
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+								type: "text",
+								required: true,
+								value: adminUserInput,
+								onChange: (e) => setAdminUserInput(e.target.value),
+								placeholder: "Usuario admin",
+								className: "w-full bg-slate-950 text-white text-xs px-2.5 py-2 rounded-xl border border-slate-800 focus:outline-none focus:border-sky-500"
+							})] }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
+								className: "text-[10px] font-bold text-emerald-400 uppercase block mb-1",
+								children: "Clave / PIN"
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+								type: "password",
+								required: true,
+								value: adminPinInput,
+								onChange: (e) => setAdminPinInput(e.target.value),
+								placeholder: "Tu clave",
+								className: "w-full bg-slate-950 text-amber-300 font-mono font-bold text-xs px-2.5 py-2 rounded-xl border border-slate-800 focus:outline-none focus:border-emerald-500"
+							})] })]
 						}),
-						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+							type: "submit",
+							disabled: authLoading,
+							className: "w-full py-2.5 bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-black text-xs uppercase rounded-xl shadow cursor-pointer mt-0.5",
+							children: authLoading ? "Verificando..." : "Ingresar a Licencias"
+						})
+					]
+				}),
+				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "w-full max-w-xs pt-1 flex flex-col gap-2",
+					children: [!otpSent ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+						type: "button",
+						onClick: handleRequestOtpCode,
+						disabled: otpLoading,
+						className: "w-full py-2 px-3 bg-slate-900 hover:bg-slate-800 border border-slate-800 disabled:opacity-50 text-slate-300 font-semibold text-[11px] rounded-xl flex items-center justify-center gap-1.5 cursor-pointer",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Mail, { className: "w-3.5 h-3.5 text-amber-400" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: otpLoading ? "Enviando código..." : "O recibir código de 6 dígitos en Gmail" })]
+					}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("form", {
+						onSubmit: handleVerifyOtpCode,
+						className: "w-full bg-slate-900 border border-slate-800 rounded-2xl p-3 flex flex-col gap-2",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
 							type: "text",
 							inputMode: "numeric",
 							maxLength: 8,
 							required: true,
-							autoFocus: true,
 							value: otpCode,
 							onChange: (e) => setOtpCode(e.target.value.replace(/\D/g, "")),
-							placeholder: "000000",
-							className: "w-full bg-slate-950 text-amber-300 font-mono font-black tracking-[0.4em] text-base text-center py-2.5 rounded-xl border border-slate-700 focus:outline-none focus:border-amber-500"
-						}),
-						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+							placeholder: "Código 6 dígitos",
+							className: "w-full bg-slate-950 text-amber-300 font-mono font-black tracking-[0.3em] text-sm text-center py-2 rounded-xl border border-slate-700"
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 							type: "submit",
 							disabled: otpLoading,
-							className: "w-full py-2.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-black text-xs uppercase rounded-xl cursor-pointer",
-							children: otpLoading ? "Verificando..." : "Ingresar al Panel"
-						}),
-						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-							type: "button",
-							onClick: handleRequestOtpCode,
-							disabled: otpLoading,
-							className: "text-[11px] text-sky-400 hover:text-sky-300 font-semibold cursor-pointer",
-							children: "Reenviar código a mi Gmail"
-						})
-					]
-				}),
-				!isNativeAndroidApp() && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-					className: "w-full max-w-xs pt-2 border-t border-slate-800/80 flex flex-col gap-2",
-					children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+							className: "w-full py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl cursor-pointer",
+							children: otpLoading ? "Verificando..." : "Confirmar código"
+						})]
+					}), !isNativeAndroidApp() && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 						type: "button",
 						onClick: handleGoogleSignIn,
 						disabled: authLoading,
-						className: "w-full py-2.5 px-3 bg-slate-900 hover:bg-slate-800 border border-slate-700 disabled:opacity-50 text-slate-300 font-bold text-xs rounded-xl flex items-center justify-center gap-2 cursor-pointer",
-						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(LogIn, { className: "w-3.5 h-3.5 text-sky-400" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: authLoading ? "Verificando Google..." : "O ingresar con ventana Google (PC)" })]
-					})
+						className: "w-full py-2 px-3 bg-slate-900 hover:bg-slate-800 border border-slate-800 disabled:opacity-50 text-slate-400 font-semibold text-[11px] rounded-xl flex items-center justify-center gap-1.5 cursor-pointer",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(LogIn, { className: "w-3.5 h-3.5 text-sky-400" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "O ingresar con ventana Google (PC)" })]
+					})]
 				})
 			]
 		}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
@@ -85150,7 +85287,7 @@ var USER_COLORS = [
 	"#ef4444",
 	"#6366f1"
 ];
-var AdminUserManager = ({ users, currentUser, activeLocal, appBrandName = "TecniControl 360", onSaveUser, onDeleteUser, onUpdateLocalName, onUpdateAppBrandName, onUpdateCustomOrderText }) => {
+var AdminUserManager = ({ users, currentUser, activeLocal, appBrandName = "TecniControl 360", onSaveUser, onDeleteUser, onUpdateLocalName, onUpdateAppBrandName, onUpdateCustomOrderText, onOpenSuperAdmin }) => {
 	const [editingUser, setEditingUser] = (0, import_react.useState)(null);
 	const [isCreating, setIsCreating] = (0, import_react.useState)(false);
 	const [deletingUser, setDeletingUser] = (0, import_react.useState)(null);
@@ -85293,134 +85430,162 @@ var AdminUserManager = ({ users, currentUser, activeLocal, appBrandName = "Tecni
 			}),
 			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 				className: "p-4 flex flex-col gap-3 max-w-md mx-auto w-full",
-				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-					className: "bg-slate-900 border border-amber-800/60 rounded-2xl p-3.5 flex flex-col gap-2",
-					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "flex items-center justify-between",
+				children: [
+					onOpenSuperAdmin && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "bg-gradient-to-r from-amber-950/70 to-slate-900 border border-amber-600/60 rounded-2xl p-3.5 flex items-center justify-between gap-3",
 						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: "flex items-center gap-2",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-								className: "w-9 h-9 rounded-xl bg-amber-950 border border-amber-700/70 flex items-center justify-center text-amber-400",
-								children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Store, { className: "w-5 h-5" })
-							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-								className: "text-[10px] font-bold uppercase text-amber-400 block",
-								children: ["Tienda Activa · ", appBrandName]
-							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", {
-								className: "text-sm font-bold text-white",
-								children: activeLocal.name
-							})] })]
-						}), onUpdateLocalName && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+							className: "min-w-0",
+							children: [
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+									className: "text-[10px] font-black uppercase text-amber-400 block",
+									children: "Propietario del Sistema"
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", {
+									className: "text-xs font-bold text-white",
+									children: "Panel Super-Admin · Licencias"
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+									className: "text-[10px] text-slate-300",
+									children: "Aprueba tiendas nuevas y genera códigos de activación"
+								})
+							]
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 							type: "button",
-							onClick: () => {
-								setLocalNameInput(activeLocal.name);
-								setBrandNameInput(appBrandName);
-								setCustomOrderTextInput(activeLocal.customOrderText || "IMPORTANTE: Una vez notificado el diagnóstico o la reparación vía teléfono/WhatsApp, el cliente tiene un plazo máximo de 30 días calendario para recoger su equipo. Pasado este tiempo, el taller no se responsabiliza por el equipo dejado, ni por daños, extravíos o almacenaje.");
-								setIsEditingLocalName(true);
-							},
-							className: "px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-sky-300 text-[11px] font-bold rounded-lg border border-slate-700 flex items-center gap-1 cursor-pointer",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Pen, { className: "w-3 h-3" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Personalizar" })]
+							onClick: onOpenSuperAdmin,
+							className: "px-3 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black rounded-xl shrink-0 cursor-pointer shadow",
+							children: "Abrir"
 						})]
-					}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "bg-slate-950 border border-slate-800 rounded-xl p-2.5 flex items-center justify-between",
-						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-							className: "text-[10px] text-slate-400 block",
-							children: "Código Privado para conectar celulares a este local:"
-						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-							className: "font-mono font-black text-sm text-amber-300 tracking-wider",
-							children: activeLocal.code
-						})] }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("a", {
-							href: inviteWhatsAppUrl,
-							target: "_blank",
-							rel: "noopener noreferrer",
-							className: "px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold rounded-xl flex items-center gap-1 cursor-pointer no-underline",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(MessageCircle, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Invitar Técnico" })]
-						})]
-					})]
-				}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-					className: "flex flex-col gap-2.5",
-					children: users.map((u) => {
-						const isSelf = u.id === currentUser.id;
-						const isOnlyAdmin = u.role === "admin" && adminsCount <= 1;
-						const isPinVisible = !!showPins[u.id];
-						return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: `bg-slate-900/90 border rounded-2xl p-3.5 flex items-center justify-between gap-3 transition-colors ${u.active === false ? "border-slate-800/50 opacity-60" : u.role === "admin" ? "border-sky-800/70" : "border-slate-800"}`,
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "bg-slate-900 border border-amber-800/60 rounded-2xl p-3.5 flex flex-col gap-2",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "flex items-center justify-between",
 							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-								className: "flex items-center gap-3 min-w-0",
+								className: "flex items-center gap-2",
 								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-									className: "w-10 h-10 rounded-xl flex items-center justify-center text-white font-black text-sm shadow-inner shrink-0",
-									style: { backgroundColor: u.color || "#0284c7" },
-									children: u.name.charAt(0).toUpperCase()
-								}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-									className: "min-w-0",
-									children: [
-										/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-											className: "flex items-center gap-1.5 flex-wrap",
-											children: [
-												/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", {
-													className: "text-xs font-bold text-white truncate",
-													children: u.name
-												}),
-												u.role === "admin" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-													className: "text-[10px] font-bold text-sky-300 bg-sky-950/90 border border-sky-800 px-1.5 py-0.5 rounded flex items-center gap-0.5",
-													children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ShieldCheck, { className: "w-3 h-3 text-sky-400" }), "Admin"]
-												}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-													className: "text-[10px] font-semibold text-emerald-300 bg-emerald-950/80 border border-emerald-800/70 px-1.5 py-0.5 rounded flex items-center gap-0.5",
-													children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Wrench, { className: "w-2.5 h-2.5 text-emerald-400" }), "Técnico"]
-												}),
-												u.active === false && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-													className: "text-[10px] font-bold text-rose-400 bg-rose-950/80 px-1.5 py-0.5 rounded",
-													children: "Inactivo"
-												})
-											]
-										}),
-										/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-											className: "flex items-center gap-2 mt-1 text-xs",
-											children: [
-												/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-													className: "text-[11px] text-slate-400 flex items-center gap-1",
-													children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(KeyRound, { className: "w-3 h-3 text-amber-400" }), "Clave:"]
-												}),
-												/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-													className: "font-mono font-bold text-amber-300 tracking-wider bg-slate-950 px-2 py-0.5 rounded border border-slate-800 max-w-[120px] truncate",
-													children: isPinVisible ? u.pin : "••••••"
-												}),
-												/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-													type: "button",
-													onClick: () => toggleShowPin(u.id),
-													className: "text-slate-400 hover:text-white p-0.5 cursor-pointer",
-													title: isPinVisible ? "Ocultar clave" : "Ver clave",
-													children: isPinVisible ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(EyeOff, { className: "w-3.5 h-3.5" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Eye, { className: "w-3.5 h-3.5" })
-												})
-											]
-										}),
-										u.email && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
-											className: "text-[10px] text-slate-400 truncate mt-0.5 flex items-center gap-1",
-											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Mail, { className: "w-2.5 h-2.5 text-sky-400 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-												className: "truncate",
-												children: u.email
-											})]
-										})
-									]
-								})]
-							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-								className: "flex items-center gap-1 shrink-0",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-									type: "button",
-									onClick: () => openEditModal(u),
-									className: "px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-sky-300 text-xs font-bold rounded-xl border border-slate-700 flex items-center gap-1 transition-colors cursor-pointer",
-									title: "Cambiar nombre, PIN o rol",
-									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Pen, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Editar" })]
-								}), !isOnlyAdmin && !isSelf && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-									type: "button",
-									onClick: () => setDeletingUser(u),
-									className: "p-1.5 text-slate-400 hover:text-rose-400 hover:bg-rose-950/40 rounded-xl transition-colors cursor-pointer",
-									title: "Eliminar usuario",
-									children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Trash2, { className: "w-4 h-4" })
-								})]
+									className: "w-9 h-9 rounded-xl bg-amber-950 border border-amber-700/70 flex items-center justify-center text-amber-400",
+									children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Store, { className: "w-5 h-5" })
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+									className: "text-[10px] font-bold uppercase text-amber-400 block",
+									children: ["Tienda Activa · ", appBrandName]
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", {
+									className: "text-sm font-bold text-white",
+									children: activeLocal.name
+								})] })]
+							}), onUpdateLocalName && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+								type: "button",
+								onClick: () => {
+									setLocalNameInput(activeLocal.name);
+									setBrandNameInput(appBrandName);
+									setCustomOrderTextInput(activeLocal.customOrderText || "IMPORTANTE: Una vez notificado el diagnóstico o la reparación vía teléfono/WhatsApp, el cliente tiene un plazo máximo de 30 días calendario para recoger su equipo. Pasado este tiempo, el taller no se responsabiliza por el equipo dejado, ni por daños, extravíos o almacenaje.");
+									setIsEditingLocalName(true);
+								},
+								className: "px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-sky-300 text-[11px] font-bold rounded-lg border border-slate-700 flex items-center gap-1 cursor-pointer",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Pen, { className: "w-3 h-3" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Personalizar" })]
 							})]
-						}, u.id);
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "bg-slate-950 border border-slate-800 rounded-xl p-2.5 flex items-center justify-between",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+								className: "text-[10px] text-slate-400 block",
+								children: "Código Privado para conectar celulares a este local:"
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+								className: "font-mono font-black text-sm text-amber-300 tracking-wider",
+								children: activeLocal.code
+							})] }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("a", {
+								href: inviteWhatsAppUrl,
+								target: "_blank",
+								rel: "noopener noreferrer",
+								className: "px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold rounded-xl flex items-center gap-1 cursor-pointer no-underline",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(MessageCircle, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Invitar Técnico" })]
+							})]
+						})]
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+						className: "flex flex-col gap-2.5",
+						children: users.map((u) => {
+							const isSelf = u.id === currentUser.id;
+							const isOnlyAdmin = u.role === "admin" && adminsCount <= 1;
+							const isPinVisible = !!showPins[u.id];
+							return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: `bg-slate-900/90 border rounded-2xl p-3.5 flex items-center justify-between gap-3 transition-colors ${u.active === false ? "border-slate-800/50 opacity-60" : u.role === "admin" ? "border-sky-800/70" : "border-slate-800"}`,
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "flex items-center gap-3 min-w-0",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+										className: "w-10 h-10 rounded-xl flex items-center justify-center text-white font-black text-sm shadow-inner shrink-0",
+										style: { backgroundColor: u.color || "#0284c7" },
+										children: u.name.charAt(0).toUpperCase()
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										className: "min-w-0",
+										children: [
+											/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+												className: "flex items-center gap-1.5 flex-wrap",
+												children: [
+													/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", {
+														className: "text-xs font-bold text-white truncate",
+														children: u.name
+													}),
+													u.role === "admin" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+														className: "text-[10px] font-bold text-sky-300 bg-sky-950/90 border border-sky-800 px-1.5 py-0.5 rounded flex items-center gap-0.5",
+														children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ShieldCheck, { className: "w-3 h-3 text-sky-400" }), "Admin"]
+													}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+														className: "text-[10px] font-semibold text-emerald-300 bg-emerald-950/80 border border-emerald-800/70 px-1.5 py-0.5 rounded flex items-center gap-0.5",
+														children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Wrench, { className: "w-2.5 h-2.5 text-emerald-400" }), "Técnico"]
+													}),
+													u.active === false && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+														className: "text-[10px] font-bold text-rose-400 bg-rose-950/80 px-1.5 py-0.5 rounded",
+														children: "Inactivo"
+													})
+												]
+											}),
+											/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+												className: "flex items-center gap-2 mt-1 text-xs",
+												children: [
+													/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+														className: "text-[11px] text-slate-400 flex items-center gap-1",
+														children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(KeyRound, { className: "w-3 h-3 text-amber-400" }), "Clave:"]
+													}),
+													/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+														className: "font-mono font-bold text-amber-300 tracking-wider bg-slate-950 px-2 py-0.5 rounded border border-slate-800 max-w-[120px] truncate",
+														children: isPinVisible ? u.pin : "••••••"
+													}),
+													/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+														type: "button",
+														onClick: () => toggleShowPin(u.id),
+														className: "text-slate-400 hover:text-white p-0.5 cursor-pointer",
+														title: isPinVisible ? "Ocultar clave" : "Ver clave",
+														children: isPinVisible ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(EyeOff, { className: "w-3.5 h-3.5" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Eye, { className: "w-3.5 h-3.5" })
+													})
+												]
+											}),
+											u.email && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+												className: "text-[10px] text-slate-400 truncate mt-0.5 flex items-center gap-1",
+												children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Mail, { className: "w-2.5 h-2.5 text-sky-400 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+													className: "truncate",
+													children: u.email
+												})]
+											})
+										]
+									})]
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "flex items-center gap-1 shrink-0",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+										type: "button",
+										onClick: () => openEditModal(u),
+										className: "px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-sky-300 text-xs font-bold rounded-xl border border-slate-700 flex items-center gap-1 transition-colors cursor-pointer",
+										title: "Cambiar nombre, PIN o rol",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Pen, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Editar" })]
+									}), !isOnlyAdmin && !isSelf && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+										type: "button",
+										onClick: () => setDeletingUser(u),
+										className: "p-1.5 text-slate-400 hover:text-rose-400 hover:bg-rose-950/40 rounded-xl transition-colors cursor-pointer",
+										title: "Eliminar usuario",
+										children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Trash2, { className: "w-4 h-4" })
+									})]
+								})]
+							}, u.id);
+						})
 					})
-				})]
+				]
 			}),
 			isEditingLocalName && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 				className: "fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4 overflow-y-auto",
@@ -85871,6 +86036,8 @@ function App() {
 	const [isOnline, setIsOnline] = (0, import_react.useState)(true);
 	const [supportWhatsapp, setSupportWhatsapp] = (0, import_react.useState)("");
 	const [welcomeEmailStatus, setWelcomeEmailStatus] = (0, import_react.useState)(null);
+	const [welcomeEmailError, setWelcomeEmailError] = (0, import_react.useState)(null);
+	const [lastWelcomePayload, setLastWelcomePayload] = (0, import_react.useState)(null);
 	const [isSuperAdminOpen, setIsSuperAdminOpen] = (0, import_react.useState)(false);
 	const localCode = normalizeLocalCode(activeLocal.code);
 	(0, import_react.useEffect)(() => {
@@ -85887,8 +86054,12 @@ function App() {
 			setCurrentUserLocal(null);
 		}
 		setCurrencyState(getCurrency());
-		Promise.all([fetchGlobalAppConfig(), fetch(getApiUrl("/api/config/public")).then((r) => r.json()).catch(() => ({ supportWhatsapp: "" }))]).then(([fsCfg, apiCfg]) => {
-			const wa = apiCfg?.supportWhatsapp || fsCfg.supportWhatsapp || "";
+		Promise.all([
+			fetchGlobalAppConfig(),
+			fetchLocalByCodeFromFirestore("COMPUFAST"),
+			fetch(getApiUrl("/api/config/public")).then((r) => r.json()).catch(() => ({ supportWhatsapp: "" }))
+		]).then(([fsCfg, compufastLoc, apiCfg]) => {
+			const wa = compufastLoc?.ownerWhatsapp || apiCfg?.supportWhatsapp || fsCfg.supportWhatsapp || "";
 			if (wa) setSupportWhatsapp(wa);
 		});
 		fetchLocalByCodeFromFirestore(localCode).then((cloudLocal) => {
@@ -86032,26 +86203,45 @@ function App() {
 		setCurrentUser(newAdmin);
 		setCurrentUserLocal(newAdmin);
 		setAdminTab("registro");
-		setWelcomeEmailStatus(null);
-		fetch(getApiUrl("/api/email/welcome"), {
-			method: "POST",
-			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({
-				toEmail: cleanEmail,
-				storeName: newLocal.name,
-				storeCode: code,
-				adminName: newAdmin.name,
-				password: newAdmin.pin,
-				brandName: appBrandName
-			})
-		}).then((res) => res.json()).then((json) => {
-			if (json?.sent) setWelcomeEmailStatus("sent");
-			else if (json?.reason === "smtp_not_configured") setWelcomeEmailStatus("not_configured");
-			else setWelcomeEmailStatus("error");
-		}).catch(() => {
-			setWelcomeEmailStatus("error");
-		});
+		const welcomePayload = {
+			toEmail: cleanEmail,
+			storeName: newLocal.name,
+			storeCode: code,
+			adminName: newAdmin.name,
+			password: newAdmin.pin,
+			brandName: appBrandName
+		};
+		setLastWelcomePayload(welcomePayload);
+		dispatchWelcomeEmail(welcomePayload);
 		return { ok: true };
+	};
+	const dispatchWelcomeEmail = async (payload) => {
+		setWelcomeEmailStatus("sending");
+		setWelcomeEmailError(null);
+		try {
+			const res = await fetch(getApiUrl("/api/email/welcome"), {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify(payload)
+			});
+			if (!(res.headers.get("content-type") || "").includes("application/json")) {
+				setWelcomeEmailStatus("error");
+				setWelcomeEmailError(res.status === 404 ? "El servidor público aún no está publicado en AI Studio (Error 404). Publica/comparte la app para enviar correos desde la APK." : `El servidor devolvió una respuesta inválida (HTTP ${res.status}).`);
+				return;
+			}
+			const json = await res.json();
+			if (json?.sent) setWelcomeEmailStatus("sent");
+			else if (json?.reason === "smtp_not_configured") {
+				setWelcomeEmailStatus("not_configured");
+				setWelcomeEmailError("Falta configurar SMTP_USER y SMTP_APP_PASSWORD en los Secrets del servidor.");
+			} else {
+				setWelcomeEmailStatus("error");
+				setWelcomeEmailError(json?.error || "No se pudo enviar el correo desde Gmail.");
+			}
+		} catch {
+			setWelcomeEmailStatus("error");
+			setWelcomeEmailError("Error de conexión con el servidor de correos. Verifica internet o que la app esté publicada.");
+		}
 	};
 	const handleUpdateLocalName = async (newName) => {
 		const updated = {
@@ -86173,7 +86363,7 @@ function App() {
 			recoveryExpiresAt
 		}, code);
 		try {
-			const json = await (await fetch(getApiUrl("/api/email/recovery"), {
+			const resp = await fetch(getApiUrl("/api/email/recovery"), {
 				method: "POST",
 				headers: { "Content-Type": "application/json" },
 				body: JSON.stringify({
@@ -86183,7 +86373,12 @@ function App() {
 					recoveryCode,
 					brandName: appBrandName
 				})
-			})).json();
+			});
+			if (!(resp.headers.get("content-type") || "").includes("application/json")) return {
+				ok: false,
+				message: resp.status === 404 ? "El servidor público aún no está publicado (Error 404). Toca \"Verificar con mi Google del celular\" arriba." : "El servidor de correo no respondió correctamente."
+			};
+			const json = await resp.json();
 			if (json.sent) return {
 				ok: true,
 				emailSent: true
@@ -86398,6 +86593,7 @@ function App() {
 	};
 	const effectiveLicenseStatus = localCode === "COMPUFAST" ? "activo" : activeLocal.licenseStatus || "activo";
 	const isLicenseLocked = Boolean(currentUser) && localCode !== "COMPUFAST" && (effectiveLicenseStatus === "pendiente" || effectiveLicenseStatus === "suspendido");
+	const isCompufastAdmin = Boolean(currentUser) && localCode === "COMPUFAST" && currentUser?.role === "admin";
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 		className: "min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center font-sans antialiased selection:bg-sky-500 selection:text-white",
 		children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
@@ -86422,6 +86618,8 @@ function App() {
 					appBrandName,
 					supportWhatsapp,
 					welcomeEmailStatus,
+					welcomeEmailError,
+					onResendWelcomeEmail: lastWelcomePayload ? () => dispatchWelcomeEmail(lastWelcomePayload) : void 0,
 					onActivateWithCode: handleActivateWithCode,
 					onRefreshStatus: handleRefreshLicenseStatus,
 					onLogout: handleLogout
@@ -86430,6 +86628,7 @@ function App() {
 						currentUser,
 						activeLocal,
 						onLogout: handleLogout,
+						onOpenSuperAdmin: isCompufastAdmin ? () => setIsSuperAdminOpen(true) : void 0,
 						isOnline,
 						currency
 					}),
@@ -86483,7 +86682,8 @@ function App() {
 								onDeleteUser: handleDeleteUser,
 								onUpdateLocalName: handleUpdateLocalName,
 								onUpdateAppBrandName: handleUpdateAppBrandName,
-								onUpdateCustomOrderText: handleUpdateCustomOrderText
+								onUpdateCustomOrderText: handleUpdateCustomOrderText,
+								onOpenSuperAdmin: isCompufastAdmin ? () => setIsSuperAdminOpen(true) : void 0
 							})
 						]
 					}),
@@ -86569,6 +86769,7 @@ function App() {
 				}),
 				isSuperAdminOpen && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(SuperAdminPanel, {
 					appBrandName,
+					preAuthorizedEmail: isCompufastAdmin ? "juliocporrasp1985@gmail.com" : null,
 					onClose: () => setIsSuperAdminOpen(false)
 				})
 			]
