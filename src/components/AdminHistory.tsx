@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { Transaction, User, PaymentMethod, Role } from '../types';
+import { Transaction, User, PaymentMethod, Role, ShiftRecord } from '../types';
 import { exportEnhancedCSV } from '../utils/backupService';
 import {
   downloadTransactionsReportPDF,
@@ -13,7 +13,6 @@ import {
   FileText,
   Trash2,
   Edit2,
-  CheckCircle2,
   ArrowDownRight,
   ArrowUpRight,
   X,
@@ -25,6 +24,9 @@ import {
   MessageCircle,
   Copy,
   Share2,
+  Lock,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 
 interface AdminHistoryProps {
@@ -32,6 +34,18 @@ interface AdminHistoryProps {
   users: User[];
   currency: string;
   storeName?: string;
+  shifts?: ShiftRecord[];
+  onCloseShift?: (summary: {
+    fecha: string;
+    totalIngresos: number;
+    totalEgresos: number;
+    balanceNeto: number;
+    efectivoIngresos: number;
+    efectivoEgresosCaja: number;
+    efectivoEsperado: number;
+    movimientosCount: number;
+    notas?: string;
+  }) => Promise<void>;
   readOnly?: boolean;
   onUpdateTransaction: (tx: Transaction) => void;
   onDeleteTransaction: (id: string) => void;
@@ -51,6 +65,8 @@ export const AdminHistory: React.FC<AdminHistoryProps> = ({
   users,
   currency,
   storeName = 'Mi Negocio',
+  shifts = [],
+  onCloseShift,
   readOnly = false,
   onUpdateTransaction,
   onDeleteTransaction,
@@ -65,11 +81,17 @@ export const AdminHistory: React.FC<AdminHistoryProps> = ({
   const [activePreset, setActivePreset] = useState<
     'all' | 'today' | 'week' | 'month' | 'custom'
   >('all');
+  const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
 
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [isSyncing, setIsSyncing] = useState(false);
   const [syncStatusMsg, setSyncStatusMsg] = useState<string | null>(null);
+
+  // Shift Closing Modal State (replaces redundant Cuentas tab)
+  const [isShiftModalOpen, setIsShiftModalOpen] = useState(false);
+  const [shiftNote, setShiftNote] = useState('');
+  const [isClosingShift, setIsClosingShift] = useState(false);
 
   // Mobile-friendly Report Export & Preview Modal ('pdf' | 'excel' | null)
   const [reportModalType, setReportModalType] = useState<'pdf' | 'excel' | null>(null);
@@ -223,6 +245,42 @@ export const AdminHistory: React.FC<AdminHistoryProps> = ({
     };
   }, [filteredList]);
 
+  // Today Shift Summary (for Cierre de Turno)
+  const todayShiftSummary = useMemo(() => {
+    const todayStr = getLocalISODate();
+    let totalIngresos = 0;
+    let totalEgresos = 0;
+    let efectivoIngresos = 0;
+    let efectivoEgresosCaja = 0;
+    let movimientosCount = 0;
+    for (const tx of transactions) {
+      if (tx.fecha !== todayStr) continue;
+      movimientosCount++;
+      if (tx.tipo === 'ingreso') {
+        totalIngresos += tx.monto;
+        if (tx.metodoPago === 'Efectivo') efectivoIngresos += tx.monto;
+      } else {
+        totalEgresos += tx.monto;
+        if (
+          tx.origenFondos === 'Caja del turno' ||
+          (!tx.origenFondos && tx.metodoPago === 'Efectivo')
+        ) {
+          efectivoEgresosCaja += tx.monto;
+        }
+      }
+    }
+    return {
+      fecha: todayStr,
+      totalIngresos,
+      totalEgresos,
+      balanceNeto: totalIngresos - totalEgresos,
+      efectivoIngresos,
+      efectivoEgresosCaja,
+      efectivoEsperado: efectivoIngresos - efectivoEgresosCaja,
+      movimientosCount,
+    };
+  }, [transactions]);
+
   const dateRangeLabel = useMemo(() => {
     if (dateFrom && dateTo) {
       return dateFrom === dateTo ? `Día ${dateFrom}` : `Del ${dateFrom} al ${dateTo}`;
@@ -353,23 +411,22 @@ export const AdminHistory: React.FC<AdminHistoryProps> = ({
 
   return (
     <div className="flex flex-col h-full bg-slate-950 text-slate-100 overflow-y-auto pb-6">
-      {/* Top Header */}
-      <div className="p-4 border-b border-slate-900 bg-slate-900/40">
-        <div className="flex items-center justify-between gap-2 mb-3">
-          <div>
-            <div className="flex items-center gap-2">
-              <h2 className="text-base font-bold text-white tracking-tight">
-                {readOnly ? 'Historial de Ventas' : 'Historial y Reporte de Cuentas'}
-              </h2>
+      {/* Streamlined Top Header */}
+      <div className="p-3.5 border-b border-slate-900 bg-slate-900/40">
+        <div className="flex items-center justify-between gap-2 mb-2.5">
+          <div className="min-w-0">
+            <h2 className="text-base font-bold text-white tracking-tight flex items-center gap-2">
+              <span>Historial</span>
               {readOnly && (
-                <span className="text-[10px] font-bold text-amber-300 bg-amber-950/70 border border-amber-800/70 px-2 py-0.5 rounded-lg flex items-center gap-1">
+                <span className="text-[10px] font-medium text-amber-300 flex items-center gap-0.5">
                   <Eye className="w-3 h-3" />
-                  <span>Solo Lectura</span>
+                  <span>Lectura</span>
                 </span>
               )}
-            </div>
-            <p className="text-[11px] text-slate-400">
-              {filteredList.length} mov. · {dateRangeLabel} · {selectedTechName}
+            </h2>
+            <p className="text-[11px] text-slate-400 truncate">
+              {filteredList.length} mov. · {dateRangeLabel}
+              {selectedTech !== 'all' ? ` · ${selectedTechName}` : ''}
             </p>
           </div>
           {onSyncAll && (
@@ -377,235 +434,210 @@ export const AdminHistory: React.FC<AdminHistoryProps> = ({
               onClick={handleSyncClick}
               disabled={isSyncing}
               className="flex items-center gap-1 px-2.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-sky-300 text-[11px] font-semibold rounded-xl border border-slate-800 transition-colors disabled:opacity-50 cursor-pointer shrink-0"
-              title="Actualizar movimientos en tiempo real"
+              title="Actualizar movimientos"
             >
               <RefreshCw
                 className={`w-3.5 h-3.5 text-sky-400 ${isSyncing ? 'animate-spin' : ''}`}
               />
-              <span>{isSyncing ? '...' : 'Actualizar'}</span>
+              <span>{isSyncing ? '...' : 'Sync'}</span>
             </button>
           )}
         </div>
 
         {/* Status Banner */}
         {syncStatusMsg && (
-          <div className="mb-2.5 py-1.5 px-3 rounded-xl bg-emerald-950/90 border border-emerald-800/80 text-emerald-300 text-xs font-medium flex items-center justify-between animate-in fade-in">
+          <div className="mb-2.5 py-1.5 px-3 rounded-xl bg-emerald-950/90 border border-emerald-800/80 text-emerald-300 text-xs font-medium flex items-center justify-between">
             <span>{syncStatusMsg}</span>
             <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
           </div>
         )}
 
-        {/* 1. DATE RANGE SELECTOR (2 FECHAS: DESDE - HASTA) */}
-        <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-3 mb-2.5 flex flex-col gap-2">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold text-sky-400 uppercase tracking-wider flex items-center gap-1.5">
-              <Calendar className="w-3.5 h-3.5" />
-              <span>1. Fechas para Sacar Cuenta</span>
+        {/* Live 3-Column Balance Summary */}
+        <div className="grid grid-cols-3 gap-2 mb-2.5">
+          <div className="bg-emerald-950/35 border border-emerald-800/50 rounded-xl px-2.5 py-2">
+            <span className="text-[9px] font-bold uppercase text-emerald-400 block">
+              Ingresos
             </span>
-            {(dateFrom || dateTo || selectedTech !== 'all') && (
-              <button
-                type="button"
-                onClick={() => {
-                  applyDatePreset('all');
-                  setSelectedTech('all');
-                }}
-                className="text-[10px] font-bold text-amber-400 hover:text-amber-300 underline cursor-pointer"
-              >
-                Limpiar filtros
-              </button>
-            )}
-          </div>
-
-          {/* Quick Date Presets */}
-          <div className="grid grid-cols-4 gap-1.5">
-            <button
-              type="button"
-              onClick={() => applyDatePreset('today')}
-              className={`py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
-                activePreset === 'today'
-                  ? 'bg-sky-600 text-white border-sky-500'
-                  : 'bg-slate-950 text-slate-400 border-slate-800 hover:text-slate-200'
-              }`}
-            >
-              Hoy
-            </button>
-            <button
-              type="button"
-              onClick={() => applyDatePreset('week')}
-              className={`py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
-                activePreset === 'week'
-                  ? 'bg-sky-600 text-white border-sky-500'
-                  : 'bg-slate-950 text-slate-400 border-slate-800 hover:text-slate-200'
-              }`}
-            >
-              7 Días
-            </button>
-            <button
-              type="button"
-              onClick={() => applyDatePreset('month')}
-              className={`py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
-                activePreset === 'month'
-                  ? 'bg-sky-600 text-white border-sky-500'
-                  : 'bg-slate-950 text-slate-400 border-slate-800 hover:text-slate-200'
-              }`}
-            >
-              Este Mes
-            </button>
-            <button
-              type="button"
-              onClick={() => applyDatePreset('all')}
-              className={`py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
-                activePreset === 'all'
-                  ? 'bg-sky-600 text-white border-sky-500'
-                  : 'bg-slate-950 text-slate-400 border-slate-800 hover:text-slate-200'
-              }`}
-            >
-              Todo
-            </button>
-          </div>
-
-          {/* Two Date Pickers: Desde & Hasta */}
-          <div className="grid grid-cols-2 gap-2">
-            <div>
-              <label className="text-[10px] font-semibold text-slate-400 block mb-0.5">
-                Desde fecha:
-              </label>
-              <input
-                type="date"
-                value={dateFrom}
-                onChange={(e) => {
-                  setDateFrom(e.target.value);
-                  setActivePreset('custom');
-                }}
-                className="w-full bg-slate-950 text-white text-xs px-2.5 py-1.5 rounded-xl border border-slate-800 focus:outline-none focus:border-sky-500 font-medium"
-              />
-            </div>
-            <div>
-              <label className="text-[10px] font-semibold text-slate-400 block mb-0.5">
-                Hasta fecha:
-              </label>
-              <input
-                type="date"
-                value={dateTo}
-                onChange={(e) => {
-                  setDateTo(e.target.value);
-                  setActivePreset('custom');
-                }}
-                className="w-full bg-slate-950 text-white text-xs px-2.5 py-1.5 rounded-xl border border-slate-800 focus:outline-none focus:border-sky-500 font-medium"
-              />
-            </div>
-          </div>
-
-          {/* 2. STAFF SELECTOR (SELECCIONAR TÉCNICO O ADMIN PARA VER SUS INGRESOS Y EGRESOS) */}
-          <div className="pt-2 border-t border-slate-800/80 mt-1">
-            <span className="text-[11px] font-bold text-amber-400 uppercase tracking-wider flex items-center gap-1.5 mb-1.5">
-              <Users className="w-3.5 h-3.5" />
-              <span>2. Seleccionar Técnico o Admin</span>
+            <span className="text-xs sm:text-sm font-black text-emerald-300">
+              {currency} {periodSummary.ingresos.toFixed(2)}
             </span>
+          </div>
 
-            <div className="flex flex-wrap gap-1.5">
-              <button
-                type="button"
-                onClick={() => {
-                  triggerHaptic(20);
-                  setSelectedTech('all');
-                }}
-                className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition-all cursor-pointer ${
-                  selectedTech === 'all'
-                    ? 'bg-amber-500 text-slate-950 border-amber-400 shadow'
-                    : 'bg-slate-950 text-slate-300 border-slate-800 hover:border-slate-700'
-                }`}
-              >
-                Todos ({dateAndSearchFiltered.length})
-              </button>
+          <div className="bg-rose-950/35 border border-rose-800/50 rounded-xl px-2.5 py-2">
+            <span className="text-[9px] font-bold uppercase text-rose-400 block">
+              Egresos
+            </span>
+            <span className="text-xs sm:text-sm font-black text-rose-300">
+              {currency} {periodSummary.egresos.toFixed(2)}
+            </span>
+          </div>
 
-              {staffBreakdown.map((staff) => (
-                <button
-                  key={staff.id}
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic(20);
-                    setSelectedTech(staff.id);
-                  }}
-                  className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition-all flex items-center gap-1 cursor-pointer ${
-                    selectedTech === staff.id
-                      ? 'bg-amber-500 text-slate-950 border-amber-400 shadow'
-                      : 'bg-slate-950 text-slate-300 border-slate-800 hover:border-slate-700'
-                  }`}
-                >
-                  <span>{staff.name}</span>
-                  <span
-                    className={`text-[9px] px-1 py-0.2 rounded ${
-                      selectedTech === staff.id
-                        ? 'bg-slate-950/20 text-slate-950'
-                        : staff.role === 'admin'
-                        ? 'bg-amber-950 text-amber-300'
-                        : staff.role === 'caja'
-                        ? 'bg-emerald-950 text-emerald-300'
-                        : 'bg-sky-950 text-sky-300'
-                    }`}
-                  >
-                    {staff.role === 'admin' ? 'Admin' : staff.role === 'caja' ? 'Caja' : 'Téc'}
-                  </span>
-                </button>
-              ))}
-            </div>
+          <div className="bg-slate-900 border border-slate-700/80 rounded-xl px-2.5 py-2">
+            <span className="text-[9px] font-bold uppercase text-sky-300 block">
+              Neto
+            </span>
+            <span
+              className={`text-xs sm:text-sm font-black ${
+                periodSummary.neto >= 0 ? 'text-white' : 'text-rose-400'
+              }`}
+            >
+              {periodSummary.neto < 0 ? '-' : ''}
+              {currency} {Math.abs(periodSummary.neto).toFixed(2)}
+            </span>
           </div>
         </div>
 
-        {/* LIVE ACCOUNTING SUMMARY FOR SELECTED PERIOD & SELECTED STAFF */}
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-3 mb-2.5">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-[10px] font-black uppercase tracking-wider text-slate-300">
-              Cuentas: <strong className="text-amber-300">{selectedTechName}</strong>
-            </span>
-            <span className="text-[10px] text-slate-400 font-semibold">
-              {dateRangeLabel}
-            </span>
-          </div>
+        {/* Essential Actions Row: Excel, PDF, Cerrar Turno (Admin only) */}
+        <div className={`grid gap-1.5 mb-2.5 ${onCloseShift ? 'grid-cols-3' : 'grid-cols-2'}`}>
+          <button
+            type="button"
+            onClick={handleExportCSVClick}
+            disabled={filteredList.length === 0}
+            className="py-2 px-2 bg-emerald-600/90 hover:bg-emerald-500 disabled:opacity-40 text-white text-[11px] font-bold rounded-xl flex items-center justify-center gap-1 transition-colors cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>Excel</span>
+          </button>
 
-          <div className="grid grid-cols-3 gap-2 mb-2.5">
-            <div className="bg-emerald-950/40 border border-emerald-800/60 rounded-xl p-2">
-              <span className="text-[9px] font-bold uppercase text-emerald-400 block">
-                Ingresos (+)
-              </span>
-              <span className="text-xs sm:text-sm font-black text-emerald-300">
-                {currency} {periodSummary.ingresos.toFixed(2)}
-              </span>
-            </div>
+          <button
+            type="button"
+            onClick={handleExportPDFClick}
+            disabled={filteredList.length === 0}
+            className="py-2 px-2 bg-sky-600/90 hover:bg-sky-500 disabled:opacity-40 text-white text-[11px] font-bold rounded-xl flex items-center justify-center gap-1 transition-colors cursor-pointer"
+          >
+            <FileText className="w-3.5 h-3.5" />
+            <span>PDF</span>
+          </button>
 
-            <div className="bg-rose-950/40 border border-rose-800/60 rounded-xl p-2">
-              <span className="text-[9px] font-bold uppercase text-rose-400 block">
-                Egresos (-)
-              </span>
-              <span className="text-xs sm:text-sm font-black text-rose-300">
-                {currency} {periodSummary.egresos.toFixed(2)}
-              </span>
-            </div>
+          {onCloseShift && (
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic(30);
+                setIsShiftModalOpen(true);
+              }}
+              className="py-2 px-2 bg-amber-500 hover:bg-amber-400 text-slate-950 text-[11px] font-black rounded-xl flex items-center justify-center gap-1 transition-colors cursor-pointer"
+            >
+              <Lock className="w-3.5 h-3.5" />
+              <span>Cerrar turno</span>
+            </button>
+          )}
+        </div>
 
-            <div className="bg-sky-950/50 border border-sky-700/70 rounded-xl p-2">
-              <span className="text-[9px] font-bold uppercase text-sky-300 block">
-                Saldo Neto
-              </span>
-              <span
-                className={`text-xs sm:text-sm font-black ${
-                  periodSummary.neto >= 0 ? 'text-white' : 'text-rose-400'
+        {/* Quick Date Presets + Advanced Filter Toggle */}
+        <div className="flex items-center gap-1 mb-2">
+          <div className="grid grid-cols-4 gap-1 flex-1 bg-slate-900 p-1 rounded-xl border border-slate-800">
+            {(
+              [
+                { id: 'today', label: 'Hoy' },
+                { id: 'week', label: '7 Días' },
+                { id: 'month', label: 'Mes' },
+                { id: 'all', label: 'Todo' },
+              ] as const
+            ).map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => applyDatePreset(item.id)}
+                className={`py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
+                  activePreset === item.id
+                    ? 'bg-sky-600 text-white'
+                    : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
-                {periodSummary.neto < 0 ? '-' : ''}
-                {currency} {Math.abs(periodSummary.neto).toFixed(2)}
-              </span>
-            </div>
+                {item.label}
+              </button>
+            ))}
           </div>
 
-          {/* Per-Staff Summary Table so user sees each Technician & Admin's Ingresos/Egresos */}
-          {staffBreakdown.some((s) => s.count > 0) && (
-            <div className="bg-slate-950/90 border border-slate-800/90 rounded-xl p-2 mb-2.5">
-              <div className="text-[10px] font-bold text-slate-400 uppercase px-1 mb-1 flex items-center justify-between">
-                <span>Ingresos y Egresos por Personal</span>
-                <span>Toca uno para filtrar</span>
+          <button
+            type="button"
+            onClick={() => setShowAdvancedFilters((v) => !v)}
+            className={`px-2.5 py-2 rounded-xl text-[11px] font-bold border flex items-center gap-1 shrink-0 cursor-pointer transition-colors ${
+              showAdvancedFilters || selectedTech !== 'all' || activePreset === 'custom'
+                ? 'bg-amber-500/20 text-amber-300 border-amber-500/60'
+                : 'bg-slate-900 text-slate-300 border-slate-800 hover:text-white'
+            }`}
+            title="Filtrar por fechas exactas o personal"
+          >
+            <Filter className="w-3 h-3" />
+            {showAdvancedFilters ? (
+              <ChevronUp className="w-3 h-3" />
+            ) : (
+              <ChevronDown className="w-3 h-3" />
+            )}
+          </button>
+        </div>
+
+        {/* Collapsible Advanced Filters: Custom Dates & Staff Breakdown */}
+        {showAdvancedFilters && (
+          <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-3 mb-2 flex flex-col gap-2.5">
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="text-[10px] font-semibold text-slate-400 flex items-center gap-1 mb-0.5">
+                  <Calendar className="w-3 h-3" />
+                  Desde
+                </label>
+                <input
+                  type="date"
+                  value={dateFrom}
+                  onChange={(e) => {
+                    setDateFrom(e.target.value);
+                    setActivePreset('custom');
+                  }}
+                  className="w-full bg-slate-950 text-white text-xs px-2.5 py-1.5 rounded-xl border border-slate-800 focus:outline-none focus:border-sky-500"
+                />
               </div>
+              <div>
+                <label className="text-[10px] font-semibold text-slate-400 flex items-center gap-1 mb-0.5">
+                  <Calendar className="w-3 h-3" />
+                  Hasta
+                </label>
+                <input
+                  type="date"
+                  value={dateTo}
+                  onChange={(e) => {
+                    setDateTo(e.target.value);
+                    setActivePreset('custom');
+                  }}
+                  className="w-full bg-slate-950 text-white text-xs px-2.5 py-1.5 rounded-xl border border-slate-800 focus:outline-none focus:border-sky-500"
+                />
+              </div>
+            </div>
+
+            <div className="border-t border-slate-800 pt-2">
+              <div className="flex items-center justify-between mb-1.5">
+                <span className="text-[10px] font-bold text-amber-400 uppercase flex items-center gap-1">
+                  <Users className="w-3 h-3" />
+                  Por personal
+                </span>
+                {(dateFrom || dateTo || selectedTech !== 'all') && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      applyDatePreset('all');
+                      setSelectedTech('all');
+                    }}
+                    className="text-[10px] font-bold text-amber-400 underline cursor-pointer"
+                  >
+                    Limpiar
+                  </button>
+                )}
+              </div>
+
               <div className="flex flex-col gap-1">
+                <button
+                  type="button"
+                  onClick={() => setSelectedTech('all')}
+                  className={`w-full text-left px-2.5 py-1.5 rounded-lg text-[11px] flex items-center justify-between cursor-pointer ${
+                    selectedTech === 'all'
+                      ? 'bg-amber-500 text-slate-950 font-bold'
+                      : 'bg-slate-950 text-slate-300 hover:bg-slate-800'
+                  }`}
+                >
+                  <span>Todos</span>
+                  <span>{dateAndSearchFiltered.length} mov.</span>
+                </button>
                 {staffBreakdown.map((st) => (
                   <button
                     key={st.id}
@@ -613,152 +645,109 @@ export const AdminHistory: React.FC<AdminHistoryProps> = ({
                     onClick={() =>
                       setSelectedTech(selectedTech === st.id ? 'all' : st.id)
                     }
-                    className={`w-full text-left px-2 py-1.5 rounded-lg text-[11px] flex items-center justify-between transition-colors cursor-pointer ${
+                    className={`w-full text-left px-2.5 py-1.5 rounded-lg text-[11px] flex items-center justify-between cursor-pointer ${
                       selectedTech === st.id
-                        ? 'bg-amber-500/20 border border-amber-500/50 text-white'
-                        : 'hover:bg-slate-900 text-slate-300'
+                        ? 'bg-amber-500/20 border border-amber-500/60 text-white'
+                        : 'bg-slate-950 text-slate-300 hover:bg-slate-800'
                     }`}
                   >
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <span className="font-bold truncate">{st.name}</span>
-                      <span className="text-[9px] text-slate-400">({st.count})</span>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0 font-mono text-[10px]">
-                      <span className="text-emerald-400 font-bold">
-                        +{currency}
-                        {st.ingresos.toFixed(0)}
+                    <span className="font-semibold truncate">
+                      {st.name}{' '}
+                      <span className="text-[10px] text-slate-400 font-normal">
+                        · {st.role === 'admin' ? 'Admin' : st.role === 'caja' ? 'Caja' : 'Téc'}
                       </span>
-                      <span className="text-rose-400 font-bold">
-                        -{currency}
-                        {st.egresos.toFixed(0)}
-                      </span>
-                      <span className="text-sky-300 font-black">
-                        ={currency}
-                        {st.neto.toFixed(0)}
-                      </span>
-                    </div>
+                    </span>
+                    <span className="font-mono text-[10px] shrink-0">
+                      <span className="text-emerald-400">+{st.ingresos.toFixed(0)}</span>
+                      {' / '}
+                      <span className="text-rose-400">-{st.egresos.toFixed(0)}</span>
+                      {' = '}
+                      <strong className="text-sky-300">{currency}{st.neto.toFixed(0)}</strong>
+                    </span>
                   </button>
                 ))}
               </div>
             </div>
-          )}
-
-          {/* Export Buttons: Excel & PDF */}
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={handleExportCSVClick}
-              disabled={filteredList.length === 0}
-              className="py-2.5 px-3 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white text-xs font-bold rounded-xl flex items-center justify-center gap-1.5 shadow transition-colors cursor-pointer"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>Exportar Excel</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleExportPDFClick}
-              disabled={filteredList.length === 0}
-              className="py-2.5 px-3 bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-white text-xs font-bold rounded-xl flex items-center justify-center gap-1.5 shadow transition-colors cursor-pointer"
-            >
-              <FileText className="w-3.5 h-3.5" />
-              <span>Exportar PDF</span>
-            </button>
           </div>
-        </div>
+        )}
 
-        {/* Live Search Input */}
-        <div className="relative mb-2.5">
+        {/* Search + One-Tap Type Filter */}
+        <div className="relative mb-2">
           <input
             type="text"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="Buscar por servicio, cliente, equipo, técnico, código..."
-            className="w-full bg-slate-950 text-slate-100 text-xs pl-8 pr-3 py-2 rounded-xl border border-slate-800 focus:outline-none focus:border-sky-500 font-medium"
+            placeholder="Buscar servicio, cliente, código..."
+            className="w-full bg-slate-950 text-slate-100 text-xs pl-8 pr-8 py-2 rounded-xl border border-slate-800 focus:outline-none focus:border-sky-500 font-medium"
           />
           <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-2.5" />
           {searchTerm && (
             <button
               onClick={() => setSearchTerm('')}
-              className="absolute right-2.5 top-2 text-slate-500 hover:text-slate-300"
+              className="absolute right-2.5 top-2 text-slate-500 hover:text-slate-300 cursor-pointer"
             >
               <X className="w-3.5 h-3.5" />
             </button>
           )}
         </div>
 
-        {/* Filter Pills: Todos / Ingresos / Egresos */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs no-scrollbar">
+        <div className="grid grid-cols-3 gap-1 p-1 bg-slate-900 rounded-xl border border-slate-800 text-xs">
           <button
             onClick={() => setFilterType('all')}
-            className={`px-3 py-1 rounded-lg font-semibold shrink-0 transition-colors cursor-pointer ${
+            className={`py-1 rounded-lg font-semibold transition-colors cursor-pointer ${
               filterType === 'all'
                 ? 'bg-sky-600 text-white'
-                : 'bg-slate-900 text-slate-400 hover:text-slate-200 border border-slate-800'
+                : 'text-slate-400 hover:text-slate-200'
             }`}
           >
             Todos
           </button>
           <button
             onClick={() => setFilterType('ingreso')}
-            className={`px-3 py-1 rounded-lg font-semibold shrink-0 transition-colors flex items-center gap-1 cursor-pointer ${
+            className={`py-1 rounded-lg font-semibold transition-colors flex items-center justify-center gap-1 cursor-pointer ${
               filterType === 'ingreso'
                 ? 'bg-emerald-600 text-white'
-                : 'bg-slate-900 text-slate-400 hover:text-slate-200 border border-slate-800'
+                : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            <ArrowDownRight className="w-3 h-3 text-emerald-400" />
-            <span>Solo Ingresos</span>
+            <ArrowDownRight className="w-3 h-3" />
+            <span>Ingresos</span>
           </button>
           <button
             onClick={() => setFilterType('egreso')}
-            className={`px-3 py-1 rounded-lg font-semibold shrink-0 transition-colors flex items-center gap-1 cursor-pointer ${
+            className={`py-1 rounded-lg font-semibold transition-colors flex items-center justify-center gap-1 cursor-pointer ${
               filterType === 'egreso'
                 ? 'bg-rose-600 text-white'
-                : 'bg-slate-900 text-slate-400 hover:text-slate-200 border border-slate-800'
+                : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            <ArrowUpRight className="w-3 h-3 text-rose-400" />
-            <span>Solo Egresos</span>
+            <ArrowUpRight className="w-3 h-3" />
+            <span>Egresos</span>
           </button>
         </div>
       </div>
 
       {/* Transactions List */}
-      <div className="p-4 flex flex-col gap-2.5 max-w-md mx-auto w-full">
+      <div className="p-3.5 flex flex-col gap-2 max-w-md mx-auto w-full">
         {filteredList.length === 0 ? (
           <div className="text-center py-12 text-slate-500">
-            <Filter className="w-8 h-8 mx-auto mb-2 text-slate-600" />
-            <p className="text-xs font-semibold">
-              No hay movimientos para {selectedTechName} en las fechas seleccionadas.
+            <Filter className="w-7 h-7 mx-auto mb-2 text-slate-600" />
+            <p className="text-xs font-medium">
+              Sin movimientos para {selectedTechName} en este período.
             </p>
           </div>
         ) : (
           filteredList.map((tx) => (
             <div
               key={tx.id || tx.code}
-              className="bg-slate-900/90 border border-slate-800 rounded-xl p-3 flex flex-col gap-2 hover:border-slate-700 transition-colors"
+              className="bg-slate-900/90 border border-slate-800/90 rounded-xl p-3 flex flex-col gap-1.5 hover:border-slate-700 transition-colors"
             >
-              {/* Row 1: Code, Date & Time, Sync badge */}
-              <div className="flex items-center justify-between text-[11px] text-slate-400">
-                <div className="flex items-center gap-2">
-                  <span className="font-mono font-bold text-sky-400 bg-slate-950 px-1.5 py-0.5 rounded border border-slate-800">
-                    {tx.code}
-                  </span>
-                  <span>
-                    {tx.fecha} · {tx.hora}
-                  </span>
-                </div>
-
-                <div className="flex items-center gap-1.5">
-                  <span
-                    className="text-[10px] text-emerald-400 flex items-center gap-0.5"
-                    title="Sincronizado en Firebase Cloud"
-                  >
-                    <CheckCircle2 className="w-3 h-3" />
-                    <span>Firebase</span>
-                  </span>
-                </div>
+              {/* Clean Unboxed Metadata Line */}
+              <div className="flex items-center justify-between text-[10px] text-slate-400">
+                <span className="font-mono text-sky-400/90">
+                  {tx.code} · {tx.fecha} · {tx.hora.slice(0, 5)}
+                </span>
+                <span className="truncate ml-2">{tx.tecnicoNombre}</span>
               </div>
 
               {/* Row 2: Concept and Amount */}
@@ -991,6 +980,112 @@ export const AdminHistory: React.FC<AdminHistoryProps> = ({
                 Cerrar
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Cierre de Turno Modal (Admin only, replaces redundant Cuentas tab) */}
+      {isShiftModalOpen && onCloseShift && (
+        <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-slate-900 border border-slate-800 rounded-3xl p-5 max-w-sm w-full shadow-2xl my-auto flex flex-col gap-3">
+            <div className="flex items-center justify-between border-b border-slate-800 pb-2.5">
+              <div>
+                <h3 className="text-sm font-bold text-white flex items-center gap-1.5">
+                  <Lock className="w-4 h-4 text-amber-400" />
+                  <span>Cierre de Turno</span>
+                </h3>
+                <p className="text-[10px] text-slate-400">
+                  Resumen de hoy ({todayShiftSummary.fecha}) · Respaldo automático local
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsShiftModalOpen(false)}
+                className="p-1 text-slate-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-3 gap-1.5 text-center">
+              <div className="bg-emerald-950/50 border border-emerald-800/60 rounded-xl p-2">
+                <span className="text-[9px] text-emerald-400 font-bold block">Ingresos</span>
+                <span className="text-xs font-black text-emerald-300">
+                  {currency} {todayShiftSummary.totalIngresos.toFixed(2)}
+                </span>
+              </div>
+              <div className="bg-rose-950/50 border border-rose-800/60 rounded-xl p-2">
+                <span className="text-[9px] text-rose-400 font-bold block">Egresos</span>
+                <span className="text-xs font-black text-rose-300">
+                  {currency} {todayShiftSummary.totalEgresos.toFixed(2)}
+                </span>
+              </div>
+              <div className="bg-sky-950/60 border border-sky-700/70 rounded-xl p-2">
+                <span className="text-[9px] text-sky-300 font-bold block">Neto</span>
+                <span className="text-xs font-black text-white">
+                  {currency} {todayShiftSummary.balanceNeto.toFixed(2)}
+                </span>
+              </div>
+            </div>
+
+            <div className="bg-slate-950 border border-slate-800 rounded-xl p-3 flex items-center justify-between text-xs">
+              <span className="text-slate-400">Efectivo esperado en caja</span>
+              <span className="font-black text-amber-300">
+                {currency} {todayShiftSummary.efectivoEsperado.toFixed(2)}
+              </span>
+            </div>
+
+            <input
+              type="text"
+              value={shiftNote}
+              onChange={(e) => setShiftNote(e.target.value)}
+              placeholder="Nota opcional del cierre..."
+              className="w-full bg-slate-950 text-white text-xs px-3 py-2 rounded-xl border border-slate-800 focus:outline-none focus:border-amber-500"
+            />
+
+            <button
+              type="button"
+              disabled={isClosingShift}
+              onClick={async () => {
+                setIsClosingShift(true);
+                triggerHaptic(50);
+                await onCloseShift({
+                  ...todayShiftSummary,
+                  notas: shiftNote.trim() || undefined,
+                });
+                setIsClosingShift(false);
+                setShiftNote('');
+                setIsShiftModalOpen(false);
+                setSyncStatusMsg('Turno cerrado y respaldo diario guardado.');
+                setTimeout(() => setSyncStatusMsg(null), 4000);
+              }}
+              className="w-full py-2.5 bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-black text-xs rounded-xl cursor-pointer"
+            >
+              {isClosingShift ? 'Cerrando...' : 'Confirmar cierre de turno'}
+            </button>
+
+            {shifts.length > 0 && (
+              <div className="border-t border-slate-800 pt-2">
+                <span className="text-[10px] font-bold text-slate-400 uppercase block mb-1">
+                  Últimos cierres
+                </span>
+                <div className="max-h-24 overflow-y-auto flex flex-col gap-1">
+                  {shifts.slice(0, 5).map((s) => (
+                    <div
+                      key={s.id}
+                      className="flex items-center justify-between text-[11px] bg-slate-950 px-2.5 py-1.5 rounded-lg"
+                    >
+                      <span className="text-slate-300">
+                        {s.fecha} · {s.closedByName}
+                      </span>
+                      <span className="font-mono font-bold text-emerald-400">
+                        {currency} {Number(s.balanceNeto || 0).toFixed(2)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}

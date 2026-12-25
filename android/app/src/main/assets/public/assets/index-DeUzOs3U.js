@@ -54808,43 +54808,6 @@ var Calendar = createLucideIcon("calendar", [
 * This source code is licensed under the ISC license.
 * See the LICENSE file in the root directory of this source tree.
 */
-var ChartColumn = createLucideIcon("chart-column", [
-	["path", {
-		d: "M3 3v16a2 2 0 0 0 2 2h16",
-		key: "c24i48"
-	}],
-	["path", {
-		d: "M18 17V9",
-		key: "2bz60n"
-	}],
-	["path", {
-		d: "M13 17V5",
-		key: "1frdt8"
-	}],
-	["path", {
-		d: "M8 17v-3",
-		key: "17ska0"
-	}]
-]);
-/**
-* @license lucide-react v0.546.0 - ISC
-*
-* This source code is licensed under the ISC license.
-* See the LICENSE file in the root directory of this source tree.
-*/
-var ChartPie = createLucideIcon("chart-pie", [["path", {
-	d: "M21 12c.552 0 1.005-.449.95-.998a10 10 0 0 0-8.953-8.951c-.55-.055-.998.398-.998.95v8a1 1 0 0 0 1 1z",
-	key: "pzmjnu"
-}], ["path", {
-	d: "M21.21 15.89A10 10 0 1 1 8 2.83",
-	key: "k2fpak"
-}]]);
-/**
-* @license lucide-react v0.546.0 - ISC
-*
-* This source code is licensed under the ISC license.
-* See the LICENSE file in the root directory of this source tree.
-*/
 var Check = createLucideIcon("check", [["path", {
 	d: "M20 6 9 17l-5-5",
 	key: "1gmf2c"
@@ -57168,10 +57131,10 @@ var VoiceRecorder = ({ currentUser, currency, products = [], canRegisterExpense 
 										children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Mic, { className: "w-4 h-4" })
 									}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 										className: "block text-xs font-bold text-white group-hover:text-amber-200",
-										children: "Nueva Orden de Ingreso (Voz Express)"
+										children: "Nueva Orden de Ingreso"
 									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 										className: "block text-[10px] text-amber-300/90 font-normal",
-										children: "Diagnóstico rápido · WhatsApp y PDF al cliente"
+										children: "Por voz · WhatsApp y PDF"
 									})] })]
 								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Plus, { className: "w-4 h-4 text-amber-400 shrink-0" })]
 							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
@@ -57189,37 +57152,31 @@ var VoiceRecorder = ({ currentUser, currency, products = [], canRegisterExpense 
 								})]
 							})]
 						}),
-						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: "w-full mt-3 bg-slate-900/70 border border-slate-800 rounded-xl p-2.5",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-								className: "flex items-center justify-between mb-1.5",
-								children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-									className: "text-[10px] font-bold text-slate-400 tracking-wider uppercase flex items-center gap-1",
-									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Sparkles, { className: "w-3 h-3 text-sky-400" }), "Ejemplos rápidos:"]
-								})
-							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-								className: "flex flex-wrap gap-1.5",
-								children: [
-									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-										type: "button",
-										onClick: () => handleQuickPhrase("Cobré 80 soles mantenimiento y cambio de pasta térmica laptop HP"),
-										className: "text-left text-[10px] bg-slate-800/90 hover:bg-slate-800 text-slate-300 px-2 py-1 rounded-lg border border-slate-700/60 cursor-pointer",
-										children: "\"Mantenimiento 80 soles\""
-									}),
-									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-										type: "button",
-										onClick: () => handleQuickPhrase("Venta de SSD 480GB 150 soles con Yape"),
-										className: "text-left text-[10px] bg-slate-800/90 hover:bg-slate-800 text-slate-300 px-2 py-1 rounded-lg border border-slate-700/60 cursor-pointer",
-										children: "\"Venta SSD 150 Yape\""
-									}),
-									canRegisterExpense && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-										type: "button",
-										onClick: () => handleQuickPhrase("Compra de repuestos 200 soles"),
-										className: "text-left text-[10px] bg-rose-950/60 hover:bg-rose-900/70 text-rose-300 px-2 py-1 rounded-lg border border-rose-800/50 cursor-pointer",
-										children: "\"Compra 200 soles\""
-									})
-								]
-							})]
+						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+							className: "mt-3 text-[11px] text-slate-400 text-center",
+							children: [
+								"Ej:",
+								" ",
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+									type: "button",
+									onClick: () => handleQuickPhrase("Cobré 80 soles mantenimiento laptop HP"),
+									className: "text-sky-400 hover:text-sky-300 underline decoration-sky-800 cursor-pointer",
+									children: "“Mantenimiento 80”"
+								}),
+								" · ",
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+									type: "button",
+									onClick: () => handleQuickPhrase("Venta SSD 480GB 150 soles con Yape"),
+									className: "text-sky-400 hover:text-sky-300 underline decoration-sky-800 cursor-pointer",
+									children: "“Venta SSD 150 Yape”"
+								}),
+								canRegisterExpense && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [" · ", /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+									type: "button",
+									onClick: () => handleQuickPhrase("Compra de repuestos 200 soles"),
+									className: "text-rose-400 hover:text-rose-300 underline decoration-rose-900 cursor-pointer",
+									children: "“Compra 200”"
+								})] })
+							]
 						})
 					]
 				})
@@ -76973,7 +76930,7 @@ function le() {
 	}, t.allowFsRead = void 0, t.loadImageFile = t.loadFile;
 }(E.API), function(e) {
 	function r() {
-		return (i.html2canvas ? Promise.resolve(i.html2canvas) : __vitePreload(() => import("./html2canvas-Bt8mGMSQ.js").then((m) => /* @__PURE__ */ __toESM(m.default)), [])).catch(function(t) {
+		return (i.html2canvas ? Promise.resolve(i.html2canvas) : __vitePreload(() => import("./html2canvas-DwWmunO9.js").then((m) => /* @__PURE__ */ __toESM(m.default)), [])).catch(function(t) {
 			return Promise.reject(/* @__PURE__ */ new Error("Could not load html2canvas: " + t));
 		}).then(function(t) {
 			return t.default ? t.default : t;
@@ -78140,7 +78097,7 @@ function le() {
 		ignoreAnimation: !0,
 		ignoreDimensions: !0
 	}, d = this;
-	return (i.canvg ? Promise.resolve(i.canvg) : __vitePreload(() => import("./index.es-DrNwAOCN.js"), [])).catch(function(t) {
+	return (i.canvg ? Promise.resolve(i.canvg) : __vitePreload(() => import("./index.es-CJu1aUTQ.js"), [])).catch(function(t) {
 		return Promise.reject(/* @__PURE__ */ new Error("Could not load canvg: " + t));
 	}).then(function(t) {
 		return t.default ? t.default : t;
@@ -84768,637 +84725,25 @@ var SuperAdminPanel = ({ appBrandName, preAuthorizedEmail, onClose }) => {
 		})]
 	});
 };
-// src/components/AdminDashboard.tsx
-var AdminDashboard = ({ transactions, users, currency, storeName = "Mi Negocio", shifts = [], onCloseShift, onNavigateToHistory }) => {
-	const [period, setPeriod] = (0, import_react.useState)("semana");
-	const [isClosingShift, setIsClosingShift] = (0, import_react.useState)(false);
-	const [shiftNote, setShiftNote] = (0, import_react.useState)("");
-	const [shiftDoneMsg, setShiftDoneMsg] = (0, import_react.useState)(null);
-	const filteredTransactions = (0, import_react.useMemo)(() => {
-		const now = /* @__PURE__ */ new Date();
-		const todayStr = now.toISOString().split("T")[0];
-		return transactions.filter((tx) => {
-			if (period === "todos") return true;
-			if (period === "hoy") return tx.fecha === todayStr;
-			const txDate = /* @__PURE__ */ new Date(tx.fecha + "T12:00:00");
-			if (period === "semana") {
-				const dayOfWeek = now.getDay() || 7;
-				const startOfWeek = new Date(now);
-				startOfWeek.setDate(now.getDate() - dayOfWeek + 1);
-				startOfWeek.setHours(0, 0, 0, 0);
-				return txDate >= startOfWeek;
-			}
-			if (period === "mes") return txDate.getFullYear() === now.getFullYear() && txDate.getMonth() === now.getMonth();
-			return true;
-		});
-	}, [transactions, period]);
-	const { totalIngresos, totalEgresos, balanceNeto, countIngresos, countEgresos, todaySummary } = (0, import_react.useMemo)(() => {
-		let ingresos = 0;
-		let egresos = 0;
-		let cIng = 0;
-		let cEgr = 0;
-		for (const tx of filteredTransactions) if (tx.tipo === "ingreso") {
-			ingresos += tx.monto;
-			cIng++;
-		} else {
-			egresos += tx.monto;
-			cEgr++;
-		}
-		const todayStr = formatDateYYYYMMDD(/* @__PURE__ */ new Date());
-		let tIng = 0;
-		let tEgr = 0;
-		let tEfectivoIn = 0;
-		let tEfectivoOutCaja = 0;
-		let tCount = 0;
-		for (const tx of transactions) {
-			if (tx.fecha !== todayStr) continue;
-			tCount++;
-			if (tx.tipo === "ingreso") {
-				tIng += tx.monto;
-				if (tx.metodoPago === "Efectivo") tEfectivoIn += tx.monto;
-			} else {
-				tEgr += tx.monto;
-				if (tx.origenFondos === "Caja del turno" || !tx.origenFondos && tx.metodoPago === "Efectivo") tEfectivoOutCaja += tx.monto;
-			}
-		}
-		return {
-			totalIngresos: ingresos,
-			totalEgresos: egresos,
-			balanceNeto: ingresos - egresos,
-			countIngresos: cIng,
-			countEgresos: cEgr,
-			todaySummary: {
-				fecha: todayStr,
-				totalIngresos: tIng,
-				totalEgresos: tEgr,
-				balanceNeto: tIng - tEgr,
-				efectivoIngresos: tEfectivoIn,
-				efectivoEgresosCaja: tEfectivoOutCaja,
-				efectivoEsperado: tEfectivoIn - tEfectivoOutCaja,
-				movimientosCount: tCount
-			}
-		};
-	}, [filteredTransactions, transactions]);
-	const technicianStats = (0, import_react.useMemo)(() => {
-		const statsMap = {};
-		users.forEach((u) => {
-			statsMap[u.id] = {
-				id: u.id,
-				name: u.name,
-				ingresos: 0,
-				egresos: 0,
-				count: 0,
-				color: u.color
-			};
-		});
-		filteredTransactions.forEach((tx) => {
-			if (!statsMap[tx.tecnicoId]) statsMap[tx.tecnicoId] = {
-				id: tx.tecnicoId,
-				name: tx.tecnicoNombre,
-				ingresos: 0,
-				egresos: 0,
-				count: 0,
-				color: "#0284c7"
-			};
-			if (tx.tipo === "ingreso") statsMap[tx.tecnicoId].ingresos += tx.monto;
-			else statsMap[tx.tecnicoId].egresos += tx.monto;
-			statsMap[tx.tecnicoId].count += 1;
-		});
-		return Object.values(statsMap).sort((a, b) => b.ingresos - a.ingresos);
-	}, [filteredTransactions, users]);
-	const categoryStats = (0, import_react.useMemo)(() => {
-		const map = {};
-		filteredTransactions.forEach((tx) => {
-			const cat = tx.categoria || "Otros";
-			if (!map[cat]) map[cat] = {
-				total: 0,
-				count: 0,
-				tipo: tx.tipo
-			};
-			map[cat].total += tx.monto;
-			map[cat].count += 1;
-		});
-		return Object.entries(map).sort((a, b) => b[1].total - a[1].total);
-	}, [filteredTransactions]);
-	const daysOfWeek = [
-		"Lun",
-		"Mar",
-		"Mié",
-		"Jue",
-		"Vie",
-		"Sáb",
-		"Dom"
-	];
-	const dailyData = (0, import_react.useMemo)(() => {
-		const map = [
-			0,
-			0,
-			0,
-			0,
-			0,
-			0,
-			0
-		].map(() => ({
-			ingresos: 0,
-			egresos: 0
-		}));
-		filteredTransactions.forEach((tx) => {
-			const dayIndex = ((/* @__PURE__ */ new Date(tx.fecha + "T12:00:00")).getDay() + 6) % 7;
-			if (tx.tipo === "ingreso") map[dayIndex].ingresos += tx.monto;
-			else map[dayIndex].egresos += tx.monto;
-		});
-		return {
-			map,
-			maxVal: Math.max(1, ...map.map((m) => Math.max(m.ingresos, m.egresos)))
-		};
-	}, [filteredTransactions]);
-	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-		className: "flex flex-col h-full bg-slate-950 text-slate-100 overflow-y-auto pb-6",
-		children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-			className: "p-4 border-b border-slate-900 bg-slate-900/40",
-			children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-				className: "flex items-center justify-between mb-3",
-				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", {
-					className: "text-base font-bold text-white tracking-tight",
-					children: "Cuentas y Balance"
-				}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-					className: "text-[11px] text-slate-400",
-					children: "Resumen financiero en tiempo real (Firebase)"
-				})] }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-					onClick: () => exportEnhancedCSV(filteredTransactions, storeName, period),
-					className: "flex items-center gap-1.5 px-2.5 py-1.5 bg-emerald-950/80 hover:bg-emerald-900 text-emerald-300 text-xs font-bold rounded-xl border border-emerald-800/80 transition-colors cursor-pointer",
-					title: "Descargar reporte en Excel / CSV",
-					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Download, { className: "w-3.5 h-3.5 text-emerald-400" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Excel/CSV" })]
-				})]
-			}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-				className: "grid grid-cols-4 gap-1 p-1 bg-slate-900 rounded-xl border border-slate-800",
-				children: [
-					{
-						key: "semana",
-						label: "Esta Semana"
-					},
-					{
-						key: "mes",
-						label: "Este Mes"
-					},
-					{
-						key: "hoy",
-						label: "Hoy"
-					},
-					{
-						key: "todos",
-						label: "Todo"
-					}
-				].map((tab) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-					onClick: () => setPeriod(tab.key),
-					className: `py-1.5 text-xs font-bold rounded-lg transition-all text-center ${period === tab.key ? "bg-sky-600 text-white shadow-sm" : "text-slate-400 hover:text-slate-200"}`,
-					children: tab.label
-				}, tab.key))
-			})]
-		}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-			className: "p-4 flex flex-col gap-4 max-w-md mx-auto w-full",
-			children: [
-				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-					className: "grid grid-cols-2 gap-3",
-					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "bg-slate-900 border border-slate-800 rounded-2xl p-3.5 shadow-sm",
-						children: [
-							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-								className: "flex items-center justify-between text-slate-400 mb-1",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-									className: "text-[11px] font-bold uppercase tracking-wider",
-									children: "Ingresos"
-								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-									className: "w-6 h-6 rounded-lg bg-emerald-950 flex items-center justify-center text-emerald-400",
-									children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ArrowDownRight, { className: "w-4 h-4" })
-								})]
-							}),
-							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
-								className: "text-xl font-black text-emerald-400 tracking-tight",
-								children: [
-									currency,
-									" ",
-									totalIngresos.toLocaleString("es-PE", {
-										minimumFractionDigits: 2,
-										maximumFractionDigits: 2
-									})
-								]
-							}),
-							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-								className: "text-[10px] text-slate-400 mt-1 block",
-								children: [countIngresos, " ventas/servicios"]
-							})
-						]
-					}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "bg-slate-900 border border-slate-800 rounded-2xl p-3.5 shadow-sm",
-						children: [
-							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-								className: "flex items-center justify-between text-slate-400 mb-1",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-									className: "text-[11px] font-bold uppercase tracking-wider",
-									children: "Egresos / Gastos"
-								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-									className: "w-6 h-6 rounded-lg bg-rose-950 flex items-center justify-center text-rose-400",
-									children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ArrowUpRight, { className: "w-4 h-4" })
-								})]
-							}),
-							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
-								className: "text-xl font-black text-rose-400 tracking-tight",
-								children: [
-									currency,
-									" ",
-									totalEgresos.toLocaleString("es-PE", {
-										minimumFractionDigits: 2,
-										maximumFractionDigits: 2
-									})
-								]
-							}),
-							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-								className: "text-[10px] text-slate-400 mt-1 block",
-								children: [countEgresos, " salidas registradas"]
-							})
-						]
-					})]
-				}),
-				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-					className: `p-4 rounded-2xl border shadow-md flex items-center justify-between ${balanceNeto >= 0 ? "bg-gradient-to-r from-sky-950/70 to-emerald-950/50 border-sky-800/60" : "bg-rose-950/60 border-rose-800/80"}`,
-					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "flex items-center gap-3",
-						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-							className: "w-10 h-10 rounded-xl bg-slate-900 flex items-center justify-center text-sky-400 shadow-inner",
-							children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Wallet, { className: "w-5 h-5" })
-						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-							className: "text-[11px] font-bold uppercase tracking-wider text-slate-300",
-							children: "Balance Neto en Caja"
-						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
-							className: `text-2xl font-black tracking-tight ${balanceNeto >= 0 ? "text-emerald-300" : "text-rose-400"}`,
-							children: [
-								balanceNeto >= 0 ? "+" : "",
-								currency,
-								" ",
-								balanceNeto.toLocaleString("es-PE", {
-									minimumFractionDigits: 2,
-									maximumFractionDigits: 2
-								})
-							]
-						})] })]
-					}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-						className: "text-[11px] font-bold text-slate-400 bg-slate-900/80 px-2 py-1 rounded-lg border border-slate-800",
-						children: period === "semana" ? "Semana" : period === "mes" ? "Mes" : period === "hoy" ? "Hoy" : "Total"
-					})]
-				}),
-				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-					className: "bg-slate-900 border border-amber-700/50 rounded-2xl p-3.5 flex flex-col gap-2",
-					children: [
-						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: "flex items-center justify-between gap-2",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("h3", {
-								className: "text-xs font-bold text-amber-400 uppercase tracking-wide flex items-center gap-1.5",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Lock, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: [
-									"Cierre de Turno (",
-									todaySummary.fecha,
-									")"
-								] })]
-							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
-								className: "text-[10px] text-slate-400",
-								children: ["Efectivo esperado en caja: ", /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("strong", {
-									className: "text-white",
-									children: [
-										currency,
-										" ",
-										todaySummary.efectivoEsperado.toFixed(2)
-									]
-								})]
-							})] }), onCloseShift && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-								type: "button",
-								onClick: () => {
-									triggerHaptic(30);
-									setIsClosingShift(true);
-								},
-								className: "px-3 py-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 text-[11px] font-black rounded-xl cursor-pointer shrink-0",
-								children: "Cerrar Turno"
-							})]
-						}),
-						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: "grid grid-cols-3 gap-1.5 text-center text-[10px]",
-							children: [
-								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-									className: "bg-slate-950 rounded-xl p-1.5 border border-slate-800",
-									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-										className: "text-slate-400 block",
-										children: "Ingresos"
-									}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-										className: "font-bold text-emerald-400",
-										children: [
-											"+",
-											currency,
-											todaySummary.totalIngresos.toFixed(2)
-										]
-									})]
-								}),
-								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-									className: "bg-slate-950 rounded-xl p-1.5 border border-slate-800",
-									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-										className: "text-slate-400 block",
-										children: "Egresos"
-									}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-										className: "font-bold text-rose-400",
-										children: [
-											"-",
-											currency,
-											todaySummary.totalEgresos.toFixed(2)
-										]
-									})]
-								}),
-								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-									className: "bg-slate-950 rounded-xl p-1.5 border border-slate-800",
-									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-										className: "text-slate-400 block",
-										children: "Neto"
-									}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-										className: "font-bold text-sky-300",
-										children: [currency, todaySummary.balanceNeto.toFixed(2)]
-									})]
-								})
-							]
-						}),
-						shiftDoneMsg && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: "bg-emerald-950/90 border border-emerald-700 text-emerald-300 text-[11px] px-2.5 py-1.5 rounded-xl flex items-center gap-1.5 font-semibold",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Check, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: shiftDoneMsg })]
-						}),
-						shifts.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
-							className: "text-[10px] text-slate-500",
-							children: [
-								"Último cierre: ",
-								shifts[0].fecha,
-								" por ",
-								shifts[0].closedByName,
-								" (Neto ",
-								currency,
-								shifts[0].balanceNeto.toFixed(2),
-								")"
-							]
-						})
-					]
-				}),
-				isClosingShift && onCloseShift && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-					className: "fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4",
-					children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "bg-slate-900 border border-amber-600/60 rounded-2xl p-5 max-w-sm w-full shadow-2xl flex flex-col gap-3",
-						children: [
-							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", {
-								className: "text-sm font-bold text-white",
-								children: "Confirmar Cierre de Turno"
-							}),
-							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-								className: "bg-slate-950 border border-slate-800 rounded-xl p-3 text-xs flex flex-col gap-1",
-								children: [
-									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", { children: ["Ingresos hoy: ", /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("strong", {
-										className: "text-emerald-400",
-										children: [
-											"+",
-											currency,
-											" ",
-											todaySummary.totalIngresos.toFixed(2)
-										]
-									})] }),
-									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", { children: ["Egresos hoy: ", /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("strong", {
-										className: "text-rose-400",
-										children: [
-											"-",
-											currency,
-											" ",
-											todaySummary.totalEgresos.toFixed(2)
-										]
-									})] }),
-									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", { children: ["Balance neto: ", /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("strong", {
-										className: "text-sky-300",
-										children: [
-											currency,
-											" ",
-											todaySummary.balanceNeto.toFixed(2)
-										]
-									})] }),
-									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
-										className: "pt-1 border-t border-slate-800",
-										children: ["Efectivo esperado en caja: ", /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("strong", {
-											className: "text-amber-300",
-											children: [
-												currency,
-												" ",
-												todaySummary.efectivoEsperado.toFixed(2)
-											]
-										})]
-									})
-								]
-							}),
-							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-								type: "text",
-								maxLength: 250,
-								value: shiftNote,
-								onChange: (e) => setShiftNote(e.target.value),
-								placeholder: "Nota de cierre (opcional, ej: Caja cuadrada)",
-								className: "w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white"
-							}),
-							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-								className: "text-[10px] text-slate-400",
-								children: "Al confirmar, también se guardará una copia local automática del día en tu equipo."
-							}),
-							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-								className: "flex items-center justify-end gap-2",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-									type: "button",
-									onClick: () => setIsClosingShift(false),
-									className: "px-3 py-1.5 text-xs text-slate-400 hover:text-white cursor-pointer",
-									children: "Cancelar"
-								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-									type: "button",
-									onClick: async () => {
-										triggerHaptic(55);
-										await onCloseShift({
-											...todaySummary,
-											...shiftNote.trim() ? { notas: shiftNote.trim() } : {}
-										});
-										setIsClosingShift(false);
-										setShiftNote("");
-										setShiftDoneMsg("¡Turno cerrado y respaldo diario local guardado!");
-										setTimeout(() => setShiftDoneMsg(null), 4e3);
-									},
-									className: "px-4 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black rounded-xl cursor-pointer",
-									children: "Confirmar Cierre"
-								})]
-							})
-						]
-					})
-				}),
-				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-					className: "bg-slate-900 border border-slate-800 rounded-2xl p-4 shadow-sm",
-					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "flex items-center justify-between mb-3",
-						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: "flex items-center gap-1.5",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Calendar, { className: "w-4 h-4 text-sky-400" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", {
-								className: "text-xs font-bold text-white uppercase tracking-wider",
-								children: "Actividad Diaria"
-							})]
-						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: "flex items-center gap-3 text-[10px] text-slate-400 font-medium",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-								className: "flex items-center gap-1",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { className: "w-2 h-2 rounded-full bg-emerald-500 inline-block" }), "Ingresos"]
-							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-								className: "flex items-center gap-1",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { className: "w-2 h-2 rounded-full bg-rose-500 inline-block" }), "Egresos"]
-							})]
-						})]
-					}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-						className: "grid grid-cols-7 gap-1.5 h-28 items-end pt-2 pb-1 border-b border-slate-800",
-						children: dailyData.map.map((day, idx) => {
-							const ingPct = day.ingresos / dailyData.maxVal * 100;
-							const egrPct = day.egresos / dailyData.maxVal * 100;
-							return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-								className: "flex flex-col items-center h-full justify-end gap-1",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-									className: "w-full flex items-end justify-center gap-0.5 h-20",
-									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-										className: "w-2.5 bg-emerald-500 rounded-t transition-all duration-300",
-										style: { height: `${Math.max(4, ingPct)}%` },
-										title: `Ingreso: ${currency} ${day.ingresos}`
-									}), day.egresos > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-										className: "w-2 bg-rose-500 rounded-t transition-all duration-300",
-										style: { height: `${Math.max(4, egrPct)}%` },
-										title: `Egreso: ${currency} ${day.egresos}`
-									})]
-								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-									className: "text-[10px] font-semibold text-slate-400",
-									children: daysOfWeek[idx]
-								})]
-							}, idx);
-						})
-					})]
-				}),
-				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-					className: "bg-slate-900 border border-slate-800 rounded-2xl p-4 shadow-sm",
-					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "flex items-center justify-between mb-3",
-						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: "flex items-center gap-1.5",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Users, { className: "w-4 h-4 text-sky-400" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", {
-								className: "text-xs font-bold text-white uppercase tracking-wider",
-								children: "Rendimiento por Técnico"
-							})]
-						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-							className: "text-[11px] text-slate-400",
-							children: [technicianStats.length, " trabajadores"]
-						})]
-					}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-						className: "flex flex-col gap-2.5",
-						children: technicianStats.map((tech) => {
-							const share = totalIngresos > 0 ? tech.ingresos / totalIngresos * 100 : 0;
-							return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-								className: "bg-slate-950/70 border border-slate-800/80 rounded-xl p-3",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-									className: "flex items-center justify-between mb-1.5",
-									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-										className: "flex items-center gap-2",
-										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-											className: "w-7 h-7 rounded-lg flex items-center justify-center text-xs font-bold text-white shadow-sm",
-											style: { backgroundColor: tech.color },
-											children: tech.name.charAt(0)
-										}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h4", {
-											className: "text-xs font-bold text-slate-200 leading-tight",
-											children: tech.name
-										}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-											className: "text-[10px] text-slate-400",
-											children: [tech.count, " movimientos"]
-										})] })]
-									}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-										className: "text-right",
-										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-											className: "text-xs font-black text-emerald-400 block leading-tight",
-											children: [
-												currency,
-												" ",
-												tech.ingresos.toFixed(2)
-											]
-										}), tech.egresos > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-											className: "text-[10px] font-semibold text-rose-400 block",
-											children: [
-												"-",
-												currency,
-												" ",
-												tech.egresos.toFixed(2),
-												" egreso"
-											]
-										})]
-									})]
-								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-									className: "w-full bg-slate-800 h-1.5 rounded-full overflow-hidden mt-1",
-									children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-										className: "h-full rounded-full transition-all duration-300",
-										style: {
-											width: `${share}%`,
-											backgroundColor: tech.color
-										}
-									})
-								})]
-							}, tech.id);
-						})
-					})]
-				}),
-				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-					className: "bg-slate-900 border border-slate-800 rounded-2xl p-4 shadow-sm",
-					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "flex items-center gap-1.5 mb-3",
-						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ChartPie, { className: "w-4 h-4 text-sky-400" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", {
-							className: "text-xs font-bold text-white uppercase tracking-wider",
-							children: "Ventas y Servicios por Categoría"
-						})]
-					}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-						className: "grid grid-cols-1 gap-2",
-						children: categoryStats.map(([category, data]) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: "flex items-center justify-between p-2.5 bg-slate-950/60 rounded-xl border border-slate-800/60",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-								className: "text-xs font-bold text-slate-200 block",
-								children: category
-							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-								className: "text-[10px] text-slate-400",
-								children: [data.count, " operaciones"]
-							})] }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-								className: "text-xs font-black text-slate-200",
-								children: [
-									currency,
-									" ",
-									data.total.toFixed(2)
-								]
-							})]
-						}, category))
-					})]
-				}),
-				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-					onClick: onNavigateToHistory,
-					className: "w-full py-3 bg-slate-900 hover:bg-slate-800 border border-slate-800 rounded-xl text-xs font-bold text-sky-400 flex items-center justify-center gap-1.5 transition-colors cursor-pointer",
-					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Ver Detalle de Todos los Registros" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ChevronRight, { className: "w-4 h-4" })]
-				})
-			]
-		})]
-	});
-};
 // src/components/AdminHistory.tsx
 function getLocalISODate(d = /* @__PURE__ */ new Date()) {
 	return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
-var AdminHistory = ({ transactions, users, currency, storeName = "Mi Negocio", readOnly = false, onUpdateTransaction, onDeleteTransaction, onSyncAll, onSelectCustomer }) => {
+var AdminHistory = ({ transactions, users, currency, storeName = "Mi Negocio", shifts = [], onCloseShift, readOnly = false, onUpdateTransaction, onDeleteTransaction, onSyncAll, onSelectCustomer }) => {
 	const [searchTerm, setSearchTerm] = (0, import_react.useState)("");
 	const [filterType, setFilterType] = (0, import_react.useState)("all");
 	const [selectedTech, setSelectedTech] = (0, import_react.useState)("all");
 	const [dateFrom, setDateFrom] = (0, import_react.useState)("");
 	const [dateTo, setDateTo] = (0, import_react.useState)("");
 	const [activePreset, setActivePreset] = (0, import_react.useState)("all");
+	const [showAdvancedFilters, setShowAdvancedFilters] = (0, import_react.useState)(false);
 	const [editingTx, setEditingTx] = (0, import_react.useState)(null);
 	const [deletingId, setDeletingId] = (0, import_react.useState)(null);
 	const [isSyncing, setIsSyncing] = (0, import_react.useState)(false);
 	const [syncStatusMsg, setSyncStatusMsg] = (0, import_react.useState)(null);
+	const [isShiftModalOpen, setIsShiftModalOpen] = (0, import_react.useState)(false);
+	const [shiftNote, setShiftNote] = (0, import_react.useState)("");
+	const [isClosingShift, setIsClosingShift] = (0, import_react.useState)(false);
 	const [reportModalType, setReportModalType] = (0, import_react.useState)(null);
 	const [copiedTableSuccess, setCopiedTableSuccess] = (0, import_react.useState)(false);
 	const applyDatePreset = (preset) => {
@@ -85505,6 +84850,35 @@ var AdminHistory = ({ transactions, users, currency, storeName = "Mi Negocio", r
 			neto: ingresos - egresos
 		};
 	}, [filteredList]);
+	const todayShiftSummary = (0, import_react.useMemo)(() => {
+		const todayStr = getLocalISODate();
+		let totalIngresos = 0;
+		let totalEgresos = 0;
+		let efectivoIngresos = 0;
+		let efectivoEgresosCaja = 0;
+		let movimientosCount = 0;
+		for (const tx of transactions) {
+			if (tx.fecha !== todayStr) continue;
+			movimientosCount++;
+			if (tx.tipo === "ingreso") {
+				totalIngresos += tx.monto;
+				if (tx.metodoPago === "Efectivo") efectivoIngresos += tx.monto;
+			} else {
+				totalEgresos += tx.monto;
+				if (tx.origenFondos === "Caja del turno" || !tx.origenFondos && tx.metodoPago === "Efectivo") efectivoEgresosCaja += tx.monto;
+			}
+		}
+		return {
+			fecha: todayStr,
+			totalIngresos,
+			totalEgresos,
+			balanceNeto: totalIngresos - totalEgresos,
+			efectivoIngresos,
+			efectivoEgresosCaja,
+			efectivoEsperado: efectivoIngresos - efectivoEgresosCaja,
+			movimientosCount
+		};
+	}, [transactions]);
 	const dateRangeLabel = (0, import_react.useMemo)(() => {
 		if (dateFrom && dateTo) return dateFrom === dateTo ? `Día ${dateFrom}` : `Del ${dateFrom} al ${dateTo}`;
 		if (dateFrom) return `Desde ${dateFrom}`;
@@ -85624,360 +84998,306 @@ var AdminHistory = ({ transactions, users, currency, storeName = "Mi Negocio", r
 		className: "flex flex-col h-full bg-slate-950 text-slate-100 overflow-y-auto pb-6",
 		children: [
 			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-				className: "p-4 border-b border-slate-900 bg-slate-900/40",
+				className: "p-3.5 border-b border-slate-900 bg-slate-900/40",
 				children: [
 					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "flex items-center justify-between gap-2 mb-3",
-						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: "flex items-center gap-2",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", {
-								className: "text-base font-bold text-white tracking-tight",
-								children: readOnly ? "Historial de Ventas" : "Historial y Reporte de Cuentas"
-							}), readOnly && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-								className: "text-[10px] font-bold text-amber-300 bg-amber-950/70 border border-amber-800/70 px-2 py-0.5 rounded-lg flex items-center gap-1",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Eye, { className: "w-3 h-3" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Solo Lectura" })]
+						className: "flex items-center justify-between gap-2 mb-2.5",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "min-w-0",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("h2", {
+								className: "text-base font-bold text-white tracking-tight flex items-center gap-2",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Historial" }), readOnly && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+									className: "text-[10px] font-medium text-amber-300 flex items-center gap-0.5",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Eye, { className: "w-3 h-3" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Lectura" })]
+								})]
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+								className: "text-[11px] text-slate-400 truncate",
+								children: [
+									filteredList.length,
+									" mov. · ",
+									dateRangeLabel,
+									selectedTech !== "all" ? ` · ${selectedTechName}` : ""
+								]
 							})]
-						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
-							className: "text-[11px] text-slate-400",
-							children: [
-								filteredList.length,
-								" mov. · ",
-								dateRangeLabel,
-								" · ",
-								selectedTechName
-							]
-						})] }), onSyncAll && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+						}), onSyncAll && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 							onClick: handleSyncClick,
 							disabled: isSyncing,
 							className: "flex items-center gap-1 px-2.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-sky-300 text-[11px] font-semibold rounded-xl border border-slate-800 transition-colors disabled:opacity-50 cursor-pointer shrink-0",
-							title: "Actualizar movimientos en tiempo real",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(RefreshCw, { className: `w-3.5 h-3.5 text-sky-400 ${isSyncing ? "animate-spin" : ""}` }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: isSyncing ? "..." : "Actualizar" })]
+							title: "Actualizar movimientos",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(RefreshCw, { className: `w-3.5 h-3.5 text-sky-400 ${isSyncing ? "animate-spin" : ""}` }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: isSyncing ? "..." : "Sync" })]
 						})]
 					}),
 					syncStatusMsg && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "mb-2.5 py-1.5 px-3 rounded-xl bg-emerald-950/90 border border-emerald-800/80 text-emerald-300 text-xs font-medium flex items-center justify-between animate-in fade-in",
+						className: "mb-2.5 py-1.5 px-3 rounded-xl bg-emerald-950/90 border border-emerald-800/80 text-emerald-300 text-xs font-medium flex items-center justify-between",
 						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: syncStatusMsg }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Check, { className: "w-3.5 h-3.5 text-emerald-400 shrink-0" })]
 					}),
 					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "bg-slate-900/90 border border-slate-800 rounded-2xl p-3 mb-2.5 flex flex-col gap-2",
+						className: "grid grid-cols-3 gap-2 mb-2.5",
 						children: [
 							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-								className: "flex items-center justify-between",
+								className: "bg-emerald-950/35 border border-emerald-800/50 rounded-xl px-2.5 py-2",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+									className: "text-[9px] font-bold uppercase text-emerald-400 block",
+									children: "Ingresos"
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+									className: "text-xs sm:text-sm font-black text-emerald-300",
+									children: [
+										currency,
+										" ",
+										periodSummary.ingresos.toFixed(2)
+									]
+								})]
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "bg-rose-950/35 border border-rose-800/50 rounded-xl px-2.5 py-2",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+									className: "text-[9px] font-bold uppercase text-rose-400 block",
+									children: "Egresos"
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+									className: "text-xs sm:text-sm font-black text-rose-300",
+									children: [
+										currency,
+										" ",
+										periodSummary.egresos.toFixed(2)
+									]
+								})]
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "bg-slate-900 border border-slate-700/80 rounded-xl px-2.5 py-2",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+									className: "text-[9px] font-bold uppercase text-sky-300 block",
+									children: "Neto"
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+									className: `text-xs sm:text-sm font-black ${periodSummary.neto >= 0 ? "text-white" : "text-rose-400"}`,
+									children: [
+										periodSummary.neto < 0 ? "-" : "",
+										currency,
+										" ",
+										Math.abs(periodSummary.neto).toFixed(2)
+									]
+								})]
+							})
+						]
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: `grid gap-1.5 mb-2.5 ${onCloseShift ? "grid-cols-3" : "grid-cols-2"}`,
+						children: [
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+								type: "button",
+								onClick: handleExportCSVClick,
+								disabled: filteredList.length === 0,
+								className: "py-2 px-2 bg-emerald-600/90 hover:bg-emerald-500 disabled:opacity-40 text-white text-[11px] font-bold rounded-xl flex items-center justify-center gap-1 transition-colors cursor-pointer",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Download, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Excel" })]
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+								type: "button",
+								onClick: handleExportPDFClick,
+								disabled: filteredList.length === 0,
+								className: "py-2 px-2 bg-sky-600/90 hover:bg-sky-500 disabled:opacity-40 text-white text-[11px] font-bold rounded-xl flex items-center justify-center gap-1 transition-colors cursor-pointer",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(FileText, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "PDF" })]
+							}),
+							onCloseShift && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+								type: "button",
+								onClick: () => {
+									triggerHaptic(30);
+									setIsShiftModalOpen(true);
+								},
+								className: "py-2 px-2 bg-amber-500 hover:bg-amber-400 text-slate-950 text-[11px] font-black rounded-xl flex items-center justify-center gap-1 transition-colors cursor-pointer",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Lock, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Cerrar turno" })]
+							})
+						]
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "flex items-center gap-1 mb-2",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+							className: "grid grid-cols-4 gap-1 flex-1 bg-slate-900 p-1 rounded-xl border border-slate-800",
+							children: [
+								{
+									id: "today",
+									label: "Hoy"
+								},
+								{
+									id: "week",
+									label: "7 Días"
+								},
+								{
+									id: "month",
+									label: "Mes"
+								},
+								{
+									id: "all",
+									label: "Todo"
+								}
+							].map((item) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+								type: "button",
+								onClick: () => applyDatePreset(item.id),
+								className: `py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${activePreset === item.id ? "bg-sky-600 text-white" : "text-slate-400 hover:text-slate-200"}`,
+								children: item.label
+							}, item.id))
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+							type: "button",
+							onClick: () => setShowAdvancedFilters((v) => !v),
+							className: `px-2.5 py-2 rounded-xl text-[11px] font-bold border flex items-center gap-1 shrink-0 cursor-pointer transition-colors ${showAdvancedFilters || selectedTech !== "all" || activePreset === "custom" ? "bg-amber-500/20 text-amber-300 border-amber-500/60" : "bg-slate-900 text-slate-300 border-slate-800 hover:text-white"}`,
+							title: "Filtrar por fechas exactas o personal",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Funnel, { className: "w-3 h-3" }), showAdvancedFilters ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ChevronUp, { className: "w-3 h-3" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ChevronDown, { className: "w-3 h-3" })]
+						})]
+					}),
+					showAdvancedFilters && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "bg-slate-900/90 border border-slate-800 rounded-2xl p-3 mb-2 flex flex-col gap-2.5",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "grid grid-cols-2 gap-2",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+								className: "text-[10px] font-semibold text-slate-400 flex items-center gap-1 mb-0.5",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Calendar, { className: "w-3 h-3" }), "Desde"]
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+								type: "date",
+								value: dateFrom,
+								onChange: (e) => {
+									setDateFrom(e.target.value);
+									setActivePreset("custom");
+								},
+								className: "w-full bg-slate-950 text-white text-xs px-2.5 py-1.5 rounded-xl border border-slate-800 focus:outline-none focus:border-sky-500"
+							})] }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+								className: "text-[10px] font-semibold text-slate-400 flex items-center gap-1 mb-0.5",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Calendar, { className: "w-3 h-3" }), "Hasta"]
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+								type: "date",
+								value: dateTo,
+								onChange: (e) => {
+									setDateTo(e.target.value);
+									setActivePreset("custom");
+								},
+								className: "w-full bg-slate-950 text-white text-xs px-2.5 py-1.5 rounded-xl border border-slate-800 focus:outline-none focus:border-sky-500"
+							})] })]
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "border-t border-slate-800 pt-2",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "flex items-center justify-between mb-1.5",
 								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-									className: "text-[11px] font-bold text-sky-400 uppercase tracking-wider flex items-center gap-1.5",
-									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Calendar, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "1. Fechas para Sacar Cuenta" })]
+									className: "text-[10px] font-bold text-amber-400 uppercase flex items-center gap-1",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Users, { className: "w-3 h-3" }), "Por personal"]
 								}), (dateFrom || dateTo || selectedTech !== "all") && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 									type: "button",
 									onClick: () => {
 										applyDatePreset("all");
 										setSelectedTech("all");
 									},
-									className: "text-[10px] font-bold text-amber-400 hover:text-amber-300 underline cursor-pointer",
-									children: "Limpiar filtros"
+									className: "text-[10px] font-bold text-amber-400 underline cursor-pointer",
+									children: "Limpiar"
 								})]
-							}),
-							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-								className: "grid grid-cols-4 gap-1.5",
-								children: [
-									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-										type: "button",
-										onClick: () => applyDatePreset("today"),
-										className: `py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${activePreset === "today" ? "bg-sky-600 text-white border-sky-500" : "bg-slate-950 text-slate-400 border-slate-800 hover:text-slate-200"}`,
-										children: "Hoy"
-									}),
-									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-										type: "button",
-										onClick: () => applyDatePreset("week"),
-										className: `py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${activePreset === "week" ? "bg-sky-600 text-white border-sky-500" : "bg-slate-950 text-slate-400 border-slate-800 hover:text-slate-200"}`,
-										children: "7 Días"
-									}),
-									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-										type: "button",
-										onClick: () => applyDatePreset("month"),
-										className: `py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${activePreset === "month" ? "bg-sky-600 text-white border-sky-500" : "bg-slate-950 text-slate-400 border-slate-800 hover:text-slate-200"}`,
-										children: "Este Mes"
-									}),
-									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-										type: "button",
-										onClick: () => applyDatePreset("all"),
-										className: `py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${activePreset === "all" ? "bg-sky-600 text-white border-sky-500" : "bg-slate-950 text-slate-400 border-slate-800 hover:text-slate-200"}`,
-										children: "Todo"
-									})
-								]
-							}),
-							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-								className: "grid grid-cols-2 gap-2",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
-									className: "text-[10px] font-semibold text-slate-400 block mb-0.5",
-									children: "Desde fecha:"
-								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-									type: "date",
-									value: dateFrom,
-									onChange: (e) => {
-										setDateFrom(e.target.value);
-										setActivePreset("custom");
-									},
-									className: "w-full bg-slate-950 text-white text-xs px-2.5 py-1.5 rounded-xl border border-slate-800 focus:outline-none focus:border-sky-500 font-medium"
-								})] }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
-									className: "text-[10px] font-semibold text-slate-400 block mb-0.5",
-									children: "Hasta fecha:"
-								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-									type: "date",
-									value: dateTo,
-									onChange: (e) => {
-										setDateTo(e.target.value);
-										setActivePreset("custom");
-									},
-									className: "w-full bg-slate-950 text-white text-xs px-2.5 py-1.5 rounded-xl border border-slate-800 focus:outline-none focus:border-sky-500 font-medium"
-								})] })]
-							}),
-							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-								className: "pt-2 border-t border-slate-800/80 mt-1",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-									className: "text-[11px] font-bold text-amber-400 uppercase tracking-wider flex items-center gap-1.5 mb-1.5",
-									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Users, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "2. Seleccionar Técnico o Admin" })]
-								}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-									className: "flex flex-wrap gap-1.5",
-									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-										type: "button",
-										onClick: () => {
-											triggerHaptic(20);
-											setSelectedTech("all");
-										},
-										className: `px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition-all cursor-pointer ${selectedTech === "all" ? "bg-amber-500 text-slate-950 border-amber-400 shadow" : "bg-slate-950 text-slate-300 border-slate-800 hover:border-slate-700"}`,
-										children: [
-											"Todos (",
-											dateAndSearchFiltered.length,
-											")"
-										]
-									}), staffBreakdown.map((staff) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-										type: "button",
-										onClick: () => {
-											triggerHaptic(20);
-											setSelectedTech(staff.id);
-										},
-										className: `px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition-all flex items-center gap-1 cursor-pointer ${selectedTech === staff.id ? "bg-amber-500 text-slate-950 border-amber-400 shadow" : "bg-slate-950 text-slate-300 border-slate-800 hover:border-slate-700"}`,
-										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: staff.name }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-											className: `text-[9px] px-1 py-0.2 rounded ${selectedTech === staff.id ? "bg-slate-950/20 text-slate-950" : staff.role === "admin" ? "bg-amber-950 text-amber-300" : staff.role === "caja" ? "bg-emerald-950 text-emerald-300" : "bg-sky-950 text-sky-300"}`,
-											children: staff.role === "admin" ? "Admin" : staff.role === "caja" ? "Caja" : "Téc"
-										})]
-									}, staff.id))]
-								})]
-							})
-						]
-					}),
-					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "bg-slate-900 border border-slate-800 rounded-2xl p-3 mb-2.5",
-						children: [
-							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-								className: "flex items-center justify-between mb-2",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-									className: "text-[10px] font-black uppercase tracking-wider text-slate-300",
-									children: ["Cuentas: ", /* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", {
-										className: "text-amber-300",
-										children: selectedTechName
-									})]
-								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-									className: "text-[10px] text-slate-400 font-semibold",
-									children: dateRangeLabel
-								})]
-							}),
-							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-								className: "grid grid-cols-3 gap-2 mb-2.5",
-								children: [
-									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-										className: "bg-emerald-950/40 border border-emerald-800/60 rounded-xl p-2",
-										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-											className: "text-[9px] font-bold uppercase text-emerald-400 block",
-											children: "Ingresos (+)"
-										}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-											className: "text-xs sm:text-sm font-black text-emerald-300",
-											children: [
-												currency,
-												" ",
-												periodSummary.ingresos.toFixed(2)
-											]
-										})]
-									}),
-									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-										className: "bg-rose-950/40 border border-rose-800/60 rounded-xl p-2",
-										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-											className: "text-[9px] font-bold uppercase text-rose-400 block",
-											children: "Egresos (-)"
-										}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-											className: "text-xs sm:text-sm font-black text-rose-300",
-											children: [
-												currency,
-												" ",
-												periodSummary.egresos.toFixed(2)
-											]
-										})]
-									}),
-									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-										className: "bg-sky-950/50 border border-sky-700/70 rounded-xl p-2",
-										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-											className: "text-[9px] font-bold uppercase text-sky-300 block",
-											children: "Saldo Neto"
-										}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-											className: `text-xs sm:text-sm font-black ${periodSummary.neto >= 0 ? "text-white" : "text-rose-400"}`,
-											children: [
-												periodSummary.neto < 0 ? "-" : "",
-												currency,
-												" ",
-												Math.abs(periodSummary.neto).toFixed(2)
-											]
-										})]
-									})
-								]
-							}),
-							staffBreakdown.some((s) => s.count > 0) && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-								className: "bg-slate-950/90 border border-slate-800/90 rounded-xl p-2 mb-2.5",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-									className: "text-[10px] font-bold text-slate-400 uppercase px-1 mb-1 flex items-center justify-between",
-									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Ingresos y Egresos por Personal" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Toca uno para filtrar" })]
-								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-									className: "flex flex-col gap-1",
-									children: staffBreakdown.map((st) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-										type: "button",
-										onClick: () => setSelectedTech(selectedTech === st.id ? "all" : st.id),
-										className: `w-full text-left px-2 py-1.5 rounded-lg text-[11px] flex items-center justify-between transition-colors cursor-pointer ${selectedTech === st.id ? "bg-amber-500/20 border border-amber-500/50 text-white" : "hover:bg-slate-900 text-slate-300"}`,
-										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-											className: "flex items-center gap-1.5 min-w-0",
-											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-												className: "font-bold truncate",
-												children: st.name
-											}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-												className: "text-[9px] text-slate-400",
-												children: [
-													"(",
-													st.count,
-													")"
-												]
-											})]
-										}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-											className: "flex items-center gap-2 shrink-0 font-mono text-[10px]",
-											children: [
-												/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-													className: "text-emerald-400 font-bold",
-													children: [
-														"+",
-														currency,
-														st.ingresos.toFixed(0)
-													]
-												}),
-												/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-													className: "text-rose-400 font-bold",
-													children: [
-														"-",
-														currency,
-														st.egresos.toFixed(0)
-													]
-												}),
-												/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-													className: "text-sky-300 font-black",
-													children: [
-														"=",
-														currency,
-														st.neto.toFixed(0)
-													]
-												})
-											]
-										})]
-									}, st.id))
-								})]
-							}),
-							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-								className: "grid grid-cols-2 gap-2",
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "flex flex-col gap-1",
 								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 									type: "button",
-									onClick: handleExportCSVClick,
-									disabled: filteredList.length === 0,
-									className: "py-2.5 px-3 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white text-xs font-bold rounded-xl flex items-center justify-center gap-1.5 shadow transition-colors cursor-pointer",
-									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Download, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Exportar Excel" })]
-								}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+									onClick: () => setSelectedTech("all"),
+									className: `w-full text-left px-2.5 py-1.5 rounded-lg text-[11px] flex items-center justify-between cursor-pointer ${selectedTech === "all" ? "bg-amber-500 text-slate-950 font-bold" : "bg-slate-950 text-slate-300 hover:bg-slate-800"}`,
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Todos" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: [dateAndSearchFiltered.length, " mov."] })]
+								}), staffBreakdown.map((st) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 									type: "button",
-									onClick: handleExportPDFClick,
-									disabled: filteredList.length === 0,
-									className: "py-2.5 px-3 bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-white text-xs font-bold rounded-xl flex items-center justify-center gap-1.5 shadow transition-colors cursor-pointer",
-									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(FileText, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Exportar PDF" })]
-								})]
-							})
-						]
+									onClick: () => setSelectedTech(selectedTech === st.id ? "all" : st.id),
+									className: `w-full text-left px-2.5 py-1.5 rounded-lg text-[11px] flex items-center justify-between cursor-pointer ${selectedTech === st.id ? "bg-amber-500/20 border border-amber-500/60 text-white" : "bg-slate-950 text-slate-300 hover:bg-slate-800"}`,
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+										className: "font-semibold truncate",
+										children: [
+											st.name,
+											" ",
+											/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+												className: "text-[10px] text-slate-400 font-normal",
+												children: ["· ", st.role === "admin" ? "Admin" : st.role === "caja" ? "Caja" : "Téc"]
+											})
+										]
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+										className: "font-mono text-[10px] shrink-0",
+										children: [
+											/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+												className: "text-emerald-400",
+												children: ["+", st.ingresos.toFixed(0)]
+											}),
+											" / ",
+											/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+												className: "text-rose-400",
+												children: ["-", st.egresos.toFixed(0)]
+											}),
+											" = ",
+											/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("strong", {
+												className: "text-sky-300",
+												children: [currency, st.neto.toFixed(0)]
+											})
+										]
+									})]
+								}, st.id))]
+							})]
+						})]
 					}),
 					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "relative mb-2.5",
+						className: "relative mb-2",
 						children: [
 							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
 								type: "text",
 								value: searchTerm,
 								onChange: (e) => setSearchTerm(e.target.value),
-								placeholder: "Buscar por servicio, cliente, equipo, técnico, código...",
-								className: "w-full bg-slate-950 text-slate-100 text-xs pl-8 pr-3 py-2 rounded-xl border border-slate-800 focus:outline-none focus:border-sky-500 font-medium"
+								placeholder: "Buscar servicio, cliente, código...",
+								className: "w-full bg-slate-950 text-slate-100 text-xs pl-8 pr-8 py-2 rounded-xl border border-slate-800 focus:outline-none focus:border-sky-500 font-medium"
 							}),
 							/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Search, { className: "w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-2.5" }),
 							searchTerm && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 								onClick: () => setSearchTerm(""),
-								className: "absolute right-2.5 top-2 text-slate-500 hover:text-slate-300",
+								className: "absolute right-2.5 top-2 text-slate-500 hover:text-slate-300 cursor-pointer",
 								children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(X$1, { className: "w-3.5 h-3.5" })
 							})
 						]
 					}),
 					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "flex items-center gap-1.5 overflow-x-auto pb-1 text-xs no-scrollbar",
+						className: "grid grid-cols-3 gap-1 p-1 bg-slate-900 rounded-xl border border-slate-800 text-xs",
 						children: [
 							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 								onClick: () => setFilterType("all"),
-								className: `px-3 py-1 rounded-lg font-semibold shrink-0 transition-colors cursor-pointer ${filterType === "all" ? "bg-sky-600 text-white" : "bg-slate-900 text-slate-400 hover:text-slate-200 border border-slate-800"}`,
+								className: `py-1 rounded-lg font-semibold transition-colors cursor-pointer ${filterType === "all" ? "bg-sky-600 text-white" : "text-slate-400 hover:text-slate-200"}`,
 								children: "Todos"
 							}),
 							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 								onClick: () => setFilterType("ingreso"),
-								className: `px-3 py-1 rounded-lg font-semibold shrink-0 transition-colors flex items-center gap-1 cursor-pointer ${filterType === "ingreso" ? "bg-emerald-600 text-white" : "bg-slate-900 text-slate-400 hover:text-slate-200 border border-slate-800"}`,
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ArrowDownRight, { className: "w-3 h-3 text-emerald-400" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Solo Ingresos" })]
+								className: `py-1 rounded-lg font-semibold transition-colors flex items-center justify-center gap-1 cursor-pointer ${filterType === "ingreso" ? "bg-emerald-600 text-white" : "text-slate-400 hover:text-slate-200"}`,
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ArrowDownRight, { className: "w-3 h-3" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Ingresos" })]
 							}),
 							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 								onClick: () => setFilterType("egreso"),
-								className: `px-3 py-1 rounded-lg font-semibold shrink-0 transition-colors flex items-center gap-1 cursor-pointer ${filterType === "egreso" ? "bg-rose-600 text-white" : "bg-slate-900 text-slate-400 hover:text-slate-200 border border-slate-800"}`,
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ArrowUpRight, { className: "w-3 h-3 text-rose-400" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Solo Egresos" })]
+								className: `py-1 rounded-lg font-semibold transition-colors flex items-center justify-center gap-1 cursor-pointer ${filterType === "egreso" ? "bg-rose-600 text-white" : "text-slate-400 hover:text-slate-200"}`,
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ArrowUpRight, { className: "w-3 h-3" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Egresos" })]
 							})
 						]
 					})
 				]
 			}),
 			/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-				className: "p-4 flex flex-col gap-2.5 max-w-md mx-auto w-full",
+				className: "p-3.5 flex flex-col gap-2 max-w-md mx-auto w-full",
 				children: filteredList.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 					className: "text-center py-12 text-slate-500",
-					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Funnel, { className: "w-8 h-8 mx-auto mb-2 text-slate-600" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
-						className: "text-xs font-semibold",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Funnel, { className: "w-7 h-7 mx-auto mb-2 text-slate-600" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+						className: "text-xs font-medium",
 						children: [
-							"No hay movimientos para ",
+							"Sin movimientos para ",
 							selectedTechName,
-							" en las fechas seleccionadas."
+							" en este período."
 						]
 					})]
 				}) : filteredList.map((tx) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-					className: "bg-slate-900/90 border border-slate-800 rounded-xl p-3 flex flex-col gap-2 hover:border-slate-700 transition-colors",
+					className: "bg-slate-900/90 border border-slate-800/90 rounded-xl p-3 flex flex-col gap-1.5 hover:border-slate-700 transition-colors",
 					children: [
 						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: "flex items-center justify-between text-[11px] text-slate-400",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-								className: "flex items-center gap-2",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-									className: "font-mono font-bold text-sky-400 bg-slate-950 px-1.5 py-0.5 rounded border border-slate-800",
-									children: tx.code
-								}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: [
+							className: "flex items-center justify-between text-[10px] text-slate-400",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+								className: "font-mono text-sky-400/90",
+								children: [
+									tx.code,
+									" · ",
 									tx.fecha,
 									" · ",
-									tx.hora
-								] })]
-							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-								className: "flex items-center gap-1.5",
-								children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-									className: "text-[10px] text-emerald-400 flex items-center gap-0.5",
-									title: "Sincronizado en Firebase Cloud",
-									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(CircleCheck, { className: "w-3 h-3" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Firebase" })]
-								})
+									tx.hora.slice(0, 5)
+								]
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+								className: "truncate ml-2",
+								children: tx.tecnicoNombre
 							})]
 						}),
 						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
@@ -86229,6 +85549,147 @@ var AdminHistory = ({ transactions, users, currency, storeName = "Mi Negocio", r
 									children: "Cerrar"
 								})
 							]
+						})
+					]
+				})
+			}),
+			isShiftModalOpen && onCloseShift && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+				className: "fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto",
+				children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "bg-slate-900 border border-slate-800 rounded-3xl p-5 max-w-sm w-full shadow-2xl my-auto flex flex-col gap-3",
+					children: [
+						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "flex items-center justify-between border-b border-slate-800 pb-2.5",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("h3", {
+								className: "text-sm font-bold text-white flex items-center gap-1.5",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Lock, { className: "w-4 h-4 text-amber-400" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Cierre de Turno" })]
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+								className: "text-[10px] text-slate-400",
+								children: [
+									"Resumen de hoy (",
+									todayShiftSummary.fecha,
+									") · Respaldo automático local"
+								]
+							})] }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+								type: "button",
+								onClick: () => setIsShiftModalOpen(false),
+								className: "p-1 text-slate-400 hover:text-white cursor-pointer",
+								children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(X$1, { className: "w-4 h-4" })
+							})]
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "grid grid-cols-3 gap-1.5 text-center",
+							children: [
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "bg-emerald-950/50 border border-emerald-800/60 rounded-xl p-2",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+										className: "text-[9px] text-emerald-400 font-bold block",
+										children: "Ingresos"
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+										className: "text-xs font-black text-emerald-300",
+										children: [
+											currency,
+											" ",
+											todayShiftSummary.totalIngresos.toFixed(2)
+										]
+									})]
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "bg-rose-950/50 border border-rose-800/60 rounded-xl p-2",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+										className: "text-[9px] text-rose-400 font-bold block",
+										children: "Egresos"
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+										className: "text-xs font-black text-rose-300",
+										children: [
+											currency,
+											" ",
+											todayShiftSummary.totalEgresos.toFixed(2)
+										]
+									})]
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "bg-sky-950/60 border border-sky-700/70 rounded-xl p-2",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+										className: "text-[9px] text-sky-300 font-bold block",
+										children: "Neto"
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+										className: "text-xs font-black text-white",
+										children: [
+											currency,
+											" ",
+											todayShiftSummary.balanceNeto.toFixed(2)
+										]
+									})]
+								})
+							]
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "bg-slate-950 border border-slate-800 rounded-xl p-3 flex items-center justify-between text-xs",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+								className: "text-slate-400",
+								children: "Efectivo esperado en caja"
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+								className: "font-black text-amber-300",
+								children: [
+									currency,
+									" ",
+									todayShiftSummary.efectivoEsperado.toFixed(2)
+								]
+							})]
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+							type: "text",
+							value: shiftNote,
+							onChange: (e) => setShiftNote(e.target.value),
+							placeholder: "Nota opcional del cierre...",
+							className: "w-full bg-slate-950 text-white text-xs px-3 py-2 rounded-xl border border-slate-800 focus:outline-none focus:border-amber-500"
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+							type: "button",
+							disabled: isClosingShift,
+							onClick: async () => {
+								setIsClosingShift(true);
+								triggerHaptic(50);
+								await onCloseShift({
+									...todayShiftSummary,
+									notas: shiftNote.trim() || void 0
+								});
+								setIsClosingShift(false);
+								setShiftNote("");
+								setIsShiftModalOpen(false);
+								setSyncStatusMsg("Turno cerrado y respaldo diario guardado.");
+								setTimeout(() => setSyncStatusMsg(null), 4e3);
+							},
+							className: "w-full py-2.5 bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-black text-xs rounded-xl cursor-pointer",
+							children: isClosingShift ? "Cerrando..." : "Confirmar cierre de turno"
+						}),
+						shifts.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "border-t border-slate-800 pt-2",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+								className: "text-[10px] font-bold text-slate-400 uppercase block mb-1",
+								children: "Últimos cierres"
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+								className: "max-h-24 overflow-y-auto flex flex-col gap-1",
+								children: shifts.slice(0, 5).map((s) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "flex items-center justify-between text-[11px] bg-slate-950 px-2.5 py-1.5 rounded-lg",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+										className: "text-slate-300",
+										children: [
+											s.fecha,
+											" · ",
+											s.closedByName
+										]
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+										className: "font-mono font-bold text-emerald-400",
+										children: [
+											currency,
+											" ",
+											Number(s.balanceNeto || 0).toFixed(2)
+										]
+									})]
+								}, s.id))
+							})]
 						})
 					]
 				})
@@ -90044,20 +89505,13 @@ function App() {
 									setAdminTab("registro");
 								}
 							}),
-							adminTab === "cuentas" && currentUser.role === "admin" && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(AdminDashboard, {
-								transactions,
-								users,
-								currency,
-								storeName: activeLocal.name,
-								shifts,
-								onCloseShift: handleCloseShift,
-								onNavigateToHistory: () => setAdminTab("historial")
-							}),
 							adminTab === "historial" && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(AdminHistory, {
 								transactions,
 								users,
 								currency,
 								storeName: activeLocal.name,
+								shifts,
+								onCloseShift: currentUser.role === "admin" ? handleCloseShift : void 0,
 								readOnly: currentUser.role === "tecnico",
 								onUpdateTransaction: handleUpdateTransaction,
 								onDeleteTransaction: handleDeleteTransaction,
@@ -90101,39 +89555,31 @@ function App() {
 						]
 					}),
 					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("nav", {
-						className: "bg-slate-900 border-t border-slate-800 px-1 py-1.5 shrink-0",
+						className: "bg-slate-900 border-t border-slate-800 px-1.5 py-1.5 shrink-0",
 						children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: `grid gap-0.5 ${currentUser.role === "admin" ? "grid-cols-6" : "grid-cols-4"}`,
+							className: `grid gap-1 ${currentUser.role === "admin" ? "grid-cols-5" : "grid-cols-4"}`,
 							children: [
 								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 									onClick: () => setAdminTab("registro"),
-									className: `flex flex-col items-center justify-center py-1.5 rounded-xl transition-all cursor-pointer ${adminTab === "registro" ? "text-sky-400 bg-sky-950/60 font-bold" : "text-slate-400 hover:text-slate-200"}`,
+									className: `flex flex-col items-center justify-center py-2 rounded-xl transition-all cursor-pointer ${adminTab === "registro" ? "text-sky-400 bg-sky-950/60 font-bold" : "text-slate-400 hover:text-slate-200"}`,
 									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Mic, { className: "w-4 h-4 mb-0.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-										className: "text-[9px] leading-tight",
+										className: "text-[10px] leading-tight",
 										children: "Caja"
 									})]
 								}),
 								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 									onClick: () => setAdminTab("productos"),
-									className: `flex flex-col items-center justify-center py-1.5 rounded-xl transition-all cursor-pointer ${adminTab === "productos" ? "text-sky-400 bg-sky-950/60 font-bold" : "text-slate-400 hover:text-slate-200"}`,
+									className: `flex flex-col items-center justify-center py-2 rounded-xl transition-all cursor-pointer ${adminTab === "productos" ? "text-sky-400 bg-sky-950/60 font-bold" : "text-slate-400 hover:text-slate-200"}`,
 									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Package, { className: "w-4 h-4 mb-0.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-										className: "text-[9px] leading-tight",
+										className: "text-[10px] leading-tight",
 										children: "Productos"
-									})]
-								}),
-								currentUser.role === "admin" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-									onClick: () => setAdminTab("cuentas"),
-									className: `flex flex-col items-center justify-center py-1.5 rounded-xl transition-all cursor-pointer ${adminTab === "cuentas" ? "text-sky-400 bg-sky-950/60 font-bold" : "text-slate-400 hover:text-slate-200"}`,
-									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ChartColumn, { className: "w-4 h-4 mb-0.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-										className: "text-[9px] leading-tight",
-										children: "Cuentas"
 									})]
 								}),
 								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 									onClick: () => setAdminTab("historial"),
-									className: `flex flex-col items-center justify-center py-1.5 rounded-xl transition-all cursor-pointer ${adminTab === "historial" ? "text-sky-400 bg-sky-950/60 font-bold" : "text-slate-400 hover:text-slate-200"}`,
+									className: `flex flex-col items-center justify-center py-2 rounded-xl transition-all cursor-pointer ${adminTab === "historial" ? "text-sky-400 bg-sky-950/60 font-bold" : "text-slate-400 hover:text-slate-200"}`,
 									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ListFilter, { className: "w-4 h-4 mb-0.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-										className: "text-[9px] leading-tight",
+										className: "text-[10px] leading-tight",
 										children: "Historial"
 									})]
 								}),

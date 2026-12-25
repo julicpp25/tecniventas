@@ -73,7 +73,6 @@ import { ServiceOrderModal } from './components/ServiceOrderModal';
 import { LoginScreen } from './components/LoginScreen';
 import { PendingActivationScreen } from './components/PendingActivationScreen';
 import { SuperAdminPanel, SUPER_ADMIN_EMAIL } from './components/SuperAdminPanel';
-import { AdminDashboard } from './components/AdminDashboard';
 import { AdminHistory } from './components/AdminHistory';
 import { CustomerHistory } from './components/CustomerHistory';
 import { AdminUserManager } from './components/AdminUserManager';
@@ -81,7 +80,6 @@ import { ProductsManager } from './components/ProductsManager';
 import { SuccessReceiptModal } from './components/SuccessReceiptModal';
 import {
   Mic,
-  BarChart3,
   ListFilter,
   Users,
   ShieldCheck,
@@ -1203,24 +1201,14 @@ export default function App() {
                 />
               )}
 
-              {adminTab === 'cuentas' && currentUser.role === 'admin' && (
-                <AdminDashboard
-                  transactions={transactions}
-                  users={users}
-                  currency={currency}
-                  storeName={activeLocal.name}
-                  shifts={shifts}
-                  onCloseShift={handleCloseShift}
-                  onNavigateToHistory={() => setAdminTab('historial')}
-                />
-              )}
-
               {adminTab === 'historial' && (
                 <AdminHistory
                   transactions={transactions}
                   users={users}
                   currency={currency}
                   storeName={activeLocal.name}
+                  shifts={shifts}
+                  onCloseShift={currentUser.role === 'admin' ? handleCloseShift : undefined}
                   readOnly={currentUser.role === 'tecnico'}
                   onUpdateTransaction={handleUpdateTransaction}
                   onDeleteTransaction={handleDeleteTransaction}
@@ -1272,61 +1260,47 @@ export default function App() {
               )}
             </main>
 
-            {/* Bottom Navigation Bar (6 tabs for Admin, 4 tabs for Caja/Técnico) */}
-            <nav className="bg-slate-900 border-t border-slate-800 px-1 py-1.5 shrink-0">
+            {/* Bottom Navigation Bar (5 essential tabs for Admin, 4 for Caja/Técnico) */}
+            <nav className="bg-slate-900 border-t border-slate-800 px-1.5 py-1.5 shrink-0">
               <div
-                className={`grid gap-0.5 ${
-                  currentUser.role === 'admin' ? 'grid-cols-6' : 'grid-cols-4'
+                className={`grid gap-1 ${
+                  currentUser.role === 'admin' ? 'grid-cols-5' : 'grid-cols-4'
                 }`}
               >
                 <button
                   onClick={() => setAdminTab('registro')}
-                  className={`flex flex-col items-center justify-center py-1.5 rounded-xl transition-all cursor-pointer ${
+                  className={`flex flex-col items-center justify-center py-2 rounded-xl transition-all cursor-pointer ${
                     adminTab === 'registro'
                       ? 'text-sky-400 bg-sky-950/60 font-bold'
                       : 'text-slate-400 hover:text-slate-200'
                   }`}
                 >
                   <Mic className="w-4 h-4 mb-0.5" />
-                  <span className="text-[9px] leading-tight">Caja</span>
+                  <span className="text-[10px] leading-tight">Caja</span>
                 </button>
 
                 <button
                   onClick={() => setAdminTab('productos')}
-                  className={`flex flex-col items-center justify-center py-1.5 rounded-xl transition-all cursor-pointer ${
+                  className={`flex flex-col items-center justify-center py-2 rounded-xl transition-all cursor-pointer ${
                     adminTab === 'productos'
                       ? 'text-sky-400 bg-sky-950/60 font-bold'
                       : 'text-slate-400 hover:text-slate-200'
                   }`}
                 >
                   <Package className="w-4 h-4 mb-0.5" />
-                  <span className="text-[9px] leading-tight">Productos</span>
+                  <span className="text-[10px] leading-tight">Productos</span>
                 </button>
-
-                {currentUser.role === 'admin' && (
-                  <button
-                    onClick={() => setAdminTab('cuentas')}
-                    className={`flex flex-col items-center justify-center py-1.5 rounded-xl transition-all cursor-pointer ${
-                      adminTab === 'cuentas'
-                        ? 'text-sky-400 bg-sky-950/60 font-bold'
-                        : 'text-slate-400 hover:text-slate-200'
-                    }`}
-                  >
-                    <BarChart3 className="w-4 h-4 mb-0.5" />
-                    <span className="text-[9px] leading-tight">Cuentas</span>
-                  </button>
-                )}
 
                 <button
                   onClick={() => setAdminTab('historial')}
-                  className={`flex flex-col items-center justify-center py-1.5 rounded-xl transition-all cursor-pointer ${
+                  className={`flex flex-col items-center justify-center py-2 rounded-xl transition-all cursor-pointer ${
                     adminTab === 'historial'
                       ? 'text-sky-400 bg-sky-950/60 font-bold'
                       : 'text-slate-400 hover:text-slate-200'
                   }`}
                 >
                   <ListFilter className="w-4 h-4 mb-0.5" />
-                  <span className="text-[9px] leading-tight">Historial</span>
+                  <span className="text-[10px] leading-tight">Historial</span>
                 </button>
 
                 <button

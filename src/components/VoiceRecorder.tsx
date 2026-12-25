@@ -730,10 +730,10 @@ export const VoiceRecorder: React.FC<VoiceRecorderProps> = ({
                   </div>
                   <div>
                     <span className="block text-xs font-bold text-white group-hover:text-amber-200">
-                      Nueva Orden de Ingreso (Voz Express)
+                      Nueva Orden de Ingreso
                     </span>
                     <span className="block text-[10px] text-amber-300/90 font-normal">
-                      Diagnóstico rápido · WhatsApp y PDF al cliente
+                      Por voz · WhatsApp y PDF
                     </span>
                   </div>
                 </div>
@@ -765,40 +765,37 @@ export const VoiceRecorder: React.FC<VoiceRecorderProps> = ({
               </div>
             </div>
 
-            {/* Example speech suggestions */}
-            <div className="w-full mt-3 bg-slate-900/70 border border-slate-800 rounded-xl p-2.5">
-              <div className="flex items-center justify-between mb-1.5">
-                <span className="text-[10px] font-bold text-slate-400 tracking-wider uppercase flex items-center gap-1">
-                  <Sparkles className="w-3 h-3 text-sky-400" />
-                  Ejemplos rápidos:
-                </span>
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => handleQuickPhrase('Cobré 80 soles mantenimiento y cambio de pasta térmica laptop HP')}
-                  className="text-left text-[10px] bg-slate-800/90 hover:bg-slate-800 text-slate-300 px-2 py-1 rounded-lg border border-slate-700/60 cursor-pointer"
-                >
-                  "Mantenimiento 80 soles"
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleQuickPhrase('Venta de SSD 480GB 150 soles con Yape')}
-                  className="text-left text-[10px] bg-slate-800/90 hover:bg-slate-800 text-slate-300 px-2 py-1 rounded-lg border border-slate-700/60 cursor-pointer"
-                >
-                  "Venta SSD 150 Yape"
-                </button>
-                {canRegisterExpense && (
+            {/* Compact 1-line spoken hint */}
+            <p className="mt-3 text-[11px] text-slate-400 text-center">
+              Ej:{' '}
+              <button
+                type="button"
+                onClick={() => handleQuickPhrase('Cobré 80 soles mantenimiento laptop HP')}
+                className="text-sky-400 hover:text-sky-300 underline decoration-sky-800 cursor-pointer"
+              >
+                &ldquo;Mantenimiento 80&rdquo;
+              </button>
+              {' · '}
+              <button
+                type="button"
+                onClick={() => handleQuickPhrase('Venta SSD 480GB 150 soles con Yape')}
+                className="text-sky-400 hover:text-sky-300 underline decoration-sky-800 cursor-pointer"
+              >
+                &ldquo;Venta SSD 150 Yape&rdquo;
+              </button>
+              {canRegisterExpense && (
+                <>
+                  {' · '}
                   <button
                     type="button"
                     onClick={() => handleQuickPhrase('Compra de repuestos 200 soles')}
-                    className="text-left text-[10px] bg-rose-950/60 hover:bg-rose-900/70 text-rose-300 px-2 py-1 rounded-lg border border-rose-800/50 cursor-pointer"
+                    className="text-rose-400 hover:text-rose-300 underline decoration-rose-900 cursor-pointer"
                   >
-                    "Compra 200 soles"
+                    &ldquo;Compra 200&rdquo;
                   </button>
-                )}
-              </div>
-            </div>
+                </>
+              )}
+            </p>
           </div>
         )}
       </div>
