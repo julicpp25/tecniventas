@@ -11454,11 +11454,24 @@ var CURRENT_USER_KEY = "compufast_active_user_v1";
 var ACTIVE_LOCAL_KEY = "compufast_active_local_v1";
 var CURRENCY_KEY = "compufast_currency_v1";
 var DEFAULT_LOCAL_ID = "COMPUFAST";
+/**
+* CRITICAL DATA PROTECTION:
+* Both COMPUFAST (primary master store) and TECNISUR (live production store with ~30 days of records)
+* are strictly protected from deletion, suspension, or local wipe.
+*/
+var PROTECTED_LOCAL_CODES = ["COMPUFAST", "TECNISUR"];
+function isProtectedLocalCode(rawCode) {
+	const code = normalizeLocalCode(rawCode);
+	return PROTECTED_LOCAL_CODES.includes(code);
+}
 var DEFAULT_LOCAL = {
 	id: DEFAULT_LOCAL_ID,
 	code: DEFAULT_LOCAL_ID,
 	name: "Compufast",
-	createdAt: "2025-01-01T00:00:00.000Z"
+	createdAt: "2025-01-01T00:00:00.000Z",
+	rubroPreset: "computo",
+	diasAbandono: 30,
+	stockUmbralDefault: 3
 };
 var DEFAULT_USERS = [{
 	id: "user_admin",
@@ -11486,7 +11499,10 @@ function getActiveLocal() {
 		return {
 			...parsed,
 			id: normalizeLocalCode(parsed.id || parsed.code),
-			code: normalizeLocalCode(parsed.code)
+			code: normalizeLocalCode(parsed.code),
+			rubroPreset: parsed.rubroPreset || "computo",
+			diasAbandono: parsed.diasAbandono || 30,
+			stockUmbralDefault: parsed.stockUmbralDefault || 3
 		};
 	} catch {
 		return DEFAULT_LOCAL;
@@ -11498,7 +11514,10 @@ function setActiveLocal(local) {
 		...local,
 		id: normalizeLocalCode(local.id || local.code),
 		code: normalizeLocalCode(local.code),
-		name: (local.name || local.code || "Compufast").trim()
+		name: (local.name || local.code || "Compufast").trim(),
+		rubroPreset: local.rubroPreset || "computo",
+		diasAbandono: local.diasAbandono || 30,
+		stockUmbralDefault: local.stockUmbralDefault || 3
 	};
 	localStorage.setItem(ACTIVE_LOCAL_KEY, JSON.stringify(normalized));
 }
@@ -11511,17 +11530,29 @@ function getTransactionsStorageKey(localId) {
 function getOrdersStorageKey(localId) {
 	return `compufast_orders_v2_${normalizeLocalCode(localId || getActiveLocal().code)}`;
 }
+function getProductsStorageKey(localId) {
+	return `tecnicontrol_products_v1_${normalizeLocalCode(localId || getActiveLocal().code)}`;
+}
+function getShiftsStorageKey(localId) {
+	return `tecnicontrol_shifts_v1_${normalizeLocalCode(localId || getActiveLocal().code)}`;
+}
+function getOfflineQueueStorageKey(localId) {
+	return `tecnicontrol_offline_queue_v1_${normalizeLocalCode(localId || getActiveLocal().code)}`;
+}
 function clearLocalStorageDataForLocal(rawCode) {
 	if (typeof window === "undefined") return;
 	const code = normalizeLocalCode(rawCode);
-	if (!code || code === "COMPUFAST") return;
+	if (!code || isProtectedLocalCode(code)) return;
 	try {
 		localStorage.removeItem(getUsersStorageKey(code));
 		localStorage.removeItem(getTransactionsStorageKey(code));
 		localStorage.removeItem(getOrdersStorageKey(code));
+		localStorage.removeItem(getProductsStorageKey(code));
+		localStorage.removeItem(getShiftsStorageKey(code));
+		localStorage.removeItem(getOfflineQueueStorageKey(code));
 	} catch {}
 }
-function formatDate(d) {
+function formatDateYYYYMMDD(d) {
 	return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 function getStoredUsers(localId) {
@@ -11597,7 +11628,7 @@ function addTransaction(data, localId) {
 	const codeLocal = normalizeLocalCode(localId || data.localId || getActiveLocal().code);
 	const current = getStoredTransactions(codeLocal);
 	const now = /* @__PURE__ */ new Date();
-	const dateStr = formatDate(now);
+	const dateStr = formatDateYYYYMMDD(now);
 	const timeStr = now.toTimeString().split(" ")[0];
 	const seqKey = `compufast_seq_v1_${codeLocal}`;
 	let maxExisting = 100;
@@ -11678,7 +11709,7 @@ function addServiceOrder(data, localId) {
 	const codeLocal = normalizeLocalCode(localId || data.localId || getActiveLocal().code);
 	const current = getStoredServiceOrders(codeLocal);
 	const now = /* @__PURE__ */ new Date();
-	const dateStr = formatDate(now);
+	const dateStr = formatDateYYYYMMDD(now);
 	const timeStr = now.toTimeString().split(" ")[0];
 	const seqKey = `compufast_order_seq_v1_${codeLocal}`;
 	let maxExisting = 200;
@@ -11727,6 +11758,72 @@ function updateServiceOrder(order, localId) {
 function deleteServiceOrder(idOrCode, localId) {
 	const codeLocal = normalizeLocalCode(localId || getActiveLocal().code);
 	saveStoredServiceOrders(getStoredServiceOrders(codeLocal).filter((item) => item.id !== idOrCode && item.code !== idOrCode), codeLocal);
+}
+function getStoredProducts(localId) {
+	if (typeof window === "undefined") return [];
+	const code = normalizeLocalCode(localId || getActiveLocal().code);
+	try {
+		const saved = localStorage.getItem(getProductsStorageKey(code));
+		if (!saved) return [];
+		const parsed = JSON.parse(saved);
+		return Array.isArray(parsed) ? parsed : [];
+	} catch {
+		return [];
+	}
+}
+function saveStoredProducts(products, localId) {
+	if (typeof window === "undefined") return;
+	const code = normalizeLocalCode(localId || getActiveLocal().code);
+	localStorage.setItem(getProductsStorageKey(code), JSON.stringify(products));
+}
+function normalizeProductName(name) {
+	return (name || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
+}
+function getStoredShifts(localId) {
+	if (typeof window === "undefined") return [];
+	const code = normalizeLocalCode(localId || getActiveLocal().code);
+	try {
+		const saved = localStorage.getItem(getShiftsStorageKey(code));
+		if (!saved) return [];
+		const parsed = JSON.parse(saved);
+		return Array.isArray(parsed) ? parsed : [];
+	} catch {
+		return [];
+	}
+}
+function saveStoredShifts(shifts, localId) {
+	if (typeof window === "undefined") return;
+	const code = normalizeLocalCode(localId || getActiveLocal().code);
+	localStorage.setItem(getShiftsStorageKey(code), JSON.stringify(shifts));
+}
+function getOfflineQueue(localId) {
+	if (typeof window === "undefined") return [];
+	const code = normalizeLocalCode(localId || getActiveLocal().code);
+	try {
+		const saved = localStorage.getItem(getOfflineQueueStorageKey(code));
+		if (!saved) return [];
+		const parsed = JSON.parse(saved);
+		return Array.isArray(parsed) ? parsed : [];
+	} catch {
+		return [];
+	}
+}
+function saveOfflineQueue(items, localId) {
+	if (typeof window === "undefined") return;
+	const code = normalizeLocalCode(localId || getActiveLocal().code);
+	localStorage.setItem(getOfflineQueueStorageKey(code), JSON.stringify(items));
+}
+function enqueueOfflineItem(kind, payload, localId) {
+	const code = normalizeLocalCode(localId || getActiveLocal().code);
+	const current = getOfflineQueue(code);
+	const item = {
+		id: `q_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+		localId: code,
+		kind,
+		payload,
+		createdAt: (/* @__PURE__ */ new Date()).toISOString()
+	};
+	saveOfflineQueue([...current, item], code);
 }
 function getCurrentUser() {
 	if (typeof window === "undefined") return null;
@@ -32229,6 +32326,18 @@ var __PRIVATE_DeleteFieldValueImpl = class __PRIVATE_DeleteFieldValueImpl extend
 		return e instanceof __PRIVATE_DeleteFieldValueImpl;
 	}
 };
+var __PRIVATE_NumericIncrementFieldValueImpl = class __PRIVATE_NumericIncrementFieldValueImpl extends FieldValue {
+	constructor(e, t) {
+		super(e), this.Vi = t;
+	}
+	_toFieldTransform(e) {
+		const t = new __PRIVATE_NumericIncrementTransformOperation(e.serializer, toNumber(e.serializer, this.Vi));
+		return new FieldTransform(e.path, t);
+	}
+	isEqual(e) {
+		return e instanceof __PRIVATE_NumericIncrementFieldValueImpl && (this.Vi === e.Vi || Number.isNaN(this.Vi) && Number.isNaN(e.Vi));
+	}
+};
 /** Parse update data from an update() call. */ function __PRIVATE_parseUpdateData(e, t, n, r) {
 	const i = e.createContext(1, t, n);
 	__PRIVATE_validatePlainObject("Data must be an object, but it was:", i, r);
@@ -32521,6 +32630,27 @@ function __PRIVATE_isFirestoreValue(e) {
 	}(e.functionValue)) || "pipelineValue" in e && (null === e.pipelineValue || function __PRIVATE_isIPipeline(e) {
 		return "object" == typeof e && null !== e && !(!("stages" in e) || null !== e.stages && !Array.isArray(e.stages));
 	}(e.pipelineValue)));
+}
+/**
+* Returns a special value that can be used with {@link @firebase/firestore/lite#(setDoc:1)} or {@link
+* @firebase/firestore/lite#(updateDoc:1)} that tells the server to increment the field's current value by
+* the given value.
+*
+* If either the operand or the current field value uses floating point
+* precision, all arithmetic follows IEEE 754 semantics. If both values are
+* integers, values outside of JavaScript's safe number range
+* (`Number.MIN_SAFE_INTEGER` to `Number.MAX_SAFE_INTEGER`) are also subject to
+* precision loss. Furthermore, once processed by the Firestore backend, all
+* integer operations are capped between -2^63 and 2^63-1.
+*
+* If the current field value is not of type `number`, or if the field does not
+* yet exist, the transformation sets the field to the given value.
+*
+* @param n - The value to increment by.
+* @returns The `FieldValue` sentinel for use in a call to `setDoc()` or
+* `updateDoc()`
+*/ function increment(e) {
+	return new __PRIVATE_NumericIncrementFieldValueImpl("increment", e);
 }
 /**
 * Creates a new `VectorValue` constructed with a copy of the given array of numbers.
@@ -45663,6 +45793,13 @@ function setDoc(e, t, n) {
 	const r = ua(e.firestore, fa), s = __PRIVATE_applyFirestoreDataConverter(e.converter, t, n);
 	return executeWrite(r, [__PRIVATE_parseSetData(da(r), "setDoc", e._key, s, null !== e.converter, n).toMutation(e._key, Precondition.none())]);
 }
+function updateDoc(e, t, n, ...r) {
+	e = ua(e, ta);
+	const s = ua(e.firestore, fa), a = da(s);
+	let o;
+	o = "string" == typeof (t = getModularInstance(t)) || t instanceof FieldPath ? __PRIVATE_parseUpdateVarargs(a, "updateDoc", e._key, t, n, r) : __PRIVATE_parseUpdateData(a, "updateDoc", e._key, t);
+	return executeWrite(s, [o.toMutation(e._key, Precondition.exists(true))]);
+}
 /**
 * Deletes the document referred to by the specified `DocumentReference`.
 *
@@ -53420,6 +53557,8 @@ var USERS_COLLECTION = "users";
 var ORDERS_COLLECTION = "service_orders";
 var LOCALES_COLLECTION = "locales";
 var APP_CONFIG_COLLECTION = "app_config";
+var PRODUCTS_COLLECTION = "products";
+var SHIFTS_COLLECTION = "shifts";
 /**
 * Strip undefined fields from any object before sending to Firebase Firestore.
 * Firestore throws an error if any property value is undefined!
@@ -53534,9 +53673,9 @@ function subscribeToAllLocalesFirestore(onUpdate) {
 }
 async function deleteLocalAndDataFromFirestore(rawCode) {
 	const code = normalizeLocalCode(rawCode);
-	if (!code || code === "COMPUFAST") return {
+	if (!code || isProtectedLocalCode(code)) return {
 		ok: false,
-		error: "No se puede eliminar la tienda principal COMPUFAST."
+		error: `No se puede eliminar la tienda protegida ${code || "principal"}.`
 	};
 	try {
 		const refsToDelete = [];
@@ -53843,122 +53982,213 @@ async function deleteUserFromFirestore(userId) {
 		return false;
 	}
 }
-/**
-* Build CSV string for Excel (with UTF-8 BOM, per-technician summary, and total Ingresos/Egresos/Neto)
-*/
-function buildTransactionsCSVString(transactions, dateRangeLabel, staffFilterLabel) {
-	const headers = [
-		"Código",
-		"Fecha",
-		"Hora",
-		"Tipo",
-		"Concepto / Detalle",
-		"Categoría",
-		"Monto",
-		"Método de Pago",
-		"Técnico / Admin",
-		"Cliente",
-		"Teléfono Cliente",
-		"Equipo / Serie"
-	];
-	const escapeCSV = (val) => {
-		if (val === null || val === void 0) return "\"\"";
-		return `"${String(val).replace(/"/g, "\"\"")}"`;
-	};
-	let totalIngresos = 0;
-	let totalEgresos = 0;
-	const byTech = {};
-	for (const tx of transactions) {
-		const tName = tx.tecnicoNombre || "Personal";
-		if (!byTech[tName]) byTech[tName] = {
-			ingresos: 0,
-			egresos: 0,
-			count: 0
-		};
-		byTech[tName].count += 1;
-		if (tx.tipo === "ingreso") {
-			totalIngresos += tx.monto;
-			byTech[tName].ingresos += tx.monto;
-		} else {
-			totalEgresos += tx.monto;
-			byTech[tName].egresos += tx.monto;
+async function fetchProductsFromFirestore(localId = DEFAULT_LOCAL_ID) {
+	const codeLocal = normalizeLocalCode(localId);
+	try {
+		const snapshot = await getDocs(collection(db, PRODUCTS_COLLECTION));
+		const list = [];
+		snapshot.forEach((docSnap) => {
+			const data = docSnap.data();
+			if (belongsToLocal(data.localId, codeLocal)) list.push({
+				...data,
+				id: data.id || docSnap.id,
+				localId: normalizeLocalCode(data.localId || codeLocal),
+				price: Number(data.price) || 0,
+				stock: Number(data.stock) || 0,
+				stockMinimo: data.stockMinimo !== void 0 && Number.isFinite(Number(data.stockMinimo)) ? Number(data.stockMinimo) : 3,
+				controlarStock: Boolean(data.controlarStock)
+			});
+		});
+		if (list.length === 0) {
+			const cached = getStoredProducts(codeLocal);
+			if (cached.length > 0 && typeof navigator !== "undefined" && !navigator.onLine) return cached;
 		}
+		return list.sort((a, b) => a.name.localeCompare(b.name));
+	} catch (error) {
+		console.error("Error fetching products from Firestore:", error);
+		return getStoredProducts(codeLocal);
 	}
-	const saldoNeto = totalIngresos - totalEgresos;
-	const techSummaryRows = Object.keys(byTech).map((name) => {
-		const st = byTech[name];
-		const net = st.ingresos - st.egresos;
-		return [
-			escapeCSV("CUENTA POR PERSONAL"),
-			escapeCSV(name),
-			escapeCSV(`${st.count} mov.`),
-			escapeCSV(`Ingresos: +${st.ingresos.toFixed(2)}`),
-			escapeCSV(`Egresos: -${st.egresos.toFixed(2)}`),
-			escapeCSV("SALDO NETO"),
-			net.toFixed(2)
-		].join(",");
-	});
-	return "﻿" + [
-		headers.join(","),
-		...transactions.map((tx) => [
-			escapeCSV(tx.code),
-			escapeCSV(tx.fecha),
-			escapeCSV(tx.hora),
-			escapeCSV(tx.tipo.toUpperCase()),
-			escapeCSV(tx.concepto),
-			escapeCSV(tx.categoria),
-			(tx.tipo === "egreso" ? -tx.monto : tx.monto).toFixed(2),
-			escapeCSV(tx.metodoPago),
-			escapeCSV(tx.tecnicoNombre),
-			escapeCSV(tx.cliente || ""),
-			escapeCSV(tx.clienteTelefono || ""),
-			escapeCSV(tx.equipoDetalle || "")
-		].join(",")),
-		"",
-		...techSummaryRows,
-		"",
-		[
-			escapeCSV("RESUMEN DE CUENTAS"),
-			escapeCSV(dateRangeLabel || "Periodo Seleccionado"),
-			escapeCSV(staffFilterLabel || "Todos"),
-			escapeCSV("TOTAL INGRESOS (+)"),
-			"\"\"",
-			"\"\"",
-			totalIngresos.toFixed(2)
-		].join(","),
-		[
-			"\"\"",
-			"\"\"",
-			"\"\"",
-			escapeCSV("TOTAL EGRESOS (-)"),
-			"\"\"",
-			"\"\"",
-			(-totalEgresos).toFixed(2)
-		].join(","),
-		[
-			"\"\"",
-			"\"\"",
-			"\"\"",
-			escapeCSV("SALDO NETO / GANANCIA"),
-			"\"\"",
-			"\"\"",
-			saldoNeto.toFixed(2)
-		].join(",")
-	].join("\r\n");
 }
-/**
-* Export transactions to CSV file for Excel, using native Share Sheet on mobile phones
-* and standard download on desktop PC
-*/
-async function exportTransactionsToCSV(transactions, filename = "movimientos_compufast.csv", dateRangeLabel, staffFilterLabel) {
-	const csvString = buildTransactionsCSVString(transactions, dateRangeLabel, staffFilterLabel);
-	const blob = new Blob([csvString], { type: "text/csv;charset=utf-8;" });
+function subscribeToProductsFirestore(localId, onUpdate) {
+	const codeLocal = normalizeLocalCode(localId);
+	return onSnapshot(collection(db, PRODUCTS_COLLECTION), (snapshot) => {
+		const list = [];
+		snapshot.forEach((docSnap) => {
+			const data = docSnap.data();
+			if (belongsToLocal(data.localId, codeLocal)) list.push({
+				...data,
+				id: data.id || docSnap.id,
+				localId: normalizeLocalCode(data.localId || codeLocal),
+				price: Number(data.price) || 0,
+				stock: Number(data.stock) || 0,
+				stockMinimo: data.stockMinimo !== void 0 && Number.isFinite(Number(data.stockMinimo)) ? Number(data.stockMinimo) : 3,
+				controlarStock: Boolean(data.controlarStock)
+			});
+		});
+		if (list.length === 0 && (snapshot.metadata.fromCache || typeof navigator !== "undefined" && !navigator.onLine)) {
+			const cached = getStoredProducts(codeLocal);
+			if (cached.length > 0) {
+				onUpdate(cached);
+				return;
+			}
+		}
+		onUpdate(list.sort((a, b) => a.name.localeCompare(b.name)));
+	}, (error) => {
+		console.error("Error on Firestore products listener:", error);
+	});
+}
+async function saveProductToFirestore(product, localId) {
+	try {
+		const codeLocal = normalizeLocalCode(localId || product.localId || "COMPUFAST");
+		await setDoc(doc(db, PRODUCTS_COLLECTION, product.id), sanitizeForFirestore({
+			...product,
+			localId: codeLocal,
+			price: Number(product.price) || 0,
+			stock: Number(product.stock) || 0,
+			stockMinimo: product.stockMinimo !== void 0 && Number.isFinite(Number(product.stockMinimo)) ? Number(product.stockMinimo) : 3,
+			controlarStock: Boolean(product.controlarStock),
+			active: product.active !== false,
+			updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+		}), { merge: true });
+		return true;
+	} catch (error) {
+		console.error("Error saving product to Firestore:", error);
+		return false;
+	}
+}
+async function adjustProductStockInFirestore(productId, delta) {
+	try {
+		if (!productId || !Number.isFinite(delta) || delta === 0) return true;
+		await updateDoc(doc(db, PRODUCTS_COLLECTION, productId), {
+			stock: increment(delta),
+			updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+		});
+		return true;
+	} catch (error) {
+		console.error("Error adjusting product stock:", error);
+		return false;
+	}
+}
+async function deleteProductFromFirestore(productId) {
+	try {
+		await deleteDoc(doc(db, PRODUCTS_COLLECTION, productId));
+		return true;
+	} catch (error) {
+		console.error("Error deleting product from Firestore:", error);
+		return false;
+	}
+}
+function subscribeToShiftsFirestore(localId, onUpdate) {
+	const codeLocal = normalizeLocalCode(localId);
+	return onSnapshot(query(collection(db, SHIFTS_COLLECTION), orderBy("createdAt", "desc")), (snapshot) => {
+		const list = [];
+		snapshot.forEach((docSnap) => {
+			const data = docSnap.data();
+			if (belongsToLocal(data.localId, codeLocal)) list.push({
+				...data,
+				id: data.id || docSnap.id,
+				localId: normalizeLocalCode(data.localId || codeLocal)
+			});
+		});
+		onUpdate(list);
+	}, (error) => {
+		console.error("Error on Firestore shifts listener:", error);
+	});
+}
+async function saveShiftToFirestore(shift, localId) {
+	try {
+		const codeLocal = normalizeLocalCode(localId || shift.localId || "COMPUFAST");
+		await setDoc(doc(db, SHIFTS_COLLECTION, shift.id), sanitizeForFirestore({
+			...shift,
+			localId: codeLocal
+		}), { merge: true });
+		return true;
+	} catch (error) {
+		console.error("Error saving shift to Firestore:", error);
+		return false;
+	}
+}
+async function flushOfflineQueueForLocal(localId) {
+	const codeLocal = normalizeLocalCode(localId);
+	const queue = getOfflineQueue(codeLocal);
+	if (queue.length === 0) return 0;
+	const remaining = [];
+	let flushed = 0;
+	for (const item of queue) {
+		let ok = false;
+		try {
+			if (item.kind === "transaction") ok = await saveTransactionToFirestore(item.payload, codeLocal);
+			else if (item.kind === "service_order") ok = await saveServiceOrderToFirestore(item.payload, codeLocal);
+			else if (item.kind === "product") ok = await saveProductToFirestore(item.payload, codeLocal);
+			else if (item.kind === "product_stock_delta") ok = await adjustProductStockInFirestore(String(item.payload.productId || ""), Number(item.payload.delta || 0));
+			else if (item.kind === "shift") ok = await saveShiftToFirestore(item.payload, codeLocal);
+			else ok = true;
+		} catch {
+			ok = false;
+		}
+		if (ok) flushed++;
+		else remaining.push(item);
+	}
+	saveOfflineQueue(remaining, codeLocal);
+	return flushed;
+}
+// src/utils/backupService.ts
+var BACKUP_SCHEMA_VERSION = 2;
+var AUTO_BACKUP_RETENTION = 7;
+function getAutoBackupKey(localCode) {
+	return `tecnicontrol_auto_backups_v1_${normalizeLocalCode(localCode)}`;
+}
+function buildBackupPayload(params) {
+	const code = normalizeLocalCode(params.local.code);
+	const ingresos = params.transactions.filter((t) => t.tipo === "ingreso").length;
+	const egresos = params.transactions.filter((t) => t.tipo === "egreso").length;
+	return {
+		schemaVersion: BACKUP_SCHEMA_VERSION,
+		app: "TecniControl 360",
+		createdAt: (/* @__PURE__ */ new Date()).toISOString(),
+		localCode: code,
+		storeName: params.local.name || code,
+		storeConfig: {
+			name: params.local.name,
+			logoUrl: params.local.logoUrl,
+			telefono: params.local.telefono,
+			direccion: params.local.direccion,
+			diasAbandono: params.local.diasAbandono,
+			clausulaAbandono: params.local.clausulaAbandono,
+			customOrderText: params.local.customOrderText,
+			rubroPreset: params.local.rubroPreset,
+			stockUmbralDefault: params.local.stockUmbralDefault,
+			allowTechMinorExpenses: params.local.allowTechMinorExpenses
+		},
+		counts: {
+			transactions: params.transactions.length,
+			ingresos,
+			egresos,
+			serviceOrders: params.serviceOrders.length,
+			products: params.products.length,
+			shifts: params.shifts.length,
+			users: params.users.length
+		},
+		data: {
+			transactions: params.transactions,
+			serviceOrders: params.serviceOrders,
+			products: params.products,
+			shifts: params.shifts,
+			users: params.users
+		}
+	};
+}
+async function exportBackupJSON(payload) {
+	const dateTag = formatDateYYYYMMDD(/* @__PURE__ */ new Date());
+	const fileName = `Respaldo_${normalizeLocalCode(payload.localCode).replace(/[^A-Z0-9_-]/g, "_")}_${dateTag}.json`;
+	const jsonStr = JSON.stringify(payload, null, 2);
+	const blob = new Blob([jsonStr], { type: "application/json;charset=utf-8;" });
 	if (typeof navigator !== "undefined" && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) && typeof navigator !== "undefined" && typeof navigator.share === "function") try {
-		const file = new File([blob], filename, { type: "text/csv" });
+		const file = new File([blob], fileName, { type: "application/json" });
 		if (typeof navigator.canShare === "function" && navigator.canShare({ files: [file] })) {
 			await navigator.share({
-				title: `Reporte Excel Compufast (${dateRangeLabel || "General"})`,
-				text: `Reporte Contable Compufast - ${dateRangeLabel || "General"} (${staffFilterLabel || "Todos"})`,
+				title: `Respaldo ${payload.storeName} (${dateTag})`,
+				text: `Copia de seguridad completa: ${payload.counts.transactions} mov., ${payload.counts.serviceOrders} órdenes, ${payload.counts.products} productos.`,
 				files: [file]
 			});
 			return "shared";
@@ -53966,25 +54196,209 @@ async function exportTransactionsToCSV(transactions, filename = "movimientos_com
 	} catch (err) {
 		if (err && err.name === "AbortError") return "shared";
 	}
+	const url = URL.createObjectURL(blob);
+	const a = document.createElement("a");
+	a.href = url;
+	a.download = fileName;
+	document.body.appendChild(a);
+	a.click();
+	document.body.removeChild(a);
+	setTimeout(() => URL.revokeObjectURL(url), 2500);
+	return "downloaded";
+}
+function validateBackupJSON(rawText) {
 	try {
-		const url = URL.createObjectURL(blob);
-		const link = document.createElement("a");
-		link.setAttribute("href", url);
-		link.setAttribute("download", filename);
-		document.body.appendChild(link);
-		link.click();
-		document.body.removeChild(link);
-		setTimeout(() => URL.revokeObjectURL(url), 2500);
+		const parsed = JSON.parse(rawText);
+		if (!parsed || typeof parsed !== "object") return {
+			ok: false,
+			error: "El archivo no contiene un JSON válido."
+		};
+		if (!parsed.data || typeof parsed.data !== "object") return {
+			ok: false,
+			error: "Formato inválido: falta la sección \"data\"."
+		};
+		const txs = Array.isArray(parsed.data.transactions) ? parsed.data.transactions : [];
+		const orders = Array.isArray(parsed.data.serviceOrders) ? parsed.data.serviceOrders : [];
+		const products = Array.isArray(parsed.data.products) ? parsed.data.products : [];
+		const shifts = Array.isArray(parsed.data.shifts) ? parsed.data.shifts : [];
+		const users = Array.isArray(parsed.data.users) ? parsed.data.users : [];
+		for (const tx of txs.slice(0, 50)) if (!tx || typeof tx !== "object" || tx.tipo !== "ingreso" && tx.tipo !== "egreso") return {
+			ok: false,
+			error: "Uno o más movimientos no tienen formato válido."
+		};
+		return {
+			ok: true,
+			payload: {
+				schemaVersion: Number(parsed.schemaVersion) || 1,
+				app: String(parsed.app || "TecniControl 360"),
+				createdAt: String(parsed.createdAt || (/* @__PURE__ */ new Date()).toISOString()),
+				localCode: normalizeLocalCode(parsed.localCode || "COMPUFAST"),
+				storeName: String(parsed.storeName || parsed.localCode || "Negocio"),
+				storeConfig: parsed.storeConfig && typeof parsed.storeConfig === "object" ? parsed.storeConfig : void 0,
+				counts: {
+					transactions: txs.length,
+					ingresos: txs.filter((t) => t.tipo === "ingreso").length,
+					egresos: txs.filter((t) => t.tipo === "egreso").length,
+					serviceOrders: orders.length,
+					products: products.length,
+					shifts: shifts.length,
+					users: users.length
+				},
+				data: {
+					transactions: txs,
+					serviceOrders: orders,
+					products,
+					shifts,
+					users
+				}
+			}
+		};
 	} catch {
-		const dataUrl = "data:text/csv;charset=utf-8," + encodeURIComponent(csvString);
-		const link = document.createElement("a");
-		link.setAttribute("href", dataUrl);
-		link.setAttribute("download", filename);
-		link.setAttribute("target", "_blank");
-		document.body.appendChild(link);
-		link.click();
-		document.body.removeChild(link);
+		return {
+			ok: false,
+			error: "No se pudo leer el archivo. Asegúrate de elegir un .json de respaldo."
+		};
 	}
+}
+function saveDailyAutoBackup(payload) {
+	if (typeof window === "undefined") return [];
+	const key = getAutoBackupKey(payload.localCode);
+	const today = formatDateYYYYMMDD(/* @__PURE__ */ new Date());
+	const existing = getDailyAutoBackups(payload.localCode);
+	const next = [{
+		id: `auto_${today}_${Date.now()}`,
+		date: today,
+		createdAt: (/* @__PURE__ */ new Date()).toISOString(),
+		localCode: normalizeLocalCode(payload.localCode),
+		storeName: payload.storeName,
+		counts: payload.counts,
+		payload
+	}, ...existing.filter((e) => e.date !== today)].slice(0, AUTO_BACKUP_RETENTION);
+	try {
+		localStorage.setItem(key, JSON.stringify(next));
+	} catch {
+		try {
+			localStorage.setItem(key, JSON.stringify(next.slice(0, 3)));
+		} catch {}
+	}
+	return next;
+}
+function getDailyAutoBackups(localCode) {
+	if (typeof window === "undefined") return [];
+	try {
+		const saved = localStorage.getItem(getAutoBackupKey(localCode));
+		if (!saved) return [];
+		const parsed = JSON.parse(saved);
+		return Array.isArray(parsed) ? parsed : [];
+	} catch {
+		return [];
+	}
+}
+/**
+* Enhanced CSV/Excel export separating Ingresos and Egresos into distinct columns & summary sections
+*/
+function buildEnhancedAccountingCSV(transactions, storeName = "Mi Negocio", dateLabel = "General") {
+	const esc = (v) => `"${String(v ?? "").replace(/"/g, "\"\"")}"`;
+	const headers = [
+		"Código",
+		"Fecha",
+		"Hora",
+		"Tipo",
+		"Concepto",
+		"Categoría",
+		"Ingreso (+)",
+		"Egreso (-)",
+		"Método Pago",
+		"Origen Fondos",
+		"Cantidad",
+		"Personal",
+		"Cliente",
+		"Teléfono",
+		"Nota"
+	];
+	let totalIngresos = 0;
+	let totalEgresos = 0;
+	let efectivoIn = 0;
+	let efectivoOutCaja = 0;
+	const rows = transactions.map((tx) => {
+		const ingreso = tx.tipo === "ingreso" ? Number(tx.monto) || 0 : 0;
+		const egreso = tx.tipo === "egreso" ? Number(tx.monto) || 0 : 0;
+		totalIngresos += ingreso;
+		totalEgresos += egreso;
+		if (tx.tipo === "ingreso" && tx.metodoPago === "Efectivo") efectivoIn += ingreso;
+		if (tx.tipo === "egreso" && ((tx.origenFondos || "") === "Caja del turno" || !tx.origenFondos && tx.metodoPago === "Efectivo")) efectivoOutCaja += egreso;
+		return [
+			esc(tx.code),
+			esc(tx.fecha),
+			esc(tx.hora),
+			esc(tx.tipo.toUpperCase()),
+			esc(tx.concepto),
+			esc(tx.egresoCategoria || tx.categoria),
+			ingreso > 0 ? ingreso.toFixed(2) : "",
+			egreso > 0 ? egreso.toFixed(2) : "",
+			esc(tx.metodoPago),
+			esc(tx.origenFondos || ""),
+			tx.cantidad ? String(tx.cantidad) : "1",
+			esc(tx.tecnicoNombre),
+			esc(tx.cliente || ""),
+			esc(tx.clienteTelefono || ""),
+			esc(tx.nota || tx.notas || "")
+		].join(",");
+	});
+	const net = totalIngresos - totalEgresos;
+	const expectedCash = efectivoIn - efectivoOutCaja;
+	return "﻿" + [
+		[esc(`REPORTE CONTABLE - ${storeName.toUpperCase()}`), esc(`Periodo: ${dateLabel}`)].join(","),
+		headers.join(","),
+		...rows,
+		"",
+		[
+			esc("RESUMEN SEPARADO"),
+			esc("TOTAL INGRESOS (+)"),
+			totalIngresos.toFixed(2)
+		].join(","),
+		[
+			esc("RESUMEN SEPARADO"),
+			esc("TOTAL EGRESOS (-)"),
+			totalEgresos.toFixed(2)
+		].join(","),
+		[
+			esc("RESUMEN SEPARADO"),
+			esc("BALANCE NETO"),
+			net.toFixed(2)
+		].join(","),
+		[
+			esc("RESUMEN CAJA"),
+			esc("EFECTIVO ESPERADO EN CAJA"),
+			expectedCash.toFixed(2)
+		].join(",")
+	].join("\r\n");
+}
+async function exportEnhancedCSV(transactions, storeName = "Mi Negocio", dateLabel = "General") {
+	const csv = buildEnhancedAccountingCSV(transactions, storeName, dateLabel);
+	const fileName = `Contabilidad_${storeName.replace(/[^a-zA-Z0-9]/g, "_") || "Negocio"}_${formatDateYYYYMMDD(/* @__PURE__ */ new Date())}.csv`;
+	const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+	if (typeof navigator !== "undefined" && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) && typeof navigator !== "undefined" && typeof navigator.share === "function") try {
+		const file = new File([blob], fileName, { type: "text/csv" });
+		if (typeof navigator.canShare === "function" && navigator.canShare({ files: [file] })) {
+			await navigator.share({
+				title: `Contabilidad ${storeName} (${dateLabel})`,
+				text: `Reporte Excel/CSV con ingresos y egresos separados.`,
+				files: [file]
+			});
+			return "shared";
+		}
+	} catch (err) {
+		if (err && err.name === "AbortError") return "shared";
+	}
+	const url = URL.createObjectURL(blob);
+	const a = document.createElement("a");
+	a.href = url;
+	a.download = fileName;
+	document.body.appendChild(a);
+	a.click();
+	document.body.removeChild(a);
+	setTimeout(() => URL.revokeObjectURL(url), 2500);
 	return "downloaded";
 }
 // src/utils/emailService.ts
@@ -54888,6 +55302,38 @@ var MessageCircle = createLucideIcon("message-circle", [["path", {
 * This source code is licensed under the ISC license.
 * See the LICENSE file in the root directory of this source tree.
 */
+var MicOff = createLucideIcon("mic-off", [
+	["path", {
+		d: "M12 19v3",
+		key: "npa21l"
+	}],
+	["path", {
+		d: "M15 9.34V5a3 3 0 0 0-5.68-1.33",
+		key: "1gzdoj"
+	}],
+	["path", {
+		d: "M16.95 16.95A7 7 0 0 1 5 12v-2",
+		key: "cqa7eg"
+	}],
+	["path", {
+		d: "M18.89 13.23A7 7 0 0 0 19 12v-2",
+		key: "16hl24"
+	}],
+	["path", {
+		d: "m2 2 20 20",
+		key: "1ooewy"
+	}],
+	["path", {
+		d: "M9 9v3a3 3 0 0 0 5.12 2.12",
+		key: "r2i35w"
+	}]
+]);
+/**
+* @license lucide-react v0.546.0 - ISC
+*
+* This source code is licensed under the ISC license.
+* See the LICENSE file in the root directory of this source tree.
+*/
 var Mic = createLucideIcon("mic", [
 	["path", {
 		d: "M12 19v3",
@@ -54906,6 +55352,16 @@ var Mic = createLucideIcon("mic", [
 		key: "s6n7sd"
 	}]
 ]);
+/**
+* @license lucide-react v0.546.0 - ISC
+*
+* This source code is licensed under the ISC license.
+* See the LICENSE file in the root directory of this source tree.
+*/
+var Minus = createLucideIcon("minus", [["path", {
+	d: "M5 12h14",
+	key: "1ays0h"
+}]]);
 /**
 * @license lucide-react v0.546.0 - ISC
 *
@@ -54934,6 +55390,30 @@ var Monitor = createLucideIcon("monitor", [
 		y1: "17",
 		y2: "21",
 		key: "vw1qmm"
+	}]
+]);
+/**
+* @license lucide-react v0.546.0 - ISC
+*
+* This source code is licensed under the ISC license.
+* See the LICENSE file in the root directory of this source tree.
+*/
+var Package = createLucideIcon("package", [
+	["path", {
+		d: "M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z",
+		key: "1a0edw"
+	}],
+	["path", {
+		d: "M12 22V12",
+		key: "d0xqtd"
+	}],
+	["polyline", {
+		points: "3.29 7 12 12 20.71 7",
+		key: "ousv84"
+	}],
+	["path", {
+		d: "m7.5 4.27 9 5.15",
+		key: "1c824w"
 	}]
 ]);
 /**
@@ -55012,6 +55492,74 @@ var Printer = createLucideIcon("printer", [
 * This source code is licensed under the ISC license.
 * See the LICENSE file in the root directory of this source tree.
 */
+var QrCode = createLucideIcon("qr-code", [
+	["rect", {
+		width: "5",
+		height: "5",
+		x: "3",
+		y: "3",
+		rx: "1",
+		key: "1tu5fj"
+	}],
+	["rect", {
+		width: "5",
+		height: "5",
+		x: "16",
+		y: "3",
+		rx: "1",
+		key: "1v8r4q"
+	}],
+	["rect", {
+		width: "5",
+		height: "5",
+		x: "3",
+		y: "16",
+		rx: "1",
+		key: "1x03jg"
+	}],
+	["path", {
+		d: "M21 16h-3a2 2 0 0 0-2 2v3",
+		key: "177gqh"
+	}],
+	["path", {
+		d: "M21 21v.01",
+		key: "ents32"
+	}],
+	["path", {
+		d: "M12 7v3a2 2 0 0 1-2 2H7",
+		key: "8crl2c"
+	}],
+	["path", {
+		d: "M3 12h.01",
+		key: "nlz23k"
+	}],
+	["path", {
+		d: "M12 3h.01",
+		key: "n36tog"
+	}],
+	["path", {
+		d: "M12 16v.01",
+		key: "133mhm"
+	}],
+	["path", {
+		d: "M16 12h1",
+		key: "1slzba"
+	}],
+	["path", {
+		d: "M21 12v.01",
+		key: "1lwtk9"
+	}],
+	["path", {
+		d: "M12 21v-1",
+		key: "1880an"
+	}]
+]);
+/**
+* @license lucide-react v0.546.0 - ISC
+*
+* This source code is licensed under the ISC license.
+* See the LICENSE file in the root directory of this source tree.
+*/
 var RefreshCw = createLucideIcon("refresh-cw", [
 	["path", {
 		d: "M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8",
@@ -55058,6 +55606,34 @@ var Search = createLucideIcon("search", [["path", {
 	r: "8",
 	key: "4ej97u"
 }]]);
+/**
+* @license lucide-react v0.546.0 - ISC
+*
+* This source code is licensed under the ISC license.
+* See the LICENSE file in the root directory of this source tree.
+*/
+var Settings2 = createLucideIcon("settings-2", [
+	["path", {
+		d: "M14 17H5",
+		key: "gfn3mx"
+	}],
+	["path", {
+		d: "M19 7h-9",
+		key: "6i9tg"
+	}],
+	["circle", {
+		cx: "17",
+		cy: "17",
+		r: "3",
+		key: "18b49y"
+	}],
+	["circle", {
+		cx: "7",
+		cy: "7",
+		r: "3",
+		key: "dfmy0x"
+	}]
+]);
 /**
 * @license lucide-react v0.546.0 - ISC
 *
@@ -55243,6 +55819,26 @@ var Trash2 = createLucideIcon("trash-2", [
 * This source code is licensed under the ISC license.
 * See the LICENSE file in the root directory of this source tree.
 */
+var TriangleAlert = createLucideIcon("triangle-alert", [
+	["path", {
+		d: "m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3",
+		key: "wmoenq"
+	}],
+	["path", {
+		d: "M12 9v4",
+		key: "juzpu7"
+	}],
+	["path", {
+		d: "M12 17h.01",
+		key: "p32p05"
+	}]
+]);
+/**
+* @license lucide-react v0.546.0 - ISC
+*
+* This source code is licensed under the ISC license.
+* See the LICENSE file in the root directory of this source tree.
+*/
 var Tv = createLucideIcon("tv", [["path", {
 	d: "m17 2-5 5-5-5",
 	key: "16satq"
@@ -55254,6 +55850,26 @@ var Tv = createLucideIcon("tv", [["path", {
 	rx: "2",
 	key: "1e6viu"
 }]]);
+/**
+* @license lucide-react v0.546.0 - ISC
+*
+* This source code is licensed under the ISC license.
+* See the LICENSE file in the root directory of this source tree.
+*/
+var Upload = createLucideIcon("upload", [
+	["path", {
+		d: "M12 3v12",
+		key: "1x0j5s"
+	}],
+	["path", {
+		d: "m17 8-5-5-5 5",
+		key: "7q97r8"
+	}],
+	["path", {
+		d: "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4",
+		key: "ih7n3h"
+	}]
+]);
 /**
 * @license lucide-react v0.546.0 - ISC
 *
@@ -55762,6 +56378,126 @@ async function parseVoiceTranscript(rawTranscript) {
 	}
 	return localFallback;
 }
+// src/utils/offlineVoice.ts
+var VOICE_LANG_FALLBACK_CHAIN = [
+	"es-US",
+	"es-PE",
+	"es-419",
+	void 0
+];
+/**
+* Starts browser/WebView speech recognition with an offline-resilient language fallback chain
+* (es-US -> es-PE -> es-419 -> device default) so missing language packs never crash the app.
+*/
+function startResilientSpeechRecognition(options) {
+	if (typeof window === "undefined") {
+		options.onError?.("unsupported", "Voz no disponible. Usa productos o ingreso manual.", true);
+		return {
+			stop: () => {},
+			isSupported: false
+		};
+	}
+	const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+	if (!SpeechRecognition) {
+		options.onError?.("unsupported", "Tu navegador no soporta voz directa. Usa productos rápidos o ingreso manual.", true);
+		return {
+			stop: () => {},
+			isSupported: false
+		};
+	}
+	const isOffline = typeof navigator !== "undefined" && !navigator.onLine;
+	let activeInstance = null;
+	let stoppedByUser = false;
+	let gotResult = false;
+	let attemptIndex = 0;
+	const tryStart = () => {
+		if (stoppedByUser) return;
+		if (attemptIndex >= VOICE_LANG_FALLBACK_CHAIN.length) {
+			options.onError?.("no-pack", isOffline ? "Sin voz offline disponible. Usa productos rápidos o escribe el monto." : "No se pudo iniciar el dictado. Usa productos rápidos o escribe manualmente.", true);
+			return;
+		}
+		const lang = VOICE_LANG_FALLBACK_CHAIN[attemptIndex];
+		const langLabel = lang || "predeterminado";
+		try {
+			const recognition = new SpeechRecognition();
+			if (lang) recognition.lang = lang;
+			recognition.continuous = Boolean(options.continuous);
+			recognition.interimResults = Boolean(options.interimResults);
+			recognition.maxAlternatives = 1;
+			let retryTriggered = false;
+			recognition.onstart = () => {
+				options.onStart?.(langLabel);
+			};
+			recognition.onresult = (event) => {
+				const results = event?.results;
+				if (!results || results.length === 0) return;
+				const last = results[results.length - 1];
+				const transcript = String(last?.[0]?.transcript || "").trim();
+				if (transcript) {
+					gotResult = true;
+					options.onResult(transcript, langLabel);
+				}
+			};
+			recognition.onerror = (event) => {
+				const err = String(event?.error || "unknown");
+				if (stoppedByUser) return;
+				if (err === "language-not-supported" || err === "service-not-allowed" || isOffline && (err === "network" || err === "aborted")) {
+					if (attemptIndex + 1 < VOICE_LANG_FALLBACK_CHAIN.length) {
+						retryTriggered = true;
+						attemptIndex++;
+						try {
+							recognition.abort();
+						} catch {}
+						setTimeout(tryStart, 120);
+						return;
+					}
+				}
+				const msgMap = {
+					"no-speech": "No se detectó voz. Toca el micrófono o usa productos rápidos.",
+					"not-allowed": "Permiso de micrófono denegado. Actívalo en ajustes o usa ingreso manual.",
+					network: isOffline ? "Sin internet: descarga el paquete de voz español en Ajustes de Android o usa productos." : "Sin conexión para voz. Usa productos rápidos o ingreso manual.",
+					"language-not-supported": "Paquete de idioma no instalado. Descarga Español offline o usa ingreso manual."
+				};
+				options.onError?.(err, msgMap[err] || "No se pudo capturar la voz. Usa productos rápidos o ingreso manual.", err === "network" || err === "not-allowed" || err === "language-not-supported" || err === "service-not-allowed");
+			};
+			recognition.onend = () => {
+				if (!retryTriggered) {
+					if (!gotResult && !stoppedByUser) options.onEnd?.();
+					else options.onEnd?.();
+				}
+			};
+			activeInstance = recognition;
+			recognition.start();
+		} catch {
+			attemptIndex++;
+			setTimeout(tryStart, 100);
+		}
+	};
+	tryStart();
+	return {
+		isSupported: true,
+		stop: () => {
+			stoppedByUser = true;
+			if (activeInstance) try {
+				activeInstance.stop();
+			} catch {}
+		}
+	};
+}
+function openDeviceVoiceSettings() {
+	if (typeof window === "undefined") return false;
+	if (/Android/i.test(navigator.userAgent || "")) try {
+		const a = document.createElement("a");
+		a.href = "intent:#Intent;action=android.settings.VOICE_INPUT_SETTINGS;end";
+		document.body.appendChild(a);
+		a.click();
+		document.body.removeChild(a);
+		return true;
+	} catch {
+		return false;
+	}
+	return false;
+}
 // src/utils/audioFeedback.ts
 var audioCtx = null;
 function getAudioContext() {
@@ -55838,107 +56574,130 @@ function playSuccessSound() {
 	} catch {}
 }
 // src/components/VoiceRecorder.tsx
-var VoiceRecorder = ({ currentUser, currency, onSaveTransaction, onOpenManualModal, onOpenServiceOrderModal }) => {
+var VoiceRecorder = ({ currentUser, currency, products = [], canRegisterExpense = true, isOnline = true, pendingQuickProduct = null, onClearPendingQuickProduct, onSaveTransaction, onOpenManualModal, onOpenServiceOrderModal }) => {
 	const [isRecording, setIsRecording] = (0, import_react.useState)(false);
 	const [isProcessing, setIsProcessing] = (0, import_react.useState)(false);
 	const [transcript, setTranscript] = (0, import_react.useState)("");
 	const [speechSupported, setSpeechSupported] = (0, import_react.useState)(true);
 	const [micPermissionError, setMicPermissionError] = (0, import_react.useState)(null);
 	const [validationError, setValidationError] = (0, import_react.useState)(null);
+	const [activeVoiceLang, setActiveVoiceLang] = (0, import_react.useState)(null);
+	const [showVoiceGuide, setShowVoiceGuide] = (0, import_react.useState)(false);
+	const [isProductPickerOpen, setIsProductPickerOpen] = (0, import_react.useState)(false);
+	const [productSearch, setProductSearch] = (0, import_react.useState)("");
 	const [detectedData, setDetectedData] = (0, import_react.useState)(null);
-	const recognitionRef = (0, import_react.useRef)(null);
+	const speechCtrlRef = (0, import_react.useRef)(null);
+	const productSearchInputRef = (0, import_react.useRef)(null);
 	(0, import_react.useEffect)(() => {
 		const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-		if (!SpeechRecognition) {
-			setSpeechSupported(false);
-			return;
-		}
-		const recognition = new SpeechRecognition();
-		recognition.lang = "es-PE";
-		recognition.interimResults = true;
-		recognition.maxAlternatives = 1;
-		recognition.continuous = false;
-		recognition.onstart = () => {
-			setIsRecording(true);
-			setMicPermissionError(null);
-			setTranscript("");
-			playMicStartSound();
-			triggerHaptic(50);
-		};
-		recognition.onresult = (event) => {
-			let current = "";
-			for (let i = 0; i < event.results.length; i++) current += event.results[i][0].transcript;
-			setTranscript(current);
-		};
-		recognition.onerror = (event) => {
-			console.warn("Speech recognition error:", event.error);
-			setIsRecording(false);
-			playMicStopSound();
-			if (event.error === "not-allowed") setMicPermissionError("Permiso de micrófono denegado. Habilítalo en tu navegador o usa ingreso manual.");
-			else if (event.error === "no-speech") setMicPermissionError("No se escuchó nada. Intenta hablar más cerca del celular.");
-			else setMicPermissionError(`Error de voz: ${event.error}. Intenta de nuevo.`);
-		};
-		recognition.onend = () => {
-			setIsRecording(false);
-			playMicStopSound();
-		};
-		recognitionRef.current = recognition;
+		setSpeechSupported(Boolean(SpeechRecognition));
 		return () => {
-			if (recognitionRef.current) try {
-				recognitionRef.current.abort();
-			} catch {}
+			speechCtrlRef.current?.stop();
 		};
 	}, []);
 	(0, import_react.useEffect)(() => {
-		if (!isRecording && transcript.trim().length > 2 && !detectedData) handleProcessTranscript(transcript);
-	}, [isRecording, transcript]);
+		if (pendingQuickProduct) {
+			selectProductForSale(pendingQuickProduct);
+			onClearPendingQuickProduct?.();
+		}
+	}, [pendingQuickProduct]);
+	const filteredProducts = (0, import_react.useMemo)(() => {
+		const q = productSearch.trim().toLowerCase();
+		return products.filter((p) => p.active !== false).filter((p) => !q || p.name.toLowerCase().includes(q) || (p.code || "").toLowerCase().includes(q) || (p.note || "").toLowerCase().includes(q)).slice(0, 20);
+	}, [products, productSearch]);
+	const selectProductForSale = (p) => {
+		triggerHaptic(30);
+		setIsProductPickerOpen(false);
+		setProductSearch("");
+		setMicPermissionError(null);
+		setDetectedData({
+			tipo: "ingreso",
+			concepto: p.name,
+			monto: Number(p.price) || 0,
+			categoria: p.category || "Venta Cómputo",
+			metodoPago: "Efectivo",
+			cliente: "",
+			productId: p.id,
+			cantidad: 1,
+			unitPrice: Number(p.price) || 0
+		});
+	};
 	const startListening = () => {
 		setMicPermissionError(null);
 		setDetectedData(null);
 		setTranscript("");
-		if (!recognitionRef.current) {
-			setSpeechSupported(false);
+		setIsProductPickerOpen(false);
+		if (!speechSupported) {
+			setMicPermissionError("Tu navegador no soporta voz directa. Usa Productos o ingreso manual.");
+			setIsProductPickerOpen(true);
+			setTimeout(() => productSearchInputRef.current?.focus(), 120);
 			return;
 		}
-		try {
-			recognitionRef.current.start();
-		} catch (err) {
-			console.warn("Start recognition failed:", err);
-			try {
-				recognitionRef.current.abort();
-				setTimeout(() => recognitionRef.current.start(), 100);
-			} catch (retryErr) {
-				setMicPermissionError("No se pudo iniciar el micrófono. Usa el botón manual.");
+		let lastText = "";
+		setIsRecording(true);
+		playMicStartSound();
+		triggerHaptic(50);
+		speechCtrlRef.current = startResilientSpeechRecognition({
+			continuous: false,
+			interimResults: true,
+			onStart: (langUsed) => {
+				setActiveVoiceLang(langUsed);
+				setIsRecording(true);
+			},
+			onResult: (text) => {
+				lastText = text;
+				setTranscript(text);
+			},
+			onError: (_errCode, userMsg, fallbackToManual) => {
+				setIsRecording(false);
+				playMicStopSound();
+				setMicPermissionError(userMsg);
+				if (fallbackToManual && products.length > 0) {
+					setIsProductPickerOpen(true);
+					setTimeout(() => productSearchInputRef.current?.focus(), 150);
+				}
+			},
+			onEnd: () => {
+				setIsRecording(false);
+				playMicStopSound();
+				if (lastText.trim().length > 1) handleProcessTranscript(lastText);
 			}
-		}
+		});
 	};
 	const stopListening = () => {
-		if (recognitionRef.current && isRecording) try {
-			recognitionRef.current.stop();
-		} catch {}
+		speechCtrlRef.current?.stop();
+		setIsRecording(false);
+		playMicStopSound();
+		if (transcript.trim().length > 1 && !detectedData) handleProcessTranscript(transcript);
 	};
 	const handleProcessTranscript = async (text) => {
 		setIsProcessing(true);
 		try {
 			const parsed = await parseVoiceTranscript(text);
+			const tipo = parsed.tipo === "egreso" && !canRegisterExpense ? "ingreso" : parsed.tipo;
 			setDetectedData({
-				tipo: parsed.tipo,
+				tipo,
 				concepto: parsed.concepto,
 				monto: parsed.monto || 0,
 				categoria: parsed.categoria,
 				metodoPago: parsed.metodoPago,
-				cliente: parsed.cliente || ""
+				cliente: parsed.cliente || "",
+				rawTranscript: text,
+				cantidad: 1
 			});
 			triggerHaptic(40);
 		} catch {
 			const fallback = parseLocalVoiceInput(text);
+			const tipo = fallback.tipo === "egreso" && !canRegisterExpense ? "ingreso" : fallback.tipo;
 			setDetectedData({
-				tipo: fallback.tipo,
+				tipo,
 				concepto: fallback.concepto,
 				monto: fallback.monto || 0,
 				categoria: fallback.categoria,
 				metodoPago: fallback.metodoPago,
-				cliente: fallback.cliente || ""
+				cliente: fallback.cliente || "",
+				rawTranscript: text,
+				cantidad: 1
 			});
 		} finally {
 			setIsProcessing(false);
@@ -55966,7 +56725,11 @@ var VoiceRecorder = ({ currentUser, currency, onSaveTransaction, onOpenManualMod
 			metodoPago: detectedData.metodoPago,
 			cliente: detectedData.cliente || void 0,
 			tecnicoId: currentUser.id,
-			tecnicoNombre: currentUser.name
+			tecnicoNombre: currentUser.name,
+			...detectedData.productId ? { productId: detectedData.productId } : {},
+			...detectedData.cantidad && detectedData.cantidad > 1 ? { cantidad: detectedData.cantidad } : { cantidad: 1 },
+			...detectedData.rawTranscript ? { transcripcionVozRaw: detectedData.rawTranscript.slice(0, 950) } : {},
+			...detectedData.origenFondos ? { origenFondos: detectedData.origenFondos } : {}
 		});
 		setDetectedData(null);
 		setTranscript("");
@@ -56130,6 +56893,49 @@ var VoiceRecorder = ({ currentUser, currency, onSaveTransaction, onOpenManualMod
 								})
 							]
 						}),
+						detectedData.productId && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "flex items-center justify-between bg-slate-950 border border-slate-800 rounded-xl px-3 py-2",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+								className: "text-[11px] font-bold text-sky-400",
+								children: "Cantidad"
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "flex items-center gap-2",
+								children: [
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+										type: "button",
+										onClick: () => {
+											const nextQty = Math.max(1, (detectedData.cantidad || 1) - 1);
+											const unit = detectedData.unitPrice ?? detectedData.monto / (detectedData.cantidad || 1);
+											setDetectedData({
+												...detectedData,
+												cantidad: nextQty,
+												monto: Math.round(unit * nextQty * 100) / 100
+											});
+										},
+										className: "w-7 h-7 rounded-lg bg-slate-800 text-white flex items-center justify-center cursor-pointer",
+										children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Minus, { className: "w-3.5 h-3.5" })
+									}),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+										className: "text-sm font-black text-white w-6 text-center",
+										children: detectedData.cantidad || 1
+									}),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+										type: "button",
+										onClick: () => {
+											const nextQty = (detectedData.cantidad || 1) + 1;
+											const unit = detectedData.unitPrice ?? detectedData.monto / (detectedData.cantidad || 1);
+											setDetectedData({
+												...detectedData,
+												cantidad: nextQty,
+												monto: Math.round(unit * nextQty * 100) / 100
+											});
+										},
+										className: "w-7 h-7 rounded-lg bg-slate-800 text-emerald-400 flex items-center justify-center cursor-pointer",
+										children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Plus, { className: "w-3.5 h-3.5" })
+									})
+								]
+							})]
+						}),
 						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
 							className: "text-[11px] font-medium text-slate-400 block mb-1",
 							children: "Detalle del Servicio o Producto"
@@ -56221,81 +57027,117 @@ var VoiceRecorder = ({ currentUser, currency, onSaveTransaction, onOpenManualMod
 				}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 					className: "w-full flex flex-col items-center justify-center my-auto py-2",
 					children: [
-						micPermissionError && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-							className: "mb-4 p-3 bg-amber-950/60 border border-amber-800/80 rounded-xl text-amber-200 text-xs text-center w-full",
-							children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-								className: "font-medium",
-								children: micPermissionError
-							})
-						}),
-						!speechSupported && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: "mb-4 p-3 bg-rose-950/60 border border-rose-800/80 rounded-xl text-rose-200 text-xs text-center w-full",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-								className: "font-semibold",
-								children: "Reconocimiento de voz no soportado en este navegador."
-							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-								className: "mt-1 text-[11px] text-rose-300",
-								children: "Usa Google Chrome o activa el ingreso manual con el botón de abajo."
-							})]
-						}),
-						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: "relative my-4 flex items-center justify-center",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", { className: "absolute w-36 h-36 rounded-full bg-sky-500/10 blur-xl pointer-events-none" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-								onClick: startListening,
-								className: "relative z-10 w-28 h-28 rounded-full bg-gradient-to-tr from-sky-600 via-sky-500 to-cyan-400 text-white flex flex-col items-center justify-center shadow-2xl shadow-sky-950/80 cursor-pointer active:scale-95 hover:shadow-sky-500/20 transition-all border-4 border-slate-900 ring-2 ring-sky-400/50",
-								"aria-label": "Iniciar grabación de voz",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Mic, { className: "w-11 h-11 drop-shadow" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-									className: "text-[11px] font-bold mt-1 tracking-wider uppercase drop-shadow",
-									children: "Tocar y hablar"
+						(!isOnline || micPermissionError || !speechSupported) && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "mb-3 p-3 bg-amber-950/60 border border-amber-700/70 rounded-xl text-amber-200 text-xs w-full flex flex-col gap-2",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "flex items-start gap-2",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(WifiOff, { className: "w-4 h-4 text-amber-400 shrink-0 mt-0.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "min-w-0",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+										className: "font-bold leading-snug",
+										children: micPermissionError || (!speechSupported ? "Dictado de voz no disponible en este navegador." : `Sin internet · Voz offline activa (${activeVoiceLang || "es-US → es-PE"})`)
+									}), showVoiceGuide && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+										className: "text-[10px] text-amber-100/90 mt-1",
+										children: "1 paso: Ajustes → Voz de Google → Reconocimiento sin conexión → descarga Español (EE. UU. o Perú)."
+									})]
+								})]
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "flex items-center gap-1.5",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+									type: "button",
+									onClick: () => {
+										if (!openDeviceVoiceSettings()) setShowVoiceGuide((v) => !v);
+									},
+									className: "px-2.5 py-1 bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/60 rounded-lg text-[10px] font-bold text-amber-200 cursor-pointer",
+									children: "Configurar voz sin internet"
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+									type: "button",
+									onClick: () => onOpenManualModal("ingreso"),
+									className: "px-2.5 py-1 bg-slate-800 hover:bg-slate-700 rounded-lg text-[10px] font-bold text-white cursor-pointer",
+									children: "Ingreso manual"
 								})]
 							})]
 						}),
 						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: "text-center px-4 mt-2",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", {
-								className: "text-base font-bold text-white tracking-tight",
-								children: "Registro Ágil por Voz"
-							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-								className: "text-xs text-slate-400 mt-1 max-w-[280px] mx-auto leading-relaxed",
-								children: "Presiona el micrófono y di tu venta o servicio. Detectará el monto, categoría y fecha al instante."
+							className: "flex items-center justify-center gap-4 my-3 w-full",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "relative flex items-center justify-center",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", { className: "absolute w-32 h-32 rounded-full bg-sky-500/10 blur-xl pointer-events-none" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+									onClick: startListening,
+									className: "relative z-10 w-24 h-24 rounded-full bg-gradient-to-tr from-sky-600 via-sky-500 to-cyan-400 text-white flex flex-col items-center justify-center shadow-2xl shadow-sky-950/80 cursor-pointer active:scale-95 transition-all border-4 border-slate-900 ring-2 ring-sky-400/50",
+									"aria-label": "Iniciar grabación de voz",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Mic, { className: "w-9 h-9 drop-shadow" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+										className: "text-[10px] font-bold mt-0.5 tracking-wider uppercase drop-shadow",
+										children: "Hablar"
+									})]
+								})]
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+								type: "button",
+								onClick: () => {
+									triggerHaptic(25);
+									setIsProductPickerOpen((v) => !v);
+									setTimeout(() => productSearchInputRef.current?.focus(), 100);
+								},
+								className: `w-20 h-20 rounded-2xl border flex flex-col items-center justify-center gap-1 font-bold text-[10px] transition-all cursor-pointer ${isProductPickerOpen ? "bg-emerald-600 text-white border-emerald-400 shadow-lg" : "bg-slate-900 hover:bg-slate-800 text-sky-300 border-slate-700"}`,
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Package, { className: "w-6 h-6" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Productos" })]
+							})]
+						}),
+						isProductPickerOpen && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "w-full mb-3 bg-slate-900 border border-emerald-700/60 rounded-2xl p-3 flex flex-col gap-2",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "relative",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Search, { className: "w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+									ref: productSearchInputRef,
+									type: "text",
+									value: productSearch,
+									onChange: (e) => setProductSearch(e.target.value),
+									placeholder: "Buscar producto o código/QR...",
+									className: "w-full bg-slate-950 text-white text-xs pl-8 pr-3 py-2 rounded-xl border border-slate-800 focus:outline-none focus:border-emerald-500"
+								})]
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+								className: "max-h-40 overflow-y-auto flex flex-col gap-1",
+								children: filteredProducts.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+									className: "text-[11px] text-slate-500 text-center py-2",
+									children: "No hay productos aún. Créalos en la pestaña Productos."
+								}) : filteredProducts.map((p) => {
+									const isLow = p.controlarStock && p.stock <= p.stockMinimo;
+									return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+										type: "button",
+										onClick: () => selectProductForSale(p),
+										className: "w-full text-left bg-slate-950 hover:bg-emerald-950/50 border border-slate-800 rounded-xl px-2.5 py-2 flex items-center justify-between gap-2 cursor-pointer",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+											className: "min-w-0",
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+												className: "text-xs font-bold text-white truncate block",
+												children: p.name
+											}), p.controlarStock && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+												className: `text-[10px] flex items-center gap-0.5 ${isLow ? "text-amber-400 font-bold" : "text-slate-400"}`,
+												children: [
+													isLow && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(TriangleAlert, { className: "w-2.5 h-2.5" }),
+													"Stock: ",
+													p.stock
+												]
+											})]
+										}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+											className: "text-xs font-black text-emerald-400 shrink-0",
+											children: [
+												currency,
+												" ",
+												p.price.toFixed(2)
+											]
+										})]
+									}, p.id);
+								})
 							})]
 						}),
 						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: "w-full mt-6 bg-slate-900/80 border border-slate-800 rounded-xl p-3",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-								className: "flex items-center justify-between mb-2",
-								children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-									className: "text-[10px] font-bold text-slate-400 tracking-wider uppercase flex items-center gap-1",
-									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Sparkles, { className: "w-3 h-3 text-sky-400" }), "Ejemplos rápidos (Toca para probar):"]
-								})
-							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-								className: "flex flex-wrap gap-1.5",
-								children: [
-									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-										type: "button",
-										onClick: () => handleQuickPhrase("Cobré 80 soles mantenimiento y cambio de pasta térmica laptop HP"),
-										className: "text-left text-[11px] bg-slate-800/90 hover:bg-slate-800 text-slate-300 hover:text-white px-2.5 py-1.5 rounded-lg border border-slate-700/60 transition-colors",
-										children: "\"Mantenimiento laptop 80 soles\""
-									}),
-									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-										type: "button",
-										onClick: () => handleQuickPhrase("Venta de disco sólido SSD 480GB Kingston 150 soles con Yape"),
-										className: "text-left text-[11px] bg-slate-800/90 hover:bg-slate-800 text-slate-300 hover:text-white px-2.5 py-1.5 rounded-lg border border-slate-700/60 transition-colors",
-										children: "\"Venta SSD 150 soles Yape\""
-									}),
-									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-										type: "button",
-										onClick: () => handleQuickPhrase("Formateo e instalación de Windows 11 50 soles en efectivo"),
-										className: "text-left text-[11px] bg-slate-800/90 hover:bg-slate-800 text-slate-300 hover:text-white px-2.5 py-1.5 rounded-lg border border-slate-700/60 transition-colors",
-										children: "\"Formateo Windows 50 soles\""
-									}),
-									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-										type: "button",
-										onClick: () => handleQuickPhrase("Gasto 25 soles almuerzo y refrigerio de técnicos"),
-										className: "text-left text-[11px] bg-rose-950/50 hover:bg-rose-900/60 text-rose-300 px-2.5 py-1.5 rounded-lg border border-rose-800/40 transition-colors",
-										children: "\"Gasto almuerzo 25 soles\""
-									})
-								]
+							className: "text-center px-3",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", {
+								className: "text-base font-bold text-white tracking-tight",
+								children: "Caja Rápida por Voz o Productos"
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+								className: "text-[11px] text-slate-400 mt-0.5 max-w-[290px] mx-auto",
+								children: "Habla para cobrar al instante o elige un producto con precio editable."
 							})]
 						}),
 						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
@@ -56311,17 +57153,57 @@ var VoiceRecorder = ({ currentUser, currency, onSaveTransaction, onOpenManualMod
 										children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Mic, { className: "w-4 h-4" })
 									}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 										className: "block text-xs font-bold text-white group-hover:text-amber-200",
-										children: "Nueva Orden de Ingreso (Dejó Equipo)"
+										children: "Nueva Orden de Ingreso (Voz Express)"
 									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 										className: "block text-[10px] text-amber-300/90 font-normal",
-										children: "Laptop, Impresora o PC · Diagnóstico y Enviar PDF al Cliente"
+										children: "Diagnóstico rápido · WhatsApp y PDF al cliente"
 									})] })]
 								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Plus, { className: "w-4 h-4 text-amber-400 shrink-0" })]
-							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-								type: "button",
-								onClick: onOpenManualModal,
-								className: "w-full text-xs font-semibold text-sky-400 hover:text-sky-300 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-slate-900/70 hover:bg-slate-900 border border-slate-800 transition-colors cursor-pointer",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(PenLine, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Registro Manual Rápido (Teclado)" })]
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "grid grid-cols-2 gap-2",
+								children: [canRegisterExpense && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+									type: "button",
+									onClick: () => onOpenManualModal("egreso"),
+									className: "py-2.5 px-3 bg-gradient-to-r from-rose-950/90 to-orange-950/70 hover:from-rose-900 border border-rose-600/70 rounded-xl text-rose-200 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ArrowUpRight, { className: "w-4 h-4 text-orange-400" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Registrar egreso" })]
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+									type: "button",
+									onClick: () => onOpenManualModal("ingreso"),
+									className: `${canRegisterExpense ? "" : "col-span-2"} text-xs font-semibold text-sky-400 hover:text-sky-300 flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-slate-900/70 hover:bg-slate-900 border border-slate-800 transition-colors cursor-pointer`,
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(PenLine, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Manual rápido" })]
+								})]
+							})]
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "w-full mt-3 bg-slate-900/70 border border-slate-800 rounded-xl p-2.5",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+								className: "flex items-center justify-between mb-1.5",
+								children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+									className: "text-[10px] font-bold text-slate-400 tracking-wider uppercase flex items-center gap-1",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Sparkles, { className: "w-3 h-3 text-sky-400" }), "Ejemplos rápidos:"]
+								})
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "flex flex-wrap gap-1.5",
+								children: [
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+										type: "button",
+										onClick: () => handleQuickPhrase("Cobré 80 soles mantenimiento y cambio de pasta térmica laptop HP"),
+										className: "text-left text-[10px] bg-slate-800/90 hover:bg-slate-800 text-slate-300 px-2 py-1 rounded-lg border border-slate-700/60 cursor-pointer",
+										children: "\"Mantenimiento 80 soles\""
+									}),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+										type: "button",
+										onClick: () => handleQuickPhrase("Venta de SSD 480GB 150 soles con Yape"),
+										className: "text-left text-[10px] bg-slate-800/90 hover:bg-slate-800 text-slate-300 px-2 py-1 rounded-lg border border-slate-700/60 cursor-pointer",
+										children: "\"Venta SSD 150 Yape\""
+									}),
+									canRegisterExpense && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+										type: "button",
+										onClick: () => handleQuickPhrase("Compra de repuestos 200 soles"),
+										className: "text-left text-[10px] bg-rose-950/60 hover:bg-rose-900/70 text-rose-300 px-2 py-1 rounded-lg border border-rose-800/50 cursor-pointer",
+										children: "\"Compra 200 soles\""
+									})
+								]
 							})]
 						})
 					]
@@ -56338,14 +57220,39 @@ var VoiceRecorder = ({ currentUser, currency, onSaveTransaction, onOpenManualMod
 	});
 };
 // src/components/QuickManualModal.tsx
-var QuickManualModal = ({ currentUser, currency, isOpen, onClose, onSave }) => {
-	const [tipo, setTipo] = (0, import_react.useState)("ingreso");
+var EXPENSE_CATEGORIES = [
+	"Mercadería",
+	"Personal",
+	"Servicios",
+	"Otros"
+];
+var FUND_SOURCES = [
+	"Caja del turno",
+	"Yape",
+	"Banco",
+	"Bolsillo"
+];
+var QuickManualModal = ({ currentUser, currency, isOpen, defaultType = "ingreso", canRegisterExpense = true, onClose, onSave }) => {
+	const [tipo, setTipo] = (0, import_react.useState)(defaultType === "egreso" && canRegisterExpense ? "egreso" : "ingreso");
 	const [monto, setMonto] = (0, import_react.useState)("");
 	const [concepto, setConcepto] = (0, import_react.useState)("");
 	const [categoria, setCategoria] = (0, import_react.useState)("Servicio Técnico");
+	const [egresoCategoria, setEgresoCategoria] = (0, import_react.useState)("Mercadería");
+	const [origenFondos, setOrigenFondos] = (0, import_react.useState)("Caja del turno");
 	const [metodoPago, setMetodoPago] = (0, import_react.useState)("Efectivo");
 	const [cliente, setCliente] = (0, import_react.useState)("");
+	const [nota, setNota] = (0, import_react.useState)("");
 	const [errorMsg, setErrorMsg] = (0, import_react.useState)(null);
+	(0, import_react.useEffect)(() => {
+		if (isOpen) {
+			setTipo(defaultType === "egreso" && canRegisterExpense ? "egreso" : "ingreso");
+			setErrorMsg(null);
+		}
+	}, [
+		isOpen,
+		defaultType,
+		canRegisterExpense
+	]);
 	if (!isOpen) return null;
 	const handleSubmit = (e) => {
 		e.preventDefault();
@@ -56360,17 +57267,23 @@ var QuickManualModal = ({ currentUser, currency, isOpen, onClose, onSave }) => {
 		triggerHaptic(80);
 		onSave({
 			tipo,
-			concepto: concepto.trim() || (tipo === "ingreso" ? "Servicio de Cómputo" : "Gasto operativo"),
+			concepto: concepto.trim() || (tipo === "ingreso" ? "Servicio / Venta" : `Egreso - ${egresoCategoria}`),
 			monto: val,
-			categoria,
+			categoria: tipo === "egreso" ? egresoCategoria : categoria,
 			metodoPago,
 			cliente: cliente.trim() || void 0,
 			tecnicoId: currentUser.id,
-			tecnicoNombre: currentUser.name
+			tecnicoNombre: currentUser.name,
+			...tipo === "egreso" ? {
+				egresoCategoria,
+				origenFondos,
+				...nota.trim() ? { nota: nota.trim() } : {}
+			} : nota.trim() ? { nota: nota.trim() } : {}
 		});
 		setMonto("");
 		setConcepto("");
 		setCliente("");
+		setNota("");
 		onClose();
 	};
 	const addMonto = (delta) => {
@@ -56403,16 +57316,18 @@ var QuickManualModal = ({ currentUser, currency, isOpen, onClose, onSave }) => {
 								setTipo("ingreso");
 								triggerHaptic(30);
 							},
-							className: `py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${tipo === "ingreso" ? "bg-emerald-600 text-white shadow-md" : "text-slate-400 hover:text-white"}`,
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ArrowDownRight, { className: "w-4 h-4" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "INGRESO (Venta / Servicio)" })]
+							className: `py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${tipo === "ingreso" ? "bg-emerald-600 text-white shadow-md" : "text-slate-400 hover:text-white"}`,
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ArrowDownRight, { className: "w-4 h-4" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "INGRESO" })]
 						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 							type: "button",
+							disabled: !canRegisterExpense,
 							onClick: () => {
+								if (!canRegisterExpense) return;
 								setTipo("egreso");
 								triggerHaptic(30);
 							},
-							className: `py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${tipo === "egreso" ? "bg-rose-600 text-white shadow-md" : "text-slate-400 hover:text-white"}`,
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ArrowUpRight, { className: "w-4 h-4" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "EGRESO (Gasto / Compra)" })]
+							className: `py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${!canRegisterExpense ? "opacity-40 cursor-not-allowed text-slate-500" : tipo === "egreso" ? "bg-gradient-to-r from-rose-600 to-orange-600 text-white shadow-md cursor-pointer" : "text-slate-400 hover:text-white cursor-pointer"}`,
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ArrowUpRight, { className: "w-4 h-4" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "EGRESO" })]
 						})]
 					}),
 					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [
@@ -56528,6 +57443,40 @@ var QuickManualModal = ({ currentUser, currency, isOpen, onClose, onSave }) => {
 						placeholder: "Ej. Cambio de pantalla laptop Lenovo",
 						className: "w-full bg-slate-950 text-white border border-slate-800 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-sky-500 font-medium"
 					})] }),
+					tipo === "egreso" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
+						className: "text-[11px] font-bold text-orange-400 uppercase tracking-wider block mb-1",
+						children: "Categoría del Egreso"
+					}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+						className: "grid grid-cols-4 gap-1.5",
+						children: EXPENSE_CATEGORIES.map((ec) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+							type: "button",
+							onClick: () => setEgresoCategoria(ec),
+							className: `py-1.5 text-[10px] font-bold rounded-lg border truncate cursor-pointer ${egresoCategoria === ec ? "bg-orange-600 text-white border-orange-500" : "bg-slate-950 text-slate-400 border-slate-800"}`,
+							children: ec
+						}, ec))
+					})] }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
+						className: "text-[11px] font-bold text-rose-400 uppercase tracking-wider block mb-1",
+						children: "Origen de Fondos"
+					}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+						className: "grid grid-cols-4 gap-1.5",
+						children: FUND_SOURCES.map((fs) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+							type: "button",
+							onClick: () => setOrigenFondos(fs),
+							className: `py-1.5 text-[10px] font-bold rounded-lg border truncate cursor-pointer ${origenFondos === fs ? "bg-rose-600 text-white border-rose-500" : "bg-slate-950 text-slate-400 border-slate-800"}`,
+							children: fs
+						}, fs))
+					})] })] }),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
+						className: "text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-1",
+						children: "Nota opcional"
+					}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+						type: "text",
+						maxLength: 300,
+						value: nota,
+						onChange: (e) => setNota(e.target.value),
+						placeholder: "Proveedor, comprobante u observación breve",
+						className: "w-full bg-slate-950 text-slate-200 border border-slate-800 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-sky-500"
+					})] }),
 					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
 						className: "text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-1",
 						children: "Método de Pago"
@@ -56541,7 +57490,7 @@ var QuickManualModal = ({ currentUser, currency, isOpen, onClose, onSave }) => {
 						].map((pm) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 							type: "button",
 							onClick: () => setMetodoPago(pm),
-							className: `py-1.5 text-[10px] font-semibold rounded-lg border truncate transition-all ${metodoPago === pm ? "bg-sky-600 text-white border-sky-500 shadow" : "bg-slate-950 text-slate-400 border-slate-800"}`,
+							className: `py-1.5 text-[10px] font-semibold rounded-lg border truncate transition-all cursor-pointer ${metodoPago === pm ? "bg-sky-600 text-white border-sky-500 shadow" : "bg-slate-950 text-slate-400 border-slate-800"}`,
 							children: pm
 						}, pm))
 					})] }),
@@ -76009,7 +76958,7 @@ function le() {
 	}, t.allowFsRead = void 0, t.loadImageFile = t.loadFile;
 }(E.API), function(e) {
 	function r() {
-		return (i.html2canvas ? Promise.resolve(i.html2canvas) : __vitePreload(() => import("./html2canvas-DPesakW2.js").then((m) => /* @__PURE__ */ __toESM(m.default)), [])).catch(function(t) {
+		return (i.html2canvas ? Promise.resolve(i.html2canvas) : __vitePreload(() => import("./html2canvas-D0p7o88u.js").then((m) => /* @__PURE__ */ __toESM(m.default)), [])).catch(function(t) {
 			return Promise.reject(/* @__PURE__ */ new Error("Could not load html2canvas: " + t));
 		}).then(function(t) {
 			return t.default ? t.default : t;
@@ -77176,7 +78125,7 @@ function le() {
 		ignoreAnimation: !0,
 		ignoreDimensions: !0
 	}, d = this;
-	return (i.canvg ? Promise.resolve(i.canvg) : __vitePreload(() => import("./index.es-CvMfuLWk.js"), [])).catch(function(t) {
+	return (i.canvg ? Promise.resolve(i.canvg) : __vitePreload(() => import("./index.es-D9nokRmQ.js"), [])).catch(function(t) {
 		return Promise.reject(/* @__PURE__ */ new Error("Could not load canvg: " + t));
 	}).then(function(t) {
 		return t.default ? t.default : t;
@@ -80370,14 +81319,472 @@ E.API.PDFObject = function() {
 		return "" + r;
 	}, e;
 }();
+var DEFAULT_ABANDONO_TEMPLATE = "IMPORTANTE: En {nombre_negocio}, una vez notificado el diagnóstico o trabajo terminado vía teléfono/WhatsApp, el cliente dispone de un plazo máximo de {dias_abandono} días calendario para recoger su artículo. Transcurridos {dias_abandono} días sin ser retirado, el negocio no se responsabiliza por pérdidas, daños ni costos de almacenaje.";
+var RUBRO_PRESETS = [
+	{
+		id: "computo",
+		shortName: "Cómputo e Impresoras",
+		name: "Cómputo, laptops e impresoras",
+		itemLabel: "Equipo recibido",
+		deviceTypes: [
+			"Laptop",
+			"Impresora",
+			"PC / CPU",
+			"Monitor / Otro",
+			"Celular / Tablet",
+			"TV / Electro"
+		],
+		dynamicFields: [
+			{
+				key: "serie",
+				label: "N° Serie",
+				placeholder: "Ej. SN-8F29A"
+			},
+			{
+				key: "placa",
+				label: "Placa / Mainboard",
+				placeholder: "Ej. LA-J123P"
+			},
+			{
+				key: "cargador",
+				label: "Cargador",
+				placeholder: "Original / Genérico / No"
+			},
+			{
+				key: "contador",
+				label: "Cabezal / Contador",
+				placeholder: "Ej. 14,500 páginas"
+			}
+		],
+		quickAccessories: [
+			"Cargador",
+			"Batería",
+			"Funda/Mochila",
+			"Cable poder",
+			"Cable USB",
+			"Sin accesorios"
+		],
+		defaultDiasAbandono: 30,
+		defaultClauseTemplate: DEFAULT_ABANDONO_TEMPLATE
+	},
+	{
+		id: "celulares",
+		shortName: "Celulares y Consolas",
+		name: "Celulares, tablets y consolas",
+		itemLabel: "Dispositivo",
+		deviceTypes: [
+			"Celular",
+			"Tablet",
+			"Consola",
+			"Control / Mando",
+			"Smartwatch",
+			"Otro"
+		],
+		dynamicFields: [
+			{
+				key: "imei",
+				label: "IMEI / Serie",
+				placeholder: "Ej. 3589..."
+			},
+			{
+				key: "bateria",
+				label: "Batería / Salud",
+				placeholder: "Ej. 82% / Hinchada"
+			},
+			{
+				key: "checklist",
+				label: "Checklist rápido",
+				placeholder: "Pantalla, cámara, carga, audio"
+			},
+			{
+				key: "chip_sd",
+				label: "Chip / MicroSD",
+				placeholder: "Retirado / Incluido"
+			}
+		],
+		quickAccessories: [
+			"Cargador",
+			"Cable USB",
+			"Funda",
+			"Chip",
+			"MicroSD",
+			"Sin accesorios"
+		],
+		defaultDiasAbandono: 30,
+		defaultClauseTemplate: DEFAULT_ABANDONO_TEMPLATE
+	},
+	{
+		id: "electrodomesticos",
+		shortName: "Electrodomésticos",
+		name: "Electrodomésticos y línea blanca",
+		itemLabel: "Artefacto",
+		deviceTypes: [
+			"Lavadora",
+			"Refrigeradora",
+			"TV / Smart TV",
+			"Microondas",
+			"Cocina",
+			"Otro Electro"
+		],
+		dynamicFields: [
+			{
+				key: "marca_modelo",
+				label: "Marca / Modelo",
+				placeholder: "Ej. LG Inverter 12kg"
+			},
+			{
+				key: "tarjeta_sensor",
+				label: "Tarjeta / Sensor",
+				placeholder: "Estado inicial o código error"
+			},
+			{
+				key: "modalidad",
+				label: "Visita o taller",
+				placeholder: "En taller / Visita domicilio"
+			},
+			{
+				key: "golpes",
+				label: "Golpes / Estética",
+				placeholder: "Sin golpes / Rayón lateral"
+			}
+		],
+		quickAccessories: [
+			"Control remoto",
+			"Base/Soporte",
+			"Manguera",
+			"Cable poder",
+			"Sin accesorios"
+		],
+		defaultDiasAbandono: 30,
+		defaultClauseTemplate: DEFAULT_ABANDONO_TEMPLATE
+	},
+	{
+		id: "mecanica",
+		shortName: "Mecánica y Motos",
+		name: "Talleres mecánicos, motos y bicicletas",
+		itemLabel: "Vehículo",
+		deviceTypes: [
+			"Auto / Camioneta",
+			"Moto",
+			"Bicicleta",
+			"Scooter",
+			"Mototaxi",
+			"Otro"
+		],
+		dynamicFields: [
+			{
+				key: "placa_chasis",
+				label: "Placa / Chasis",
+				placeholder: "Ej. ABC-123"
+			},
+			{
+				key: "kilometraje",
+				label: "Kilometraje",
+				placeholder: "Ej. 42,300 km"
+			},
+			{
+				key: "combustible",
+				label: "Combustible",
+				placeholder: "1/4 · 1/2 · 3/4 · Lleno"
+			},
+			{
+				key: "observacion_carroceria",
+				label: "Estado carrocería",
+				placeholder: "Rayones, abolladuras, espejos"
+			}
+		],
+		quickAccessories: [
+			"Llaves",
+			"Casco",
+			"SOAT/Tarjeta",
+			"Herramientas",
+			"Cargador",
+			"Ninguno"
+		],
+		defaultDiasAbandono: 15,
+		defaultClauseTemplate: "IMPORTANTE: En {nombre_negocio}, una vez notificada la finalización del servicio, el cliente tiene {dias_abandono} días calendario para retirar su vehículo. Vencido el plazo de {dias_abandono} días, se podrá aplicar tarifa de cochera diaria o deslinde de custodia conforme a ley."
+	},
+	{
+		id: "joyeria_optica",
+		shortName: "Joyería y Óptica",
+		name: "Relojería, joyería y ópticas",
+		itemLabel: "Pieza / Lentes",
+		deviceTypes: [
+			"Reloj",
+			"Anillo / Aro",
+			"Cadena / Pulsera",
+			"Lentes / Montura",
+			"Lente de contacto",
+			"Otro"
+		],
+		dynamicFields: [
+			{
+				key: "valor_custodia",
+				label: "Custodia alto valor",
+				placeholder: "Sí / Descripción breve"
+			},
+			{
+				key: "peso_quilates",
+				label: "Peso / Quilates",
+				placeholder: "Ej. 4.2g / 18k"
+			},
+			{
+				key: "medida_receta",
+				label: "Medida / Receta",
+				placeholder: "Ej. OD -1.25 / OI -1.00"
+			},
+			{
+				key: "material",
+				label: "Material / Piedras",
+				placeholder: "Oro, plata, acero, cristal"
+			}
+		],
+		quickAccessories: [
+			"Estuche",
+			"Receta física",
+			"Paño",
+			"Eslabones extra",
+			"Sin accesorios"
+		],
+		defaultDiasAbandono: 60,
+		defaultClauseTemplate: "IMPORTANTE: En {nombre_negocio}, toda pieza o lente de custodia tiene un plazo máximo de {dias_abandono} días calendario desde el aviso de entrega. Transcurridos {dias_abandono} días, la custodia quedará sujeta a las políticas internas de resguardo del establecimiento."
+	},
+	{
+		id: "imprenta",
+		shortName: "Imprenta y Plotters",
+		name: "Imprentas, plotters y acabados",
+		itemLabel: "Trabajo gráfico",
+		deviceTypes: [
+			"Banner / Vinil",
+			"Tarjetas / Volantes",
+			"Plotter / Plano",
+			"Sublimado",
+			"Empastado",
+			"Otro"
+		],
+		dynamicFields: [
+			{
+				key: "medidas",
+				label: "Medidas",
+				placeholder: "Ej. 1.20m x 0.80m"
+			},
+			{
+				key: "tiraje",
+				label: "Tiraje / Cantidad",
+				placeholder: "Ej. 1,000 unidades"
+			},
+			{
+				key: "archivo_muestra",
+				label: "Archivo / Muestra",
+				placeholder: "PDF aprobado / WhatsApp"
+			},
+			{
+				key: "fecha_entrega",
+				label: "Entrega acordada",
+				placeholder: "Ej. Mañana 5:00 pm"
+			}
+		],
+		quickAccessories: [
+			"Muestra física",
+			"USB",
+			"Diseño aprobado",
+			"Tubo protector",
+			"Ninguno"
+		],
+		defaultDiasAbandono: 30,
+		defaultClauseTemplate: DEFAULT_ABANDONO_TEMPLATE
+	},
+	{
+		id: "instrumentos",
+		shortName: "Instrumentos y Audio",
+		name: "Instrumentos musicales y audio",
+		itemLabel: "Instrumento / Equipo",
+		deviceTypes: [
+			"Guitarra / Bajo",
+			"Teclado / Piano",
+			"Amplificador",
+			"Consola Audio",
+			"Parlante",
+			"Otro"
+		],
+		dynamicFields: [
+			{
+				key: "serie",
+				label: "N° Serie",
+				placeholder: "Ej. MX2109..."
+			},
+			{
+				key: "estuche",
+				label: "Estuche / Funda",
+				placeholder: "Rígido / Funda / No"
+			},
+			{
+				key: "calibracion",
+				label: "Calibración / Afinación",
+				placeholder: "Estándar / Drop D / Revisión"
+			}
+		],
+		quickAccessories: [
+			"Estuche rígido",
+			"Funda",
+			"Correa",
+			"Cable plug",
+			"Transformador",
+			"Sin accesorios"
+		],
+		defaultDiasAbandono: 30,
+		defaultClauseTemplate: DEFAULT_ABANDONO_TEMPLATE
+	},
+	{
+		id: "lavanderia",
+		shortName: "Lavandería",
+		name: "Lavanderías y tintorerías",
+		itemLabel: "Lote de prendas",
+		deviceTypes: [
+			"Ropa por kilo",
+			"Terno / Saco",
+			"Edredón / Frazada",
+			"Zapatillas",
+			"Cortinas",
+			"Otro"
+		],
+		dynamicFields: [
+			{
+				key: "conteo_prendas",
+				label: "Conteo de prendas",
+				placeholder: "Ej. 12 prendas"
+			},
+			{
+				key: "manchas_previas",
+				label: "Manchas previas",
+				placeholder: "Cuello, vino, grasa, ninguna"
+			},
+			{
+				key: "bolsa",
+				label: "Bolsa / Identificador",
+				placeholder: "Bolsa azul #4"
+			}
+		],
+		quickAccessories: [
+			"Bolsa propia",
+			"Colgador",
+			"Funda",
+			"Cinturón",
+			"Ninguno"
+		],
+		defaultDiasAbandono: 30,
+		defaultClauseTemplate: "IMPORTANTE: En {nombre_negocio}, las prendas listas para entrega deben retirarse dentro de los {dias_abandono} días calendario posteriores al aviso. Transcurridos {dias_abandono} días, el establecimiento no se responsabiliza por deterioro o extravío."
+	},
+	{
+		id: "calzado",
+		shortName: "Calzado y Cuero",
+		name: "Clínicas de calzado y talabartería",
+		itemLabel: "Par / Artículo",
+		deviceTypes: [
+			"Zapatillas",
+			"Zapatos",
+			"Botas",
+			"Cartera / Bolso",
+			"Correa / Casaca",
+			"Otro"
+		],
+		dynamicFields: [
+			{
+				key: "par_estado",
+				label: "Par Izq / Der",
+				placeholder: "Ambos pares / Solo derecho"
+			},
+			{
+				key: "tipo_suela",
+				label: "Tipo de suela",
+				placeholder: "Caucho / Cuero / Eva"
+			},
+			{
+				key: "insumos",
+				label: "Insumos / Color",
+				placeholder: "Pegamento, hilo negro, tintura"
+			}
+		],
+		quickAccessories: [
+			"Pasadores",
+			"Plantillas",
+			"Caja",
+			"Bolsa",
+			"Ninguno"
+		],
+		defaultDiasAbandono: 30,
+		defaultClauseTemplate: DEFAULT_ABANDONO_TEMPLATE
+	},
+	{
+		id: "alquiler",
+		shortName: "Alquiler con Garantía",
+		name: "Alquiler con garantía de herramientas o equipos",
+		itemLabel: "Equipo alquilado",
+		deviceTypes: [
+			"Taladro / Rotomartillo",
+			"Andamio / Escalera",
+			"Generador",
+			"Proyector",
+			"Sonido",
+			"Otro"
+		],
+		dynamicFields: [
+			{
+				key: "garantia",
+				label: "Garantía dejada",
+				placeholder: "DNI / S/ 200 efectivo"
+			},
+			{
+				key: "acta_inspeccion",
+				label: "Acta de inspección",
+				placeholder: "Probado operativo OK"
+			},
+			{
+				key: "devolucion",
+				label: "Fecha devolución",
+				placeholder: "Ej. 28/12 6:00 pm"
+			}
+		],
+		quickAccessories: [
+			"Maletín",
+			"Batería",
+			"Cargador",
+			"Brocas/Discos",
+			"Cables",
+			"Completo"
+		],
+		defaultDiasAbandono: 15,
+		defaultClauseTemplate: "ACTA: En {nombre_negocio}, el cliente recibe el equipo verificado y operativo. El plazo máximo de devolución o regularización es de {dias_abandono} días según acuerdo; retrasos adicionales generan cargos y ejecución de garantía."
+	}
+];
+function getRubroPreset(id) {
+	return RUBRO_PRESETS.find((p) => p.id === id) || RUBRO_PRESETS[0];
+}
+function resolveLegalClause(local) {
+	const preset = getRubroPreset(local?.rubroPreset);
+	const rawDays = Number(local?.diasAbandono);
+	const diasAbandono = Number.isFinite(rawDays) && rawDays >= 1 && rawDays <= 365 ? Math.round(rawDays) : preset.defaultDiasAbandono || 30;
+	const storeName = (local?.name || "Nuestro Taller").trim();
+	const resolvedBase = ((local?.clausulaAbandono || "").trim() || (local?.customOrderText || "").trim() || preset.defaultClauseTemplate || "IMPORTANTE: En {nombre_negocio}, una vez notificado el diagnóstico o trabajo terminado vía teléfono/WhatsApp, el cliente dispone de un plazo máximo de {dias_abandono} días calendario para recoger su artículo. Transcurridos {dias_abandono} días sin ser retirado, el negocio no se responsabiliza por pérdidas, daños ni costos de almacenaje.").replace(/\{nombre_negocio\}/gi, storeName).replace(/\{dias_abandono\}/gi, String(diasAbandono));
+	const fallbackCore = `Transcurridos ${diasAbandono} días desde la notificación de recojo sin ser retirado, ${storeName} no se responsabiliza por pérdidas, daños ni costos de almacenaje.`;
+	return {
+		diasAbandono,
+		text: resolvedBase.replace(/\{clausula_abandono\}/gi, fallbackCore).trim()
+	};
+}
 // src/utils/orderPdfGenerator.ts
 var MANDATORY_LEGAL_TEXT = "IMPORTANTE: Una vez notificado el diagnóstico o la reparación vía teléfono/WhatsApp, el cliente tiene un plazo máximo de 30 días calendario para recoger su equipo. Pasado este tiempo, el taller no se responsabiliza por el equipo dejado, ni por daños, extravíos o almacenaje.";
 function isMobileDevice() {
 	if (typeof navigator === "undefined") return false;
 	return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
 }
-function generateServiceOrderPDFDoc(order, currency = "S/", storeName = "TecniControl 360", customOrderText) {
-	const legalText = (customOrderText || "").trim() || "IMPORTANTE: Una vez notificado el diagnóstico o la reparación vía teléfono/WhatsApp, el cliente tiene un plazo máximo de 30 días calendario para recoger su equipo. Pasado este tiempo, el taller no se responsabiliza por el equipo dejado, ni por daños, extravíos o almacenaje.";
+function generateServiceOrderPDFDoc(order, currency = "S/", storeName = "TecniControl 360", customOrderText, localConfig) {
+	const effectiveLocal = {
+		...localConfig,
+		name: localConfig?.name || storeName,
+		customOrderText: customOrderText ?? localConfig?.customOrderText
+	};
+	const resolvedClause = (order.clausulaAbandonoSnapshot || "").trim() || resolveLegalClause(effectiveLocal).text || "IMPORTANTE: Una vez notificado el diagnóstico o la reparación vía teléfono/WhatsApp, el cliente tiene un plazo máximo de 30 días calendario para recoger su equipo. Pasado este tiempo, el taller no se responsabiliza por el equipo dejado, ni por daños, extravíos o almacenaje.";
 	const doc = new E({
 		orientation: "portrait",
 		unit: "mm",
@@ -80388,16 +81795,17 @@ function generateServiceOrderPDFDoc(order, currency = "S/", storeName = "TecniCo
 	const contentWidth = pageWidth - 20;
 	let y = 12;
 	doc.setFillColor(2, 132, 199);
-	doc.roundedRect(margin, y, contentWidth, 20, 3, 3, "F");
+	doc.roundedRect(margin, y, contentWidth, 21, 3, 3, "F");
 	doc.setTextColor(255, 255, 255);
 	doc.setFont("helvetica", "bold");
-	doc.setFontSize(14.5);
-	doc.text((storeName || "TECNICONTROL 360").toUpperCase().slice(0, 24), 15, y + 8);
+	doc.setFontSize(14);
+	doc.text((storeName || "TECNICONTROL 360").toUpperCase().slice(0, 26), 15, y + 7.5);
 	doc.setFont("helvetica", "normal");
-	doc.setFontSize(8);
-	doc.text("Servicio Tecnico Especializado y Ventas", 15, y + 14);
+	doc.setFontSize(7.6);
+	const subParts = [localConfig?.direccion ? localConfig.direccion.slice(0, 34) : "Servicio Tecnico y Atencion", localConfig?.telefono ? `Tel: ${localConfig.telefono}` : ""].filter(Boolean).join(" · ");
+	doc.text(subParts, 15, y + 13.5);
 	doc.setFont("helvetica", "bold");
-	doc.setFontSize(12);
+	doc.setFontSize(11.5);
 	doc.text("ORDEN DE INGRESO", pageWidth - margin - 5, y + 8, { align: "right" });
 	doc.setFontSize(11);
 	doc.text(`N° ${order.code}`, pageWidth - margin - 5, y + 15, { align: "right" });
@@ -80429,22 +81837,38 @@ function generateServiceOrderPDFDoc(order, currency = "S/", storeName = "TecniCo
 	doc.setFontSize(9);
 	doc.text(`Celular / WhatsApp: ${order.clienteTelefono || "No especificado"}`, 14, y + 16);
 	y += 23;
+	const dynamicSummary = Object.entries(order.camposDinamicos || {}).filter(([, v]) => typeof v === "string" && v.trim().length > 0).map(([k, v]) => `${k.replace(/_/g, " ")}: ${v.trim()}`).join(" | ");
+	const extraHeight = (dynamicSummary ? 5 : 0) + (order.claveObservacion ? 4.5 : 0);
 	doc.setFillColor(241, 245, 249);
-	doc.roundedRect(margin, y, contentWidth, 24, 2, 2, "F");
+	doc.roundedRect(margin, y, contentWidth, 24 + extraHeight, 2, 2, "F");
 	doc.setTextColor(2, 132, 199);
 	doc.setFont("helvetica", "bold");
 	doc.setFontSize(9);
-	doc.text("EQUIPO RECIBIDO EN TALLER", 14, y + 5.5);
+	doc.text("ITEM / EQUIPO RECIBIDO", 14, y + 5.5);
 	doc.setTextColor(20, 20, 20);
 	doc.setFontSize(9.5);
-	doc.text(`Tipo de Equipo: ${order.tipoEquipo}`, 14, y + 11.5);
+	doc.text(`Tipo: ${order.tipoEquipo}`, 14, y + 11.5);
 	doc.setFont("helvetica", "normal");
-	doc.setFontSize(9);
-	const modelLines = doc.splitTextToSize(`Marca / Modelo / Serie: ${order.equipoModelo || order.tipoEquipo}`, contentWidth - 8);
+	doc.setFontSize(8.8);
+	const modelLines = doc.splitTextToSize(`Marca / Modelo / Ref.: ${order.equipoModelo || order.tipoEquipo}`, contentWidth - 8);
 	doc.text(modelLines[0], 14, y + 16.5);
-	const accLines = doc.splitTextToSize(`Accesorios que deja: ${order.accesorios || "Sin accesorios"}`, contentWidth - 8);
-	doc.text(accLines[0], 14, y + 21.5);
-	y += 29;
+	const accLines = doc.splitTextToSize(`Accesorios: ${order.accesorios || "Sin accesorios"}`, contentWidth - 8);
+	doc.text(accLines[0], 14, y + 21.2);
+	let nextItemY = y + 25.8;
+	if (dynamicSummary) {
+		doc.setFontSize(7.6);
+		doc.setTextColor(71, 85, 105);
+		const dynLines = doc.splitTextToSize(dynamicSummary, contentWidth - 8);
+		doc.text(dynLines[0], 14, nextItemY);
+		nextItemY += 4.5;
+	}
+	if (order.claveObservacion) {
+		doc.setFontSize(7.6);
+		doc.setTextColor(180, 83, 9);
+		const noteLines = doc.splitTextToSize(`Clave/Obs.: ${order.claveObservacion}`, contentWidth - 8);
+		doc.text(noteLines[0], 14, nextItemY);
+	}
+	y += 29 + extraHeight;
 	doc.setTextColor(2, 132, 199);
 	doc.setFont("helvetica", "bold");
 	doc.setFontSize(9);
@@ -80476,7 +81900,7 @@ function generateServiceOrderPDFDoc(order, currency = "S/", storeName = "TecniCo
 	y += 20;
 	doc.setFont("helvetica", "bold");
 	doc.setFontSize(7.4);
-	const legalLines = doc.splitTextToSize(legalText, contentWidth - 8);
+	const legalLines = doc.splitTextToSize(resolvedClause, contentWidth - 8);
 	const legalBoxHeight = legalLines.length * 3.5 + 6;
 	doc.setFillColor(254, 242, 242);
 	doc.setDrawColor(239, 68, 68);
@@ -80512,20 +81936,27 @@ async function saveOrSharePDFDocument(doc, fileName, shareTitle, shareText) {
 	}
 	return "downloaded";
 }
-function downloadServiceOrderPDF(order, currency = "S/", storeName = "TecniControl 360", customOrderText) {
-	saveOrSharePDFDocument(generateServiceOrderPDFDoc(order, currency, storeName, customOrderText), getOrderPDFFileName(order), `Orden de Ingreso ${order.code} - ${storeName}`, buildServiceOrderWhatsAppText(order, currency, storeName, customOrderText));
+function downloadServiceOrderPDF(order, currency = "S/", storeName = "TecniControl 360", customOrderText, localConfig) {
+	saveOrSharePDFDocument(generateServiceOrderPDFDoc(order, currency, storeName, customOrderText, localConfig), getOrderPDFFileName(order), `Orden de Ingreso ${order.code} - ${storeName}`, buildServiceOrderWhatsAppText(order, currency, storeName, customOrderText, localConfig));
 }
-function buildServiceOrderWhatsAppText(order, currency = "S/", storeName = "TecniControl 360", customOrderText) {
+function buildServiceOrderWhatsAppText(order, currency = "S/", storeName = "TecniControl 360", customOrderText, localConfig) {
 	const costo = Number(order.costoEstimado) || 0;
 	const adelanto = Number(order.adelanto) || 0;
 	const saldo = Math.max(0, costo - adelanto);
-	const legalText = (customOrderText || "").trim() || "IMPORTANTE: Una vez notificado el diagnóstico o la reparación vía teléfono/WhatsApp, el cliente tiene un plazo máximo de 30 días calendario para recoger su equipo. Pasado este tiempo, el taller no se responsabiliza por el equipo dejado, ni por daños, extravíos o almacenaje.";
-	return `📋 *${(storeName || "TECNICONTROL 360").toUpperCase()} - ORDEN DE INGRESO ${order.code}*\n📅 *Fecha:* ${order.fecha} · ${order.hora}\n👤 *Cliente:* ${order.cliente}\n` + (order.clienteTelefono ? `📱 *Celular:* ${order.clienteTelefono}\n` : "") + `💻 *Equipo Recibido:* ${order.tipoEquipo} - ${order.equipoModelo}\n🔌 *Accesorios:* ${order.accesorios || "Sin accesorios"}\n🔍 *Falla / Diagnóstico:* ${order.diagnostico}\n💰 *Presupuesto:* ${costo > 0 ? `${currency} ${costo.toFixed(2)}` : "Por confirmar"}` + (adelanto > 0 ? ` (Adelanto: ${currency} ${adelanto.toFixed(2)} | Saldo: ${currency} ${saldo.toFixed(2)})` : "") + `\n👷 *Recibido por:* ${order.tecnicoNombre}\n\n⚠️ *${legalText}*`;
+	const effectiveLocal = {
+		...localConfig,
+		name: localConfig?.name || storeName,
+		customOrderText: customOrderText ?? localConfig?.customOrderText
+	};
+	const resolvedClause = (order.clausulaAbandonoSnapshot || "").trim() || resolveLegalClause(effectiveLocal).text || "IMPORTANTE: Una vez notificado el diagnóstico o la reparación vía teléfono/WhatsApp, el cliente tiene un plazo máximo de 30 días calendario para recoger su equipo. Pasado este tiempo, el taller no se responsabiliza por el equipo dejado, ni por daños, extravíos o almacenaje.";
+	const dynamicEntries = Object.entries(order.camposDinamicos || {}).filter(([, v]) => typeof v === "string" && v.trim().length > 0);
+	const dynamicBlock = dynamicEntries.length > 0 ? dynamicEntries.map(([k, v]) => `• *${k.replace(/_/g, " ")}:* ${v.trim()}`).join("\n") + "\n" : "";
+	return `📋 *${(storeName || "TECNICONTROL 360").toUpperCase()} - ORDEN ${order.code}*\n` + (localConfig?.direccion ? `📍 ${localConfig.direccion}\n` : "") + (localConfig?.telefono ? `☎️ *Contacto:* ${localConfig.telefono}\n` : "") + `📅 *Fecha:* ${order.fecha} · ${order.hora}\n👤 *Cliente:* ${order.cliente}\n` + (order.clienteTelefono ? `📱 *Celular:* ${order.clienteTelefono}\n` : "") + `🛠️ *Equipo / Ítem:* ${order.tipoEquipo} - ${order.equipoModelo}\n` + dynamicBlock + `🔌 *Accesorios:* ${order.accesorios || "Sin accesorios"}\n🔍 *Diagnóstico / Falla:* ${order.diagnostico}\n` + (order.claveObservacion ? `🔑 *Clave / Obs.:* ${order.claveObservacion}\n` : "") + `💰 *Presupuesto:* ${costo > 0 ? `${currency} ${costo.toFixed(2)}` : "Por confirmar"}` + (adelanto > 0 ? ` (Adelanto: ${currency} ${adelanto.toFixed(2)} | Saldo: ${currency} ${saldo.toFixed(2)})` : "") + `\n👷 *Recibido por:* ${order.tecnicoNombre}\n\n⚠️ *${resolvedClause}*`;
 }
-function buildServiceOrderWhatsAppUrl(order, currency = "S/", storeName = "TecniControl 360", customOrderText) {
+function buildServiceOrderWhatsAppUrl(order, currency = "S/", storeName = "TecniControl 360", customOrderText, localConfig) {
 	const cleanPhone = (order.clienteTelefono || "").replace(/\D/g, "");
 	const phoneWithCountry = cleanPhone.length === 9 ? `51${cleanPhone}` : cleanPhone;
-	const text = buildServiceOrderWhatsAppText(order, currency, storeName, customOrderText);
+	const text = buildServiceOrderWhatsAppText(order, currency, storeName, customOrderText, localConfig);
 	return phoneWithCountry ? `https://wa.me/${phoneWithCountry}?text=${encodeURIComponent(text)}` : `https://wa.me/?text=${encodeURIComponent(text)}`;
 }
 function openExternalLinkSafely(url) {
@@ -80537,11 +81968,11 @@ function openExternalLinkSafely(url) {
 	a.click();
 	document.body.removeChild(a);
 }
-function openServiceOrderWhatsApp(order, currency = "S/", storeName = "TecniControl 360", customOrderText) {
-	openExternalLinkSafely(buildServiceOrderWhatsAppUrl(order, currency, storeName, customOrderText));
+function openServiceOrderWhatsApp(order, currency = "S/", storeName = "TecniControl 360", customOrderText, localConfig) {
+	openExternalLinkSafely(buildServiceOrderWhatsAppUrl(order, currency, storeName, customOrderText, localConfig));
 }
-async function shareServiceOrderPDF(order, currency = "S/", storeName = "TecniControl 360", customOrderText) {
-	const doc = generateServiceOrderPDFDoc(order, currency, storeName, customOrderText);
+async function shareServiceOrderPDF(order, currency = "S/", storeName = "TecniControl 360", customOrderText, localConfig) {
+	const doc = generateServiceOrderPDFDoc(order, currency, storeName, customOrderText, localConfig);
 	const fileName = getOrderPDFFileName(order);
 	try {
 		const pdfBlob = doc.output("blob");
@@ -80549,7 +81980,7 @@ async function shareServiceOrderPDF(order, currency = "S/", storeName = "TecniCo
 		if (typeof navigator !== "undefined" && typeof navigator.share === "function" && typeof navigator.canShare === "function" && navigator.canShare({ files: [file] })) {
 			await navigator.share({
 				title: `Orden de Ingreso ${order.code} - ${storeName}`,
-				text: buildServiceOrderWhatsAppText(order, currency, storeName, customOrderText),
+				text: buildServiceOrderWhatsAppText(order, currency, storeName, customOrderText, localConfig),
 				files: [file]
 			});
 			return "shared";
@@ -80558,11 +81989,12 @@ async function shareServiceOrderPDF(order, currency = "S/", storeName = "TecniCo
 		if (err && err.name === "AbortError") return "shared";
 	}
 	doc.save(fileName);
-	openServiceOrderWhatsApp(order, currency, storeName, customOrderText);
+	openServiceOrderWhatsApp(order, currency, storeName, customOrderText, localConfig);
 	return "downloaded_and_whatsapp";
 }
 function buildAccountingReportWhatsAppText(transactions, options = {}) {
 	const currency = options.currency || "S/";
+	const labelStore = (options.storeName || "MI NEGOCIO").toUpperCase();
 	let totalIngresos = 0;
 	let totalEgresos = 0;
 	const byTech = {};
@@ -80583,7 +82015,7 @@ function buildAccountingReportWhatsAppText(transactions, options = {}) {
 		}
 	}
 	const saldoNeto = totalIngresos - totalEgresos;
-	let text = `📊 *REPORTE DE CUENTAS - COMPUFAST*\n📅 *Periodo:* ${options.dateFrom || options.dateTo ? `${options.dateFrom || "Inicio"} al ${options.dateTo || "Hoy"}` : "Historial Completo"}\n👤 *Personal:* ${options.techName || "Todos"}\n🔢 *Movimientos:* ${transactions.length}\n\n✅ *TOTAL INGRESOS (+):* ${currency} ${totalIngresos.toFixed(2)}\n❌ *TOTAL EGRESOS (-):* ${currency} ${totalEgresos.toFixed(2)}\n💰 *SALDO NETO / CAJA:* ${currency} ${saldoNeto.toFixed(2)}\n`;
+	let text = `📊 *REPORTE DE CUENTAS - ${labelStore}*\n📅 *Periodo:* ${options.dateFrom || options.dateTo ? `${options.dateFrom || "Inicio"} al ${options.dateTo || "Hoy"}` : "Historial Completo"}\n👤 *Personal:* ${options.techName || "Todos"}\n🔢 *Movimientos:* ${transactions.length}\n\n✅ *TOTAL INGRESOS (+):* ${currency} ${totalIngresos.toFixed(2)}\n❌ *TOTAL EGRESOS (-):* ${currency} ${totalEgresos.toFixed(2)}\n💰 *SALDO NETO / CAJA:* ${currency} ${saldoNeto.toFixed(2)}\n`;
 	const techNames = Object.keys(byTech);
 	if (techNames.length > 0) {
 		text += `\n👷 *CUENTAS POR TÉCNICO / ADMIN:*\n`;
@@ -80648,8 +82080,8 @@ function generateTransactionsReportPDFDoc(transactions, options = {}) {
 	doc.roundedRect(margin, y, contentWidth, 24, 3, 3, "F");
 	doc.setTextColor(56, 189, 248);
 	doc.setFont("helvetica", "bold");
-	doc.setFontSize(16);
-	doc.text("COMPUFAST", 18, y + 9);
+	doc.setFontSize(15);
+	doc.text((options.storeName || "MI NEGOCIO").toUpperCase().slice(0, 28), 18, y + 9);
 	doc.setTextColor(255, 255, 255);
 	doc.setFontSize(11);
 	doc.text("REPORTE CONTABLE DE INGRESOS Y EGRESOS", 18, y + 16);
@@ -80809,14 +82241,16 @@ function generateTransactionsReportPDFDoc(transactions, options = {}) {
 	doc.setTextColor(56, 189, 248);
 	doc.text(`NETO: ${currency} ${saldoNeto.toFixed(2)}`, pageWidth - margin - 4, y + 6.3, { align: "right" });
 	const cleanTech = (options.techName || "Todos").replace(/[^a-zA-Z0-9]/g, "_");
+	const fileTag = options.dateFrom || options.dateTo ? `${options.dateFrom || "inicio"}_a_${options.dateTo || "hoy"}_${cleanTech}` : `${(/* @__PURE__ */ new Date()).toISOString().split("T")[0]}_${cleanTech}`;
 	return {
 		doc,
-		fileName: `Reporte_Cuentas_Compufast_${options.dateFrom || options.dateTo ? `${options.dateFrom || "inicio"}_a_${options.dateTo || "hoy"}_${cleanTech}` : `${(/* @__PURE__ */ new Date()).toISOString().split("T")[0]}_${cleanTech}`}.pdf`
+		fileName: `Reporte_Cuentas_${(options.storeName || "Negocio").replace(/[^a-zA-Z0-9]/g, "_")}_${fileTag}.pdf`
 	};
 }
 async function downloadTransactionsReportPDF(transactions, options = {}) {
 	const { doc, fileName } = generateTransactionsReportPDFDoc(transactions, options);
-	return saveOrSharePDFDocument(doc, fileName, "Reporte Contable Compufast", buildAccountingReportWhatsAppText(transactions, options));
+	const summaryText = buildAccountingReportWhatsAppText(transactions, options);
+	return saveOrSharePDFDocument(doc, fileName, `Reporte Contable ${options.storeName || "Negocio"}`, summaryText);
 }
 // src/components/ServiceOrderModal.tsx
 var DEVICE_TYPES$1 = [
@@ -80858,22 +82292,35 @@ var QUICK_ACCESSORIES = [
 	"Con bolso/funda",
 	"Solo equipo"
 ];
-var ServiceOrderModal = ({ isOpen, onClose, currentUser, currency, storeName = "TecniControl 360", customOrderText, onUpdateCustomOrderText, allTransactions, allOrders, onSaveOrder, onUpdateOrder }) => {
-	const [tipoEquipo, setTipoEquipo] = (0, import_react.useState)("Laptop");
+var ServiceOrderModal = ({ isOpen, onClose, currentUser, currency, storeName = "TecniControl 360", activeLocal, customOrderText, onUpdateCustomOrderText, allTransactions, allOrders, onSaveOrder, onUpdateOrder }) => {
+	const preset = (0, import_react.useMemo)(() => getRubroPreset(activeLocal?.rubroPreset), [activeLocal?.rubroPreset]);
+	const resolvedClauseInfo = (0, import_react.useMemo)(() => resolveLegalClause({
+		...activeLocal,
+		name: activeLocal?.name || storeName,
+		customOrderText: customOrderText ?? activeLocal?.customOrderText
+	}), [
+		activeLocal,
+		storeName,
+		customOrderText
+	]);
+	const [tipoEquipo, setTipoEquipo] = (0, import_react.useState)(preset.deviceTypes[0] || "Laptop");
 	const [equipoModelo, setEquipoModelo] = (0, import_react.useState)("");
-	const [accesorios, setAccesorios] = (0, import_react.useState)("Con cargador");
+	const [accesorios, setAccesorios] = (0, import_react.useState)(preset.quickAccessories[0] || "Con cargador");
 	const [diagnostico, setDiagnostico] = (0, import_react.useState)("");
 	const [cliente, setCliente] = (0, import_react.useState)("");
 	const [clienteTelefono, setClienteTelefono] = (0, import_react.useState)("");
 	const [costoEstimado, setCostoEstimado] = (0, import_react.useState)("");
 	const [adelanto, setAdelanto] = (0, import_react.useState)("");
-	const activeOrderFooterText = (customOrderText || "").trim() || "IMPORTANTE: Una vez notificado el diagnóstico o la reparación vía teléfono/WhatsApp, el cliente tiene un plazo máximo de 30 días calendario para recoger su equipo. Pasado este tiempo, el taller no se responsabiliza por el equipo dejado, ni por daños, extravíos o almacenaje.";
+	const [claveObservacion, setClaveObservacion] = (0, import_react.useState)("");
+	const [camposDinamicos, setCamposDinamicos] = (0, import_react.useState)({});
+	const [transcripcionVozRaw, setTranscripcionVozRaw] = (0, import_react.useState)("");
+	const activeOrderFooterText = resolvedClauseInfo.text || "IMPORTANTE: Una vez notificado el diagnóstico o la reparación vía teléfono/WhatsApp, el cliente tiene un plazo máximo de 30 días calendario para recoger su equipo. Pasado este tiempo, el taller no se responsabiliza por el equipo dejado, ni por daños, extravíos o almacenaje.";
 	const [isEditingOrderText, setIsEditingOrderText] = (0, import_react.useState)(false);
 	const [orderTextDraft, setOrderTextDraft] = (0, import_react.useState)(activeOrderFooterText);
 	const [savingOrderText, setSavingOrderText] = (0, import_react.useState)(false);
 	const [isListening, setIsListening] = (0, import_react.useState)(false);
 	const [voiceHint, setVoiceHint] = (0, import_react.useState)(null);
-	const recognitionRef = (0, import_react.useRef)(null);
+	const speechCtrlRef = (0, import_react.useRef)(null);
 	const [createdOrder, setCreatedOrder] = (0, import_react.useState)(null);
 	const [isEditingCreated, setIsEditingCreated] = (0, import_react.useState)(false);
 	const [feedbackMsg, setFeedbackMsg] = (0, import_react.useState)(null);
@@ -80933,46 +82380,33 @@ var ServiceOrderModal = ({ isOpen, onClose, currentUser, currency, storeName = "
 	};
 	const toggleVoiceDictation = () => {
 		if (isListening) {
-			if (recognitionRef.current) try {
-				recognitionRef.current.stop();
-			} catch {}
+			speechCtrlRef.current?.stop();
 			setIsListening(false);
 			playMicStopSound();
 			return;
 		}
-		const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-		if (!SpeechRecognition) {
-			setVoiceHint("Tu navegador no soporta dictado directo. Escribe los datos abajo.");
-			return;
-		}
-		try {
-			const recognition = new SpeechRecognition();
-			recognition.lang = "es-PE";
-			recognition.continuous = false;
-			recognition.interimResults = false;
-			recognition.onstart = () => {
+		speechCtrlRef.current = startResilientSpeechRecognition({
+			onStart: (langUsed) => {
 				setIsListening(true);
-				setVoiceHint("Escuchando... Dicta equipo, falla y cliente");
+				setVoiceHint(`Escuchando (${langUsed})... Dicta ítem, falla, precio o celular`);
 				playMicStartSound();
 				triggerHaptic(50);
-			};
-			recognition.onresult = (event) => {
-				const transcript = event.results[0][0].transcript;
+			},
+			onResult: (transcript) => {
 				setVoiceHint(`Dictado: "${transcript}"`);
+				setTranscripcionVozRaw((prev) => prev ? `${prev} | ${transcript}` : transcript);
+				const priceMatch = transcript.match(/(?:costo|precio|presupuesto|aprox|son|soles|s\/\.?)\s*(\d+(?:[.,]\d{1,2})?)/i);
+				if (priceMatch && priceMatch[1] && !costoEstimado) setCostoEstimado(priceMatch[1].replace(",", "."));
 				parseVoiceOrderText(transcript);
-			};
-			recognition.onerror = () => {
+			},
+			onError: (_code, msg) => {
 				setIsListening(false);
-				setVoiceHint("No se escuchó claro. Intenta de nuevo o escribe abajo.");
-			};
-			recognition.onend = () => {
+				setVoiceHint(msg);
+			},
+			onEnd: () => {
 				setIsListening(false);
-			};
-			recognitionRef.current = recognition;
-			recognition.start();
-		} catch {
-			setIsListening(false);
-		}
+			}
+		});
 	};
 	const handleResetAndClose = () => {
 		setCreatedOrder(null);
@@ -80983,6 +82417,9 @@ var ServiceOrderModal = ({ isOpen, onClose, currentUser, currency, storeName = "
 		setClienteTelefono("");
 		setCostoEstimado("");
 		setAdelanto("");
+		setClaveObservacion("");
+		setCamposDinamicos({});
+		setTranscripcionVozRaw("");
 		setErrorMsg(null);
 		setFeedbackMsg(null);
 		setVoiceHint(null);
@@ -80998,6 +82435,9 @@ var ServiceOrderModal = ({ isOpen, onClose, currentUser, currency, storeName = "
 		setDiagnostico(createdOrder.diagnostico);
 		setCostoEstimado(createdOrder.costoEstimado ? String(createdOrder.costoEstimado) : "");
 		setAdelanto(createdOrder.adelanto ? String(createdOrder.adelanto) : "");
+		setClaveObservacion(createdOrder.claveObservacion || "");
+		setCamposDinamicos(createdOrder.camposDinamicos || {});
+		setTranscripcionVozRaw(createdOrder.transcripcionVozRaw || "");
 		setIsEditingCreated(true);
 		setFeedbackMsg(null);
 	};
@@ -81016,6 +82456,10 @@ var ServiceOrderModal = ({ isOpen, onClose, currentUser, currency, storeName = "
 		setErrorMsg(null);
 		playSuccessSound();
 		triggerHaptic(70);
+		const cleanDynamic = {};
+		Object.entries(camposDinamicos).forEach(([k, v]) => {
+			if (v && v.trim()) cleanDynamic[k] = v.trim();
+		});
 		if (createdOrder && isEditingCreated) {
 			const updatedOrder = {
 				...createdOrder,
@@ -81026,7 +82470,11 @@ var ServiceOrderModal = ({ isOpen, onClose, currentUser, currency, storeName = "
 				accesorios: accesorios.trim() || "Sin accesorios",
 				diagnostico: diagnostico.trim() || "Revisión y diagnóstico en taller",
 				costoEstimado: parseFloat(costoEstimado) || 0,
-				adelanto: parseFloat(adelanto) || 0
+				adelanto: parseFloat(adelanto) || 0,
+				rubroPreset: createdOrder.rubroPreset || preset.id,
+				...Object.keys(cleanDynamic).length > 0 ? { camposDinamicos: cleanDynamic } : {},
+				...claveObservacion.trim() ? { claveObservacion: claveObservacion.trim() } : {},
+				...transcripcionVozRaw.trim() ? { transcripcionVozRaw: transcripcionVozRaw.trim() } : {}
 			};
 			if (onUpdateOrder) await onUpdateOrder(updatedOrder);
 			setCreatedOrder(updatedOrder);
@@ -81045,12 +82493,18 @@ var ServiceOrderModal = ({ isOpen, onClose, currentUser, currency, storeName = "
 			adelanto: parseFloat(adelanto) || 0,
 			estado: "recibido",
 			tecnicoId: currentUser.id,
-			tecnicoNombre: currentUser.name
+			tecnicoNombre: currentUser.name,
+			rubroPreset: preset.id,
+			...Object.keys(cleanDynamic).length > 0 ? { camposDinamicos: cleanDynamic } : {},
+			...claveObservacion.trim() ? { claveObservacion: claveObservacion.trim() } : {},
+			...transcripcionVozRaw.trim() ? { transcripcionVozRaw: transcripcionVozRaw.trim().slice(0, 1400) } : {},
+			diasAbandonoSnapshot: resolvedClauseInfo.diasAbandono,
+			clausulaAbandonoSnapshot: resolvedClauseInfo.text.slice(0, 1150)
 		});
 		setCreatedOrder(saved);
 	};
 	if (createdOrder && !isEditingCreated) {
-		const waUrl = buildServiceOrderWhatsAppUrl(createdOrder, currency, storeName, activeOrderFooterText);
+		const waUrl = buildServiceOrderWhatsAppUrl(createdOrder, currency, storeName, activeOrderFooterText, activeLocal);
 		return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 			className: "fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-3 overflow-y-auto animate-in fade-in duration-150",
 			children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
@@ -81212,7 +82666,7 @@ var ServiceOrderModal = ({ isOpen, onClose, currentUser, currency, storeName = "
 								rel: "noopener noreferrer",
 								onClick: () => {
 									triggerHaptic(50);
-									downloadServiceOrderPDF(createdOrder, currency, storeName, activeOrderFooterText);
+									downloadServiceOrderPDF(createdOrder, currency, storeName, activeOrderFooterText, activeLocal);
 									setFeedbackMsg("¡PDF generado y WhatsApp abierto! Adjunta el PDF en el chat.");
 								},
 								className: "w-full py-3 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-2 shadow-lg shadow-emerald-950/60 transition-colors cursor-pointer no-underline",
@@ -81224,7 +82678,7 @@ var ServiceOrderModal = ({ isOpen, onClose, currentUser, currency, storeName = "
 									type: "button",
 									onClick: async () => {
 										triggerHaptic(40);
-										if (await shareServiceOrderPDF(createdOrder, currency, storeName, activeOrderFooterText) === "downloaded_and_whatsapp") setFeedbackMsg("PDF descargado y WhatsApp abierto.");
+										if (await shareServiceOrderPDF(createdOrder, currency, storeName, activeOrderFooterText, activeLocal) === "downloaded_and_whatsapp") setFeedbackMsg("PDF descargado y WhatsApp abierto.");
 									},
 									className: "py-2.5 bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 transition-colors cursor-pointer",
 									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Share2, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Compartir PDF" })]
@@ -81232,7 +82686,7 @@ var ServiceOrderModal = ({ isOpen, onClose, currentUser, currency, storeName = "
 									type: "button",
 									onClick: () => {
 										triggerHaptic(40);
-										downloadServiceOrderPDF(createdOrder, currency, storeName, activeOrderFooterText);
+										downloadServiceOrderPDF(createdOrder, currency, storeName, activeOrderFooterText, activeLocal);
 										setFeedbackMsg("¡Archivo PDF generado en tu dispositivo!");
 									},
 									className: "py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 border border-slate-700 transition-colors cursor-pointer",
@@ -81361,22 +82815,45 @@ var ServiceOrderModal = ({ isOpen, onClose, currentUser, currency, storeName = "
 								}),
 								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 									className: "grid grid-cols-3 gap-1.5",
-									children: DEVICE_TYPES$1.map((dt) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+									children: (preset.id === "computo" ? DEVICE_TYPES$1 : preset.deviceTypes.map((dt) => ({
+										type: dt,
+										label: dt.split(" / ")[0],
+										icon: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Wrench, { className: "w-3.5 h-3.5" })
+									}))).map((dt) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 										type: "button",
 										onClick: () => {
 											setTipoEquipo(dt.type);
 											triggerHaptic(20);
 										},
 										className: `py-2 px-1.5 rounded-xl text-[11px] font-bold border flex flex-col items-center justify-center gap-1 transition-all cursor-pointer ${tipoEquipo === dt.type ? "bg-amber-500 text-slate-950 border-amber-400 shadow" : "bg-slate-900 text-slate-400 border-slate-800 hover:text-slate-200"}`,
-										children: [dt.icon, /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: dt.label })]
+										children: [dt.icon, /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+											className: "truncate max-w-full",
+											children: dt.label
+										})]
 									}, dt.type))
 								}),
 								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
 									type: "text",
 									value: equipoModelo,
 									onChange: (e) => setEquipoModelo(e.target.value),
-									placeholder: `Marca / Modelo (ej: ${tipoEquipo === "Impresora" ? "Epson L3250 / Canon G3110" : tipoEquipo === "PC / CPU" ? "PC Gamer Core i5 / Case Halion" : "Laptop HP Victus / Lenovo IdeaPad"})`,
+									placeholder: `${preset.itemLabel} — marca, modelo o referencia`,
 									className: "w-full bg-slate-900 text-white text-xs px-3 py-2 rounded-xl border border-slate-800 focus:outline-none focus:border-sky-500 font-medium"
+								}),
+								preset.dynamicFields.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+									className: "grid grid-cols-2 gap-1.5 pt-0.5",
+									children: preset.dynamicFields.map((field) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
+										className: "text-[9px] font-bold text-slate-400 uppercase block mb-0.5 truncate",
+										children: field.label
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+										type: "text",
+										value: camposDinamicos[field.key] || "",
+										onChange: (e) => setCamposDinamicos((prev) => ({
+											...prev,
+											[field.key]: e.target.value
+										})),
+										placeholder: field.placeholder,
+										className: "w-full bg-slate-900 text-slate-200 text-[11px] px-2.5 py-1.5 rounded-lg border border-slate-800 focus:outline-none focus:border-sky-500"
+									})] }, field.key))
 								}),
 								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [
 									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
@@ -81385,7 +82862,7 @@ var ServiceOrderModal = ({ isOpen, onClose, currentUser, currency, storeName = "
 									}),
 									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 										className: "flex flex-wrap gap-1.5 mb-1.5",
-										children: QUICK_ACCESSORIES.map((acc) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+										children: (preset.id === "computo" ? QUICK_ACCESSORIES : preset.quickAccessories).map((acc) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 											type: "button",
 											onClick: () => setAccesorios(acc),
 											className: `text-[10px] px-2 py-1 rounded-lg border font-semibold transition-colors cursor-pointer ${accesorios === acc ? "bg-sky-600 text-white border-sky-500" : "bg-slate-900 text-slate-400 border-slate-800"}`,
@@ -81396,7 +82873,7 @@ var ServiceOrderModal = ({ isOpen, onClose, currentUser, currency, storeName = "
 										type: "text",
 										value: accesorios,
 										onChange: (e) => setAccesorios(e.target.value),
-										placeholder: "Detalle de accesorios (ej: Con cargador original y bolso)",
+										placeholder: "Detalle de accesorios",
 										className: "w-full bg-slate-900 text-slate-200 text-xs px-3 py-1.5 rounded-xl border border-slate-800 focus:outline-none focus:border-sky-500"
 									})
 								] })
@@ -81407,15 +82884,23 @@ var ServiceOrderModal = ({ isOpen, onClose, currentUser, currency, storeName = "
 							children: [
 								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
 									className: "text-[11px] font-bold text-emerald-400 uppercase tracking-wider block",
-									children: "3. Falla Reportada / Diagnóstico"
+									children: "3. Diagnóstico / Primera Revisión"
 								}),
 								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("textarea", {
 									rows: 2,
 									required: true,
 									value: diagnostico,
 									onChange: (e) => setDiagnostico(e.target.value),
-									placeholder: "Ej: No enciende, pantalla parpadea, atasco de papel, mantenimiento y formateo...",
+									placeholder: "Dicta o escribe la falla reportada y estado inicial...",
 									className: "w-full bg-slate-900 text-white text-xs px-3 py-2 rounded-xl border border-slate-800 focus:outline-none focus:border-sky-500 font-medium resize-none"
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+									type: "text",
+									maxLength: 300,
+									value: claveObservacion,
+									onChange: (e) => setClaveObservacion(e.target.value),
+									placeholder: "Clave / PIN / Patrón u observación crítica (opcional)",
+									className: "w-full bg-slate-900 text-amber-200 text-[11px] px-3 py-1.5 rounded-xl border border-amber-900/60 focus:outline-none focus:border-amber-500"
 								}),
 								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 									className: "grid grid-cols-2 gap-2 pt-1",
@@ -82672,8 +84157,8 @@ var SuperAdminPanel = ({ appBrandName, preAuthorizedEmail, onClose }) => {
 		showTempNotice(status === "activo" ? `¡Tienda ${local.name} ACTIVADA!` : status === "suspendido" ? `Tienda ${local.name} suspendida.` : `Tienda ${local.name} marcada como pendiente.`);
 	};
 	const handleDeleteLocal = async (local) => {
-		if (local.code === "COMPUFAST") {
-			showTempNotice("La tienda principal COMPUFAST no puede eliminarse.", true);
+		if (isProtectedLocalCode(local.code)) {
+			showTempNotice(`La tienda protegida ${local.code} no puede eliminarse.`, true);
 			return;
 		}
 		setDeletingCode(local.code);
@@ -83194,13 +84679,13 @@ var SuperAdminPanel = ({ appBrandName, preAuthorizedEmail, onClose }) => {
 											className: "flex-1 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold rounded-xl flex items-center justify-center gap-1 cursor-pointer",
 											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(CircleCheck, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Activar" })]
 										}),
-										status !== "suspendido" && loc.code !== "COMPUFAST" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+										status !== "suspendido" && !isProtectedLocalCode(loc.code) && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 											type: "button",
 											onClick: () => handleSetStatus(loc, "suspendido"),
 											className: "flex-1 py-1.5 bg-amber-950/80 hover:bg-amber-900 border border-amber-800 text-amber-300 text-[11px] font-bold rounded-xl flex items-center justify-center gap-1 cursor-pointer",
 											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Ban, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Suspender" })]
 										}),
-										loc.code !== "COMPUFAST" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+										!isProtectedLocalCode(loc.code) && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 											type: "button",
 											onClick: () => {
 												triggerHaptic(25);
@@ -83213,7 +84698,7 @@ var SuperAdminPanel = ({ appBrandName, preAuthorizedEmail, onClose }) => {
 										})
 									]
 								}),
-								confirmDeleteCode === loc.code && loc.code !== "COMPUFAST" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								confirmDeleteCode === loc.code && !isProtectedLocalCode(loc.code) && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 									className: "bg-rose-950/70 border border-rose-700/80 rounded-xl p-2.5 flex flex-col gap-2",
 									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
 										className: "text-[11px] text-rose-200 font-semibold leading-snug",
@@ -83269,8 +84754,11 @@ var SuperAdminPanel = ({ appBrandName, preAuthorizedEmail, onClose }) => {
 	});
 };
 // src/components/AdminDashboard.tsx
-var AdminDashboard = ({ transactions, users, currency, onNavigateToHistory }) => {
+var AdminDashboard = ({ transactions, users, currency, storeName = "Mi Negocio", shifts = [], onCloseShift, onNavigateToHistory }) => {
 	const [period, setPeriod] = (0, import_react.useState)("semana");
+	const [isClosingShift, setIsClosingShift] = (0, import_react.useState)(false);
+	const [shiftNote, setShiftNote] = (0, import_react.useState)("");
+	const [shiftDoneMsg, setShiftDoneMsg] = (0, import_react.useState)(null);
 	const filteredTransactions = (0, import_react.useMemo)(() => {
 		const now = /* @__PURE__ */ new Date();
 		const todayStr = now.toISOString().split("T")[0];
@@ -83289,7 +84777,7 @@ var AdminDashboard = ({ transactions, users, currency, onNavigateToHistory }) =>
 			return true;
 		});
 	}, [transactions, period]);
-	const { totalIngresos, totalEgresos, balanceNeto, countIngresos, countEgresos } = (0, import_react.useMemo)(() => {
+	const { totalIngresos, totalEgresos, balanceNeto, countIngresos, countEgresos, todaySummary } = (0, import_react.useMemo)(() => {
 		let ingresos = 0;
 		let egresos = 0;
 		let cIng = 0;
@@ -83301,14 +84789,41 @@ var AdminDashboard = ({ transactions, users, currency, onNavigateToHistory }) =>
 			egresos += tx.monto;
 			cEgr++;
 		}
+		const todayStr = formatDateYYYYMMDD(/* @__PURE__ */ new Date());
+		let tIng = 0;
+		let tEgr = 0;
+		let tEfectivoIn = 0;
+		let tEfectivoOutCaja = 0;
+		let tCount = 0;
+		for (const tx of transactions) {
+			if (tx.fecha !== todayStr) continue;
+			tCount++;
+			if (tx.tipo === "ingreso") {
+				tIng += tx.monto;
+				if (tx.metodoPago === "Efectivo") tEfectivoIn += tx.monto;
+			} else {
+				tEgr += tx.monto;
+				if (tx.origenFondos === "Caja del turno" || !tx.origenFondos && tx.metodoPago === "Efectivo") tEfectivoOutCaja += tx.monto;
+			}
+		}
 		return {
 			totalIngresos: ingresos,
 			totalEgresos: egresos,
 			balanceNeto: ingresos - egresos,
 			countIngresos: cIng,
-			countEgresos: cEgr
+			countEgresos: cEgr,
+			todaySummary: {
+				fecha: todayStr,
+				totalIngresos: tIng,
+				totalEgresos: tEgr,
+				balanceNeto: tIng - tEgr,
+				efectivoIngresos: tEfectivoIn,
+				efectivoEgresosCaja: tEfectivoOutCaja,
+				efectivoEsperado: tEfectivoIn - tEfectivoOutCaja,
+				movimientosCount: tCount
+			}
 		};
-	}, [filteredTransactions]);
+	}, [filteredTransactions, transactions]);
 	const technicianStats = (0, import_react.useMemo)(() => {
 		const statsMap = {};
 		users.forEach((u) => {
@@ -83395,10 +84910,10 @@ var AdminDashboard = ({ transactions, users, currency, onNavigateToHistory }) =>
 					className: "text-[11px] text-slate-400",
 					children: "Resumen financiero en tiempo real (Firebase)"
 				})] }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-					onClick: () => exportTransactionsToCSV(filteredTransactions, `cuentas_compufast_${period}_${(/* @__PURE__ */ new Date()).toISOString().split("T")[0]}.csv`),
+					onClick: () => exportEnhancedCSV(filteredTransactions, storeName, period),
 					className: "flex items-center gap-1.5 px-2.5 py-1.5 bg-emerald-950/80 hover:bg-emerald-900 text-emerald-300 text-xs font-bold rounded-xl border border-emerald-800/80 transition-colors cursor-pointer",
 					title: "Descargar reporte en Excel / CSV",
-					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Download, { className: "w-3.5 h-3.5 text-emerald-400" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Descargar Excel" })]
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Download, { className: "w-3.5 h-3.5 text-emerald-400" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Excel/CSV" })]
 				})]
 			}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 				className: "grid grid-cols-4 gap-1 p-1 bg-slate-900 rounded-xl border border-slate-800",
@@ -83516,6 +85031,190 @@ var AdminDashboard = ({ transactions, users, currency, onNavigateToHistory }) =>
 						className: "text-[11px] font-bold text-slate-400 bg-slate-900/80 px-2 py-1 rounded-lg border border-slate-800",
 						children: period === "semana" ? "Semana" : period === "mes" ? "Mes" : period === "hoy" ? "Hoy" : "Total"
 					})]
+				}),
+				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "bg-slate-900 border border-amber-700/50 rounded-2xl p-3.5 flex flex-col gap-2",
+					children: [
+						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "flex items-center justify-between gap-2",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("h3", {
+								className: "text-xs font-bold text-amber-400 uppercase tracking-wide flex items-center gap-1.5",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Lock, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: [
+									"Cierre de Turno (",
+									todaySummary.fecha,
+									")"
+								] })]
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+								className: "text-[10px] text-slate-400",
+								children: ["Efectivo esperado en caja: ", /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("strong", {
+									className: "text-white",
+									children: [
+										currency,
+										" ",
+										todaySummary.efectivoEsperado.toFixed(2)
+									]
+								})]
+							})] }), onCloseShift && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+								type: "button",
+								onClick: () => {
+									triggerHaptic(30);
+									setIsClosingShift(true);
+								},
+								className: "px-3 py-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 text-[11px] font-black rounded-xl cursor-pointer shrink-0",
+								children: "Cerrar Turno"
+							})]
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "grid grid-cols-3 gap-1.5 text-center text-[10px]",
+							children: [
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "bg-slate-950 rounded-xl p-1.5 border border-slate-800",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+										className: "text-slate-400 block",
+										children: "Ingresos"
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+										className: "font-bold text-emerald-400",
+										children: [
+											"+",
+											currency,
+											todaySummary.totalIngresos.toFixed(2)
+										]
+									})]
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "bg-slate-950 rounded-xl p-1.5 border border-slate-800",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+										className: "text-slate-400 block",
+										children: "Egresos"
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+										className: "font-bold text-rose-400",
+										children: [
+											"-",
+											currency,
+											todaySummary.totalEgresos.toFixed(2)
+										]
+									})]
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "bg-slate-950 rounded-xl p-1.5 border border-slate-800",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+										className: "text-slate-400 block",
+										children: "Neto"
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+										className: "font-bold text-sky-300",
+										children: [currency, todaySummary.balanceNeto.toFixed(2)]
+									})]
+								})
+							]
+						}),
+						shiftDoneMsg && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "bg-emerald-950/90 border border-emerald-700 text-emerald-300 text-[11px] px-2.5 py-1.5 rounded-xl flex items-center gap-1.5 font-semibold",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Check, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: shiftDoneMsg })]
+						}),
+						shifts.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+							className: "text-[10px] text-slate-500",
+							children: [
+								"Último cierre: ",
+								shifts[0].fecha,
+								" por ",
+								shifts[0].closedByName,
+								" (Neto ",
+								currency,
+								shifts[0].balanceNeto.toFixed(2),
+								")"
+							]
+						})
+					]
+				}),
+				isClosingShift && onCloseShift && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+					className: "fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4",
+					children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "bg-slate-900 border border-amber-600/60 rounded-2xl p-5 max-w-sm w-full shadow-2xl flex flex-col gap-3",
+						children: [
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", {
+								className: "text-sm font-bold text-white",
+								children: "Confirmar Cierre de Turno"
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "bg-slate-950 border border-slate-800 rounded-xl p-3 text-xs flex flex-col gap-1",
+								children: [
+									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", { children: ["Ingresos hoy: ", /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("strong", {
+										className: "text-emerald-400",
+										children: [
+											"+",
+											currency,
+											" ",
+											todaySummary.totalIngresos.toFixed(2)
+										]
+									})] }),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", { children: ["Egresos hoy: ", /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("strong", {
+										className: "text-rose-400",
+										children: [
+											"-",
+											currency,
+											" ",
+											todaySummary.totalEgresos.toFixed(2)
+										]
+									})] }),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", { children: ["Balance neto: ", /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("strong", {
+										className: "text-sky-300",
+										children: [
+											currency,
+											" ",
+											todaySummary.balanceNeto.toFixed(2)
+										]
+									})] }),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+										className: "pt-1 border-t border-slate-800",
+										children: ["Efectivo esperado en caja: ", /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("strong", {
+											className: "text-amber-300",
+											children: [
+												currency,
+												" ",
+												todaySummary.efectivoEsperado.toFixed(2)
+											]
+										})]
+									})
+								]
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+								type: "text",
+								maxLength: 250,
+								value: shiftNote,
+								onChange: (e) => setShiftNote(e.target.value),
+								placeholder: "Nota de cierre (opcional, ej: Caja cuadrada)",
+								className: "w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white"
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+								className: "text-[10px] text-slate-400",
+								children: "Al confirmar, también se guardará una copia local automática del día en tu equipo."
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "flex items-center justify-end gap-2",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+									type: "button",
+									onClick: () => setIsClosingShift(false),
+									className: "px-3 py-1.5 text-xs text-slate-400 hover:text-white cursor-pointer",
+									children: "Cancelar"
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+									type: "button",
+									onClick: async () => {
+										triggerHaptic(55);
+										await onCloseShift({
+											...todaySummary,
+											...shiftNote.trim() ? { notas: shiftNote.trim() } : {}
+										});
+										setIsClosingShift(false);
+										setShiftNote("");
+										setShiftDoneMsg("¡Turno cerrado y respaldo diario local guardado!");
+										setTimeout(() => setShiftDoneMsg(null), 4e3);
+									},
+									className: "px-4 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black rounded-xl cursor-pointer",
+									children: "Confirmar Cierre"
+								})]
+							})
+						]
+					})
 				}),
 				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 					className: "bg-slate-900 border border-slate-800 rounded-2xl p-4 shadow-sm",
@@ -83674,7 +85373,7 @@ var AdminDashboard = ({ transactions, users, currency, onNavigateToHistory }) =>
 function getLocalISODate(d = /* @__PURE__ */ new Date()) {
 	return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
-var AdminHistory = ({ transactions, users, currency, readOnly = false, onUpdateTransaction, onDeleteTransaction, onSyncAll, onSelectCustomer }) => {
+var AdminHistory = ({ transactions, users, currency, storeName = "Mi Negocio", readOnly = false, onUpdateTransaction, onDeleteTransaction, onSyncAll, onSelectCustomer }) => {
 	const [searchTerm, setSearchTerm] = (0, import_react.useState)("");
 	const [filterType, setFilterType] = (0, import_react.useState)("all");
 	const [selectedTech, setSelectedTech] = (0, import_react.useState)("all");
@@ -83802,9 +85501,7 @@ var AdminHistory = ({ transactions, users, currency, readOnly = false, onUpdateT
 		return users.find((u) => u.id === selectedTech)?.name || "Personal Seleccionado";
 	}, [selectedTech, users]);
 	const triggerCSVFileDownloadOrShare = async () => {
-		const cleanTech = selectedTechName.replace(/[^a-zA-Z0-9]/g, "_");
-		const fileTag = dateFrom || dateTo ? `${dateFrom || "inicio"}_a_${dateTo || "hoy"}_${cleanTech}` : `${getLocalISODate()}_${cleanTech}`;
-		await exportTransactionsToCSV(filteredList, `Reporte_Excel_Compufast_${fileTag}.csv`, dateRangeLabel, selectedTechName);
+		await exportEnhancedCSV(filteredList, storeName || "Mi Negocio", dateRangeLabel);
 	};
 	const triggerPDFFileDownloadOrShare = async () => {
 		await downloadTransactionsReportPDF(filteredList, {
@@ -83812,7 +85509,8 @@ var AdminHistory = ({ transactions, users, currency, readOnly = false, onUpdateT
 			dateTo,
 			techName: selectedTechName,
 			filterType,
-			currency
+			currency,
+			storeName: storeName || "Mi Negocio"
 		});
 	};
 	const handleExportCSVClick = async () => {
@@ -83830,7 +85528,7 @@ var AdminHistory = ({ transactions, users, currency, readOnly = false, onUpdateT
 	const handleCopyExcelTableToClipboard = async () => {
 		triggerHaptic(40);
 		const lines = [
-			`REPORTE CONTABLE COMPUFAST\t${dateRangeLabel}\tPersonal: ${selectedTechName}`,
+			`REPORTE CONTABLE ${(storeName || "MI NEGOCIO").toUpperCase()}\t${dateRangeLabel}\tPersonal: ${selectedTechName}`,
 			`TOTAL INGRESOS (+)\t${currency} ${periodSummary.ingresos.toFixed(2)}`,
 			`TOTAL EGRESOS (-)\t${currency} ${periodSummary.egresos.toFixed(2)}`,
 			`SALDO NETO / GANANCIA\t${currency} ${periodSummary.neto.toFixed(2)}`,
@@ -83869,7 +85567,8 @@ var AdminHistory = ({ transactions, users, currency, readOnly = false, onUpdateT
 			dateTo,
 			techName: selectedTechName,
 			filterType,
-			currency
+			currency,
+			storeName: storeName || "Mi Negocio"
 		});
 		return `https://wa.me/?text=${encodeURIComponent(text)}`;
 	}, [
@@ -83878,7 +85577,8 @@ var AdminHistory = ({ transactions, users, currency, readOnly = false, onUpdateT
 		dateTo,
 		selectedTechName,
 		filterType,
-		currency
+		currency,
+		storeName
 	]);
 	const handleConfirmDelete = () => {
 		if (deletingId) {
@@ -84043,8 +85743,8 @@ var AdminHistory = ({ transactions, users, currency, readOnly = false, onUpdateT
 										},
 										className: `px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition-all flex items-center gap-1 cursor-pointer ${selectedTech === staff.id ? "bg-amber-500 text-slate-950 border-amber-400 shadow" : "bg-slate-950 text-slate-300 border-slate-800 hover:border-slate-700"}`,
 										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: staff.name }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-											className: `text-[9px] px-1 py-0.2 rounded ${selectedTech === staff.id ? "bg-slate-950/20 text-slate-950" : staff.role === "admin" ? "bg-amber-950 text-amber-300" : "bg-sky-950 text-sky-300"}`,
-											children: staff.role === "admin" ? "Admin" : "Téc"
+											className: `text-[9px] px-1 py-0.2 rounded ${selectedTech === staff.id ? "bg-slate-950/20 text-slate-950" : staff.role === "admin" ? "bg-amber-950 text-amber-300" : staff.role === "caja" ? "bg-emerald-950 text-emerald-300" : "bg-sky-950 text-sky-300"}`,
+											children: staff.role === "admin" ? "Admin" : staff.role === "caja" ? "Caja" : "Téc"
 										})]
 									}, staff.id))]
 								})]
@@ -84753,7 +86453,7 @@ function sortOrdersByPriority(orders) {
 		return String(b.createdAt || "").localeCompare(String(a.createdAt || ""));
 	});
 }
-var CustomerHistory = ({ transactions, serviceOrders, currency, storeName = "TecniControl 360", customOrderText, readOnly = false, initialCustomer, onClearInitialCustomer, onUpdateOrder, onDeleteOrder, onUpdateTransaction, onDeleteTransaction, onOpenNewOrderModal }) => {
+var CustomerHistory = ({ transactions, serviceOrders, currency, storeName = "TecniControl 360", activeLocal, customOrderText, readOnly = false, initialCustomer, onClearInitialCustomer, onUpdateOrder, onDeleteOrder, onUpdateTransaction, onDeleteTransaction, onOpenNewOrderModal }) => {
 	const [subTab, setSubTab] = (0, import_react.useState)("clientes");
 	const [searchTerm, setSearchTerm] = (0, import_react.useState)("");
 	const [selectedKey, setSelectedKey] = (0, import_react.useState)(initialCustomer ? initialCustomer.trim().toLowerCase() : null);
@@ -85402,12 +87102,12 @@ var CustomerHistory = ({ transactions, serviceOrders, currency, storeName = "Tec
 									className: "flex items-center justify-between pt-1.5 border-t border-slate-800/80 gap-1.5",
 									children: [
 										/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("a", {
-											href: buildServiceOrderWhatsAppUrl(ord, currency, storeName, customOrderText),
+											href: buildServiceOrderWhatsAppUrl(ord, currency, storeName, customOrderText, activeLocal),
 											target: "_blank",
 											rel: "noopener noreferrer",
 											onClick: () => {
 												triggerHaptic(40);
-												downloadServiceOrderPDF(ord, currency, storeName, customOrderText);
+												downloadServiceOrderPDF(ord, currency, storeName, customOrderText, activeLocal);
 												showTempNotice("PDF descargado y WhatsApp del cliente abierto.");
 											},
 											className: "flex-1 py-1.5 px-2.5 bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold rounded-xl flex items-center justify-center gap-1 cursor-pointer no-underline",
@@ -85415,13 +87115,13 @@ var CustomerHistory = ({ transactions, serviceOrders, currency, storeName = "Tec
 										}),
 										/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 											type: "button",
-											onClick: () => shareServiceOrderPDF(ord, currency, storeName, customOrderText),
+											onClick: () => shareServiceOrderPDF(ord, currency, storeName, customOrderText, activeLocal),
 											className: "py-1.5 px-2.5 bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-bold rounded-xl flex items-center gap-1 cursor-pointer",
 											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Share2, { className: "w-3 h-3" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Compartir" })]
 										}),
 										/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 											type: "button",
-											onClick: () => downloadServiceOrderPDF(ord, currency, storeName, customOrderText),
+											onClick: () => downloadServiceOrderPDF(ord, currency, storeName, customOrderText, activeLocal),
 											className: "py-1.5 px-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-bold rounded-xl flex items-center gap-1 cursor-pointer",
 											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(FileText, { className: "w-3 h-3 text-sky-400" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "PDF" })]
 										})
@@ -85794,12 +87494,12 @@ var CustomerHistory = ({ transactions, serviceOrders, currency, storeName = "Tec
 									className: "flex items-center justify-between pt-1.5 border-t border-slate-800/80 gap-1.5",
 									children: [
 										/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("a", {
-											href: buildServiceOrderWhatsAppUrl(ord, currency, storeName, customOrderText),
+											href: buildServiceOrderWhatsAppUrl(ord, currency, storeName, customOrderText, activeLocal),
 											target: "_blank",
 											rel: "noopener noreferrer",
 											onClick: () => {
 												triggerHaptic(40);
-												downloadServiceOrderPDF(ord, currency, storeName, customOrderText);
+												downloadServiceOrderPDF(ord, currency, storeName, customOrderText, activeLocal);
 												showTempNotice("PDF descargado y WhatsApp del cliente abierto.");
 											},
 											className: "flex-1 py-1.5 px-2.5 bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold rounded-xl flex items-center justify-center gap-1 cursor-pointer no-underline",
@@ -85807,13 +87507,13 @@ var CustomerHistory = ({ transactions, serviceOrders, currency, storeName = "Tec
 										}),
 										/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 											type: "button",
-											onClick: () => shareServiceOrderPDF(ord, currency, storeName, customOrderText),
+											onClick: () => shareServiceOrderPDF(ord, currency, storeName, customOrderText, activeLocal),
 											className: "py-1.5 px-2.5 bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-bold rounded-xl flex items-center gap-1 cursor-pointer",
 											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Share2, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Compartir" })]
 										}),
 										/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 											type: "button",
-											onClick: () => downloadServiceOrderPDF(ord, currency, storeName, customOrderText),
+											onClick: () => downloadServiceOrderPDF(ord, currency, storeName, customOrderText, activeLocal),
 											className: "py-1.5 px-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-bold rounded-xl flex items-center gap-1 border border-slate-700 cursor-pointer",
 											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(FileText, { className: "w-3.5 h-3.5 text-sky-400" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "PDF" })]
 										})
@@ -85841,7 +87541,7 @@ var USER_COLORS = [
 	"#ef4444",
 	"#6366f1"
 ];
-var AdminUserManager = ({ users, currentUser, activeLocal, appBrandName = "TecniControl 360", onSaveUser, onDeleteUser, onUpdateLocalName, onUpdateAppBrandName, onUpdateCustomOrderText, onOpenSuperAdmin }) => {
+var AdminUserManager = ({ users, currentUser, activeLocal, appBrandName = "TecniControl 360", transactions = [], serviceOrders = [], products = [], shifts = [], onSaveUser, onDeleteUser, onUpdateLocalName, onUpdateLocalSettings, onUpdateAppBrandName, onUpdateCustomOrderText, onRestoreBackup, onOpenSuperAdmin }) => {
 	const [editingUser, setEditingUser] = (0, import_react.useState)(null);
 	const [isCreating, setIsCreating] = (0, import_react.useState)(false);
 	const [deletingUser, setDeletingUser] = (0, import_react.useState)(null);
@@ -85850,12 +87550,24 @@ var AdminUserManager = ({ users, currentUser, activeLocal, appBrandName = "Tecni
 	const [isEditingLocalName, setIsEditingLocalName] = (0, import_react.useState)(false);
 	const [localNameInput, setLocalNameInput] = (0, import_react.useState)(activeLocal.name);
 	const [brandNameInput, setBrandNameInput] = (0, import_react.useState)(appBrandName);
-	const [customOrderTextInput, setCustomOrderTextInput] = (0, import_react.useState)(activeLocal.customOrderText || "IMPORTANTE: Una vez notificado el diagnóstico o la reparación vía teléfono/WhatsApp, el cliente tiene un plazo máximo de 30 días calendario para recoger su equipo. Pasado este tiempo, el taller no se responsabiliza por el equipo dejado, ni por daños, extravíos o almacenaje.");
+	const [telefonoInput, setTelefonoInput] = (0, import_react.useState)(activeLocal.telefono || "");
+	const [direccionInput, setDireccionInput] = (0, import_react.useState)(activeLocal.direccion || "");
+	const [diasAbandonoInput, setDiasAbandonoInput] = (0, import_react.useState)(String(activeLocal.diasAbandono || 30));
+	const [rubroInput, setRubroInput] = (0, import_react.useState)(activeLocal.rubroPreset || "computo");
+	const [stockMinDefaultInput, setStockMinDefaultInput] = (0, import_react.useState)(String(activeLocal.stockUmbralDefault ?? 3));
+	const [allowMinorExpensesInput, setAllowMinorExpensesInput] = (0, import_react.useState)(Boolean(activeLocal.allowTechMinorExpenses));
+	const [customOrderTextInput, setCustomOrderTextInput] = (0, import_react.useState)(activeLocal.clausulaAbandono || activeLocal.customOrderText || "IMPORTANTE: Una vez notificado el diagnóstico o la reparación vía teléfono/WhatsApp, el cliente tiene un plazo máximo de 30 días calendario para recoger su equipo. Pasado este tiempo, el taller no se responsabiliza por el equipo dejado, ni por daños, extravíos o almacenaje.");
+	const fileInputRef = (0, import_react.useRef)(null);
+	const [restorePreview, setRestorePreview] = (0, import_react.useState)(null);
+	const [restoreMode, setRestoreMode] = (0, import_react.useState)("merge");
+	const [restoreBusy, setRestoreBusy] = (0, import_react.useState)(false);
+	const [showVoiceGuide, setShowVoiceGuide] = (0, import_react.useState)(false);
 	const [name, setName] = (0, import_react.useState)("");
 	const [pin, setPin] = (0, import_react.useState)("");
 	const [showFormPin, setShowFormPin] = (0, import_react.useState)(false);
 	const [email, setEmail] = (0, import_react.useState)("");
 	const [role, setRole] = (0, import_react.useState)("tecnico");
+	const [puedeRegistrarEgresos, setPuedeRegistrarEgresos] = (0, import_react.useState)(false);
 	const [color, setColor] = (0, import_react.useState)(USER_COLORS[1]);
 	const [active, setActive] = (0, import_react.useState)(true);
 	const [errorMsg, setErrorMsg] = (0, import_react.useState)(null);
@@ -85868,6 +87580,7 @@ var AdminUserManager = ({ users, currentUser, activeLocal, appBrandName = "Tecni
 		setShowFormPin(false);
 		setEmail("");
 		setRole("tecnico");
+		setPuedeRegistrarEgresos(false);
 		setColor(USER_COLORS[users.length % USER_COLORS.length]);
 		setActive(true);
 		setErrorMsg(null);
@@ -85881,6 +87594,7 @@ var AdminUserManager = ({ users, currentUser, activeLocal, appBrandName = "Tecni
 		setShowFormPin(false);
 		setEmail(u.email || "");
 		setRole(u.role);
+		setPuedeRegistrarEgresos(Boolean(u.puedeRegistrarEgresos));
 		setColor(u.color || USER_COLORS[0]);
 		setActive(u.active !== false);
 		setErrorMsg(null);
@@ -85916,6 +87630,7 @@ var AdminUserManager = ({ users, currentUser, activeLocal, appBrandName = "Tecni
 			role,
 			color,
 			active,
+			...role !== "admin" ? { puedeRegistrarEgresos } : {},
 			...cleanEmail ? { email: cleanEmail } : {}
 		};
 		triggerHaptic(50);
@@ -85937,16 +87652,70 @@ var AdminUserManager = ({ users, currentUser, activeLocal, appBrandName = "Tecni
 		e.preventDefault();
 		const clean = localNameInput.trim();
 		const cleanBrand = brandNameInput.trim() || "TecniControl 360";
-		const cleanOrderText = customOrderTextInput.trim().slice(0, 1e3) || "IMPORTANTE: Una vez notificado el diagnóstico o la reparación vía teléfono/WhatsApp, el cliente tiene un plazo máximo de 30 días calendario para recoger su equipo. Pasado este tiempo, el taller no se responsabiliza por el equipo dejado, ni por daños, extravíos o almacenaje.";
-		if (!clean || !onUpdateLocalName) return;
+		const cleanOrderText = customOrderTextInput.trim().slice(0, 1100) || "IMPORTANTE: Una vez notificado el diagnóstico o la reparación vía teléfono/WhatsApp, el cliente tiene un plazo máximo de 30 días calendario para recoger su equipo. Pasado este tiempo, el taller no se responsabiliza por el equipo dejado, ni por daños, extravíos o almacenaje.";
+		const dias = Math.max(1, Math.min(365, Math.round(Number(diasAbandonoInput) || 30)));
+		const minStock = Math.max(0, Math.round(Number(stockMinDefaultInput) || 3));
+		if (!clean) return;
 		triggerHaptic(40);
-		await onUpdateLocalName(clean);
+		if (onUpdateLocalSettings) await onUpdateLocalSettings({
+			name: clean,
+			telefono: telefonoInput.trim(),
+			direccion: direccionInput.trim(),
+			diasAbandono: dias,
+			clausulaAbandono: cleanOrderText,
+			customOrderText: cleanOrderText.slice(0, 1e3),
+			rubroPreset: rubroInput,
+			stockUmbralDefault: minStock,
+			allowTechMinorExpenses: allowMinorExpensesInput
+		});
+		else {
+			if (onUpdateLocalName) await onUpdateLocalName(clean);
+			if (onUpdateCustomOrderText) await onUpdateCustomOrderText(cleanOrderText.slice(0, 1e3));
+		}
 		if (onUpdateAppBrandName) onUpdateAppBrandName(cleanBrand);
-		if (onUpdateCustomOrderText) await onUpdateCustomOrderText(cleanOrderText);
 		setIsEditingLocalName(false);
-		setStatusMsg("¡Configuración de tienda y orden actualizada!");
+		setStatusMsg("¡Configuración de negocio guardada!");
 		setTimeout(() => setStatusMsg(null), 3e3);
 	};
+	const handleCreateManualBackup = async () => {
+		triggerHaptic(40);
+		const res = await exportBackupJSON(buildBackupPayload({
+			local: activeLocal,
+			transactions,
+			serviceOrders,
+			products,
+			shifts,
+			users
+		}));
+		setStatusMsg(res === "shared" ? "¡Copia lista para compartir!" : "¡Copia JSON descargada!");
+		setTimeout(() => setStatusMsg(null), 3e3);
+	};
+	const handleBackupFileSelected = (e) => {
+		const file = e.target.files?.[0];
+		if (!file) return;
+		const reader = new FileReader();
+		reader.onload = () => {
+			const check = validateBackupJSON(String(reader.result || ""));
+			if (!check.ok || !check.payload) {
+				setStatusMsg(check.error || "Archivo de respaldo inválido.");
+				setTimeout(() => setStatusMsg(null), 3500);
+				return;
+			}
+			setRestorePreview(check.payload);
+			setRestoreMode("merge");
+		};
+		reader.readAsText(file);
+		e.target.value = "";
+	};
+	const autoBackups = currentUser.role === "admin" ? getDailyAutoBackups(activeLocal.code) : [];
+	const activePresetInfo = getRubroPreset(activeLocal.rubroPreset);
+	const clausePreview = resolveLegalClause({
+		...activeLocal,
+		name: localNameInput || activeLocal.name,
+		diasAbandono: Number(diasAbandonoInput) || 30,
+		clausulaAbandono: customOrderTextInput,
+		rubroPreset: rubroInput
+	});
 	const toggleShowPin = (id) => {
 		setShowPins((prev) => ({
 			...prev,
@@ -86012,47 +87781,179 @@ var AdminUserManager = ({ users, currentUser, activeLocal, appBrandName = "Tecni
 					}),
 					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 						className: "bg-slate-900 border border-amber-800/60 rounded-2xl p-3.5 flex flex-col gap-2",
+						children: [
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "flex items-center justify-between",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "flex items-center gap-2",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+										className: "w-9 h-9 rounded-xl bg-amber-950 border border-amber-700/70 flex items-center justify-center text-amber-400",
+										children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Store, { className: "w-5 h-5" })
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+										className: "text-[10px] font-bold uppercase text-amber-400 block",
+										children: ["Tienda Activa · ", appBrandName]
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", {
+										className: "text-sm font-bold text-white",
+										children: activeLocal.name
+									})] })]
+								}), (onUpdateLocalName || onUpdateLocalSettings) && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+									type: "button",
+									onClick: () => {
+										setLocalNameInput(activeLocal.name);
+										setBrandNameInput(appBrandName);
+										setTelefonoInput(activeLocal.telefono || "");
+										setDireccionInput(activeLocal.direccion || "");
+										setDiasAbandonoInput(String(activeLocal.diasAbandono || 30));
+										setRubroInput(activeLocal.rubroPreset || "computo");
+										setStockMinDefaultInput(String(activeLocal.stockUmbralDefault ?? 3));
+										setAllowMinorExpensesInput(Boolean(activeLocal.allowTechMinorExpenses));
+										setCustomOrderTextInput(activeLocal.clausulaAbandono || activeLocal.customOrderText || getRubroPreset(activeLocal.rubroPreset).defaultClauseTemplate);
+										setIsEditingLocalName(true);
+									},
+									className: "px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-sky-300 text-[11px] font-bold rounded-lg border border-slate-700 flex items-center gap-1 cursor-pointer",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Settings2, { className: "w-3 h-3" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Configurar" })]
+								})]
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "flex items-center gap-1.5 flex-wrap text-[10px] text-slate-300",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+									className: "px-2 py-0.5 bg-sky-950/70 border border-sky-800/70 rounded text-sky-300 font-semibold",
+									children: ["Rubro: ", activePresetInfo.shortName]
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+									className: "px-2 py-0.5 bg-rose-950/60 border border-rose-800/60 rounded text-rose-300 font-semibold",
+									children: [
+										"Custodia: ",
+										activeLocal.diasAbandono || 30,
+										" días"
+									]
+								})]
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "bg-slate-950 border border-slate-800 rounded-xl p-2.5 flex items-center justify-between",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+									className: "text-[10px] text-slate-400 block",
+									children: "Código Privado para conectar celulares a este local:"
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+									className: "font-mono font-black text-sm text-amber-300 tracking-wider",
+									children: activeLocal.code
+								})] }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("a", {
+									href: inviteWhatsAppUrl,
+									target: "_blank",
+									rel: "noopener noreferrer",
+									className: "px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold rounded-xl flex items-center gap-1 cursor-pointer no-underline",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(MessageCircle, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Invitar" })]
+								})]
+							})
+						]
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "bg-slate-900 border border-slate-800 rounded-2xl p-3 flex flex-col gap-2",
 						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: "flex items-center justify-between",
+							className: "flex items-center justify-between gap-2",
 							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-								className: "flex items-center gap-2",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-									className: "w-9 h-9 rounded-xl bg-amber-950 border border-amber-700/70 flex items-center justify-center text-amber-400",
-									children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Store, { className: "w-5 h-5" })
-								}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-									className: "text-[10px] font-bold uppercase text-amber-400 block",
-									children: ["Tienda Activa · ", appBrandName]
-								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", {
-									className: "text-sm font-bold text-white",
-									children: activeLocal.name
-								})] })]
-							}), onUpdateLocalName && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+								className: "flex items-center gap-2 min-w-0",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(MicOff, { className: "w-4 h-4 text-amber-400 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "min-w-0",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h4", {
+										className: "text-xs font-bold text-white truncate",
+										children: "Voz offline / sin internet"
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+										className: "text-[10px] text-slate-400",
+										children: "Fallback automático: es-US → es-PE → es-419"
+									})]
+								})]
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 								type: "button",
 								onClick: () => {
-									setLocalNameInput(activeLocal.name);
-									setBrandNameInput(appBrandName);
-									setCustomOrderTextInput(activeLocal.customOrderText || "IMPORTANTE: Una vez notificado el diagnóstico o la reparación vía teléfono/WhatsApp, el cliente tiene un plazo máximo de 30 días calendario para recoger su equipo. Pasado este tiempo, el taller no se responsabiliza por el equipo dejado, ni por daños, extravíos o almacenaje.");
-									setIsEditingLocalName(true);
+									if (!openDeviceVoiceSettings()) setShowVoiceGuide((v) => !v);
 								},
-								className: "px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-sky-300 text-[11px] font-bold rounded-lg border border-slate-700 flex items-center gap-1 cursor-pointer",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Pen, { className: "w-3 h-3" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Personalizar" })]
+								className: "px-2.5 py-1.5 bg-amber-950/70 hover:bg-amber-900 border border-amber-700/70 text-amber-300 text-[10px] font-bold rounded-xl cursor-pointer shrink-0",
+								children: "Configurar voz"
 							})]
-						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: "bg-slate-950 border border-slate-800 rounded-xl p-2.5 flex items-center justify-between",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-								className: "text-[10px] text-slate-400 block",
-								children: "Código Privado para conectar celulares a este local:"
-							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-								className: "font-mono font-black text-sm text-amber-300 tracking-wider",
-								children: activeLocal.code
-							})] }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("a", {
-								href: inviteWhatsAppUrl,
-								target: "_blank",
-								rel: "noopener noreferrer",
-								className: "px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold rounded-xl flex items-center gap-1 cursor-pointer no-underline",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(MessageCircle, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Invitar Técnico" })]
-							})]
+						}), showVoiceGuide && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+							className: "text-[10px] text-slate-300 bg-slate-950 border border-slate-800 rounded-xl p-2 leading-relaxed",
+							children: [
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: "1 paso:" }),
+								" En tu celular abre ",
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("em", { children: "Ajustes → Sistema → Idiomas y entrada → Voz de Google → Reconocimiento sin conexión" }),
+								" y descarga ",
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: "Español (EE. UU. o Perú)" }),
+								". Si no hay red, la app nunca se bloquea: usa el buscador de Productos o ingreso manual."
+							]
 						})]
+					}),
+					currentUser.role === "admin" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "bg-slate-900 border border-emerald-800/50 rounded-2xl p-3.5 flex flex-col gap-2.5",
+						children: [
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", {
+								className: "text-xs font-bold text-emerald-400 uppercase tracking-wide",
+								children: "Copias de Seguridad y Exportación"
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+								className: "text-[10px] text-slate-400",
+								children: "Respalda movimientos, egresos, productos, órdenes y turnos."
+							})] }),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "grid grid-cols-2 gap-2",
+								children: [
+									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+										type: "button",
+										onClick: handleCreateManualBackup,
+										className: "py-2 px-2 bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold rounded-xl flex items-center justify-center gap-1 cursor-pointer",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Download, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Crear copia" })]
+									}),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+										type: "button",
+										onClick: () => fileInputRef.current?.click(),
+										className: "py-2 px-2 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sky-300 text-[11px] font-bold rounded-xl flex items-center justify-center gap-1 cursor-pointer",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Upload, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Restaurar copia" })]
+									}),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+										ref: fileInputRef,
+										type: "file",
+										accept: ".json,application/json",
+										onChange: handleBackupFileSelected,
+										className: "hidden"
+									})
+								]
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+								type: "button",
+								onClick: async () => {
+									triggerHaptic(30);
+									await exportEnhancedCSV(transactions, activeLocal.name, "Completo");
+									setStatusMsg("CSV separado (Ingresos / Egresos) listo.");
+									setTimeout(() => setStatusMsg(null), 2600);
+								},
+								className: "w-full py-2 bg-slate-950 hover:bg-slate-800 border border-slate-800 text-slate-200 text-[11px] font-bold rounded-xl flex items-center justify-center gap-1.5 cursor-pointer",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(FileText, { className: "w-3.5 h-3.5 text-sky-400" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Exportar Excel/CSV (Ingresos y Egresos separados)" })]
+							}),
+							autoBackups.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "bg-slate-950 border border-slate-800 rounded-xl p-2 flex flex-col gap-1",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+									className: "text-[10px] font-bold text-slate-400",
+									children: [
+										"Respaldos automáticos locales (",
+										autoBackups.length,
+										" días):"
+									]
+								}), autoBackups.slice(0, 3).map((b) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "flex items-center justify-between text-[10px] text-slate-300",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: [
+										b.date,
+										" · ",
+										b.counts.transactions,
+										" mov. · ",
+										b.counts.products,
+										" prod."
+									] }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+										type: "button",
+										onClick: () => exportBackupJSON(b.payload),
+										className: "text-sky-400 hover:text-sky-300 font-bold cursor-pointer",
+										children: "Descargar"
+									})]
+								}, b.id))]
+							})
+						]
 					}),
 					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 						className: "flex flex-col gap-2.5",
@@ -86081,6 +87982,9 @@ var AdminUserManager = ({ users, currentUser, activeLocal, appBrandName = "Tecni
 													u.role === "admin" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
 														className: "text-[10px] font-bold text-sky-300 bg-sky-950/90 border border-sky-800 px-1.5 py-0.5 rounded flex items-center gap-0.5",
 														children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ShieldCheck, { className: "w-3 h-3 text-sky-400" }), "Admin"]
+													}) : u.role === "caja" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+														className: "text-[10px] font-semibold text-amber-300 bg-amber-950/80 border border-amber-800/70 px-1.5 py-0.5 rounded flex items-center gap-0.5",
+														children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Wallet, { className: "w-2.5 h-2.5 text-amber-400" }), "Caja"]
 													}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
 														className: "text-[10px] font-semibold text-emerald-300 bg-emerald-950/80 border border-emerald-800/70 px-1.5 py-0.5 rounded flex items-center gap-0.5",
 														children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Wrench, { className: "w-2.5 h-2.5 text-emerald-400" }), "Técnico"]
@@ -86142,13 +88046,13 @@ var AdminUserManager = ({ users, currentUser, activeLocal, appBrandName = "Tecni
 				]
 			}),
 			isEditingLocalName && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-				className: "fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4 overflow-y-auto",
+				className: "fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-3 overflow-y-auto",
 				children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-					className: "bg-slate-900 border border-slate-800 rounded-2xl p-5 max-w-sm w-full shadow-2xl my-auto",
+					className: "bg-slate-900 border border-slate-800 rounded-2xl p-5 max-w-sm w-full shadow-2xl my-auto max-h-[92vh] overflow-y-auto",
 					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("h3", {
 						className: "text-sm font-bold text-white mb-3",
 						children: [
-							"Personalizar Tienda y Orden (",
+							"Configuración del Negocio (",
 							activeLocal.code,
 							")"
 						]
@@ -86158,54 +88062,154 @@ var AdminUserManager = ({ users, currentUser, activeLocal, appBrandName = "Tecni
 						children: [
 							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
 								className: "text-[10px] font-bold text-amber-400 uppercase block mb-1",
-								children: "Nombre Comercial de tu Tienda (PDFs)"
+								children: "Nombre Comercial (Comprobantes / PDF / WhatsApp)"
 							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
 								type: "text",
 								required: true,
 								maxLength: 120,
 								value: localNameInput,
 								onChange: (e) => setLocalNameInput(e.target.value),
-								placeholder: "Ej: Compufast Principal",
+								placeholder: "Ej: Tecnisur",
 								className: "w-full bg-slate-950 text-white border border-slate-800 rounded-xl px-3 py-2 text-xs font-bold focus:outline-none focus:border-sky-500"
+							})] }),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "grid grid-cols-2 gap-2",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
+									className: "text-[10px] font-bold text-slate-400 uppercase block mb-1",
+									children: "Teléfono / WhatsApp"
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+									type: "text",
+									maxLength: 40,
+									value: telefonoInput,
+									onChange: (e) => setTelefonoInput(e.target.value),
+									placeholder: "987654321",
+									className: "w-full bg-slate-950 text-white border border-slate-800 rounded-xl px-2.5 py-2 text-xs"
+								})] }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
+									className: "text-[10px] font-bold text-slate-400 uppercase block mb-1",
+									children: "Stock mínimo alerta"
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+									type: "number",
+									min: "0",
+									max: "1000",
+									value: stockMinDefaultInput,
+									onChange: (e) => setStockMinDefaultInput(e.target.value),
+									className: "w-full bg-slate-950 text-amber-300 border border-slate-800 rounded-xl px-2.5 py-2 text-xs font-bold"
+								})] })]
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
+								className: "text-[10px] font-bold text-slate-400 uppercase block mb-1",
+								children: "Dirección / Sucursal"
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+								type: "text",
+								maxLength: 250,
+								value: direccionInput,
+								onChange: (e) => setDireccionInput(e.target.value),
+								placeholder: "Ej: Av. Principal 123 - Local Principal",
+								className: "w-full bg-slate-950 text-white border border-slate-800 rounded-xl px-3 py-2 text-xs"
 							})] }),
 							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
 								className: "text-[10px] font-bold text-sky-400 uppercase block mb-1",
-								children: "Título en Primera Pantalla de Bienvenida"
+								children: "Rubro del Negocio (10 Presets)"
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("select", {
+								value: rubroInput,
+								onChange: (e) => {
+									const nextId = e.target.value;
+									setRubroInput(nextId);
+									const p = getRubroPreset(nextId);
+									setDiasAbandonoInput(String(p.defaultDiasAbandono));
+									setCustomOrderTextInput(p.defaultClauseTemplate);
+								},
+								className: "w-full bg-slate-950 text-white border border-slate-800 rounded-xl px-3 py-2 text-xs font-semibold",
+								children: RUBRO_PRESETS.map((p) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", {
+									value: p.id,
+									children: p.name
+								}, p.id))
+							})] }),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "flex items-center justify-between mb-1",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
+									className: "text-[10px] font-bold text-rose-400 uppercase",
+									children: "Plazo de custodia / abandono (días)"
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+									className: "flex gap-1",
+									children: [
+										15,
+										30,
+										60
+									].map((d) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+										type: "button",
+										onClick: () => setDiasAbandonoInput(String(d)),
+										className: `px-1.5 py-0.5 text-[10px] font-bold rounded cursor-pointer ${Number(diasAbandonoInput) === d ? "bg-rose-600 text-white" : "bg-slate-800 text-slate-400"}`,
+										children: [d, "d"]
+									}, d))
+								})]
 							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-								type: "text",
-								required: true,
-								value: brandNameInput,
-								onChange: (e) => setBrandNameInput(e.target.value),
-								placeholder: "Ej: TecniControl 360",
-								className: "w-full bg-slate-950 text-white border border-slate-800 rounded-xl px-3 py-2 text-xs font-bold focus:outline-none focus:border-sky-500"
+								type: "number",
+								min: "1",
+								max: "365",
+								value: diasAbandonoInput,
+								onChange: (e) => setDiasAbandonoInput(e.target.value),
+								className: "w-full bg-slate-950 text-white border border-slate-800 rounded-xl px-3 py-1.5 text-xs font-bold"
 							})] }),
 							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [
 								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 									className: "flex items-center justify-between mb-1",
 									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
 										className: "text-[10px] font-bold text-emerald-400 uppercase flex items-center gap-1",
-										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(FileText, { className: "w-3 h-3" }), "Texto en Orden de Ingreso (PDF / WhatsApp)"]
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(FileText, { className: "w-3 h-3" }), "Cláusula Legal (Orden / WhatsApp)"]
 									}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 										type: "button",
-										onClick: () => setCustomOrderTextInput("IMPORTANTE: Una vez notificado el diagnóstico o la reparación vía teléfono/WhatsApp, el cliente tiene un plazo máximo de 30 días calendario para recoger su equipo. Pasado este tiempo, el taller no se responsabiliza por el equipo dejado, ni por daños, extravíos o almacenaje."),
+										onClick: () => setCustomOrderTextInput(getRubroPreset(rubroInput).defaultClauseTemplate),
 										className: "text-[10px] text-slate-400 hover:text-sky-300 flex items-center gap-0.5 cursor-pointer",
-										title: "Restaurar texto por defecto",
-										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(RotateCcw, { className: "w-2.5 h-2.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Por defecto" })]
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(RotateCcw, { className: "w-2.5 h-2.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Plantilla" })]
 									})]
 								}),
 								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("textarea", {
-									rows: 4,
-									maxLength: 1e3,
+									rows: 3,
+									maxLength: 1100,
 									value: customOrderTextInput,
 									onChange: (e) => setCustomOrderTextInput(e.target.value),
-									placeholder: "Condiciones de garantía, horario, dirección o aviso legal...",
-									className: "w-full bg-slate-950 text-slate-200 border border-slate-800 rounded-xl px-3 py-2 text-[11px] leading-relaxed focus:outline-none focus:border-emerald-500 resize-none"
+									className: "w-full bg-slate-950 text-slate-200 border border-slate-800 rounded-xl px-3 py-2 text-[11px] leading-relaxed resize-none"
 								}),
 								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-									className: "text-[9px] text-slate-500 block text-right mt-0.5",
-									children: [customOrderTextInput.length, "/1000 caracteres"]
+									className: "text-[9px] text-slate-500 block mt-0.5",
+									children: [
+										"Variables: ",
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("code", { children: "{nombre_negocio}" }),
+										" · ",
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("code", { children: "{dias_abandono}" }),
+										" ·",
+										" ",
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("code", { children: "{clausula_abandono}" })
+									]
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+									className: "text-[9px] text-rose-200/80 bg-rose-950/30 border border-rose-900/50 rounded-lg p-1.5 mt-1 leading-snug",
+									children: ["Vista previa: ", clausePreview.text]
 								})
 							] }),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
+								className: "text-[10px] font-bold text-sky-400 uppercase block mb-1",
+								children: "Título en Pantalla de Bienvenida"
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+								type: "text",
+								required: true,
+								value: brandNameInput,
+								onChange: (e) => setBrandNameInput(e.target.value),
+								className: "w-full bg-slate-950 text-white border border-slate-800 rounded-xl px-3 py-2 text-xs font-bold"
+							})] }),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "flex items-center justify-between bg-slate-950 border border-slate-800 rounded-xl px-3 py-2",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+									className: "text-[11px] text-slate-300",
+									children: "Permitir egresos menores a Caja / Técnico"
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+									type: "button",
+									onClick: () => setAllowMinorExpensesInput(!allowMinorExpensesInput),
+									className: `px-2.5 py-1 rounded-lg text-[10px] font-bold cursor-pointer ${allowMinorExpensesInput ? "bg-emerald-600 text-white" : "bg-slate-800 text-slate-400"}`,
+									children: allowMinorExpensesInput ? "Sí" : "No"
+								})]
+							}),
 							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 								className: "flex items-center justify-end gap-2 mt-1",
 								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
@@ -86221,6 +88225,113 @@ var AdminUserManager = ({ users, currentUser, activeLocal, appBrandName = "Tecni
 							})
 						]
 					})]
+				})
+			}),
+			restorePreview && onRestoreBackup && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+				className: "fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4",
+				children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "bg-slate-900 border border-emerald-700/60 rounded-2xl p-5 max-w-sm w-full shadow-2xl flex flex-col gap-3",
+					children: [
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", {
+							className: "text-sm font-bold text-white",
+							children: "Vista Previa de Restauración"
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "bg-slate-950 border border-slate-800 rounded-xl p-3 text-xs flex flex-col gap-1",
+							children: [
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+									className: "text-sky-400 font-bold",
+									children: [
+										restorePreview.storeName,
+										" (",
+										restorePreview.localCode,
+										")"
+									]
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+									className: "text-slate-400 text-[11px]",
+									children: ["Fecha: ", new Date(restorePreview.createdAt).toLocaleString("es-PE")]
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+									className: "text-slate-200 mt-1",
+									children: [
+										"• ",
+										restorePreview.counts.transactions,
+										" movimientos (",
+										restorePreview.counts.ingresos,
+										" ing. / ",
+										restorePreview.counts.egresos,
+										" egr.)"
+									]
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+									className: "text-slate-200",
+									children: [
+										"• ",
+										restorePreview.counts.serviceOrders,
+										" órdenes de servicio"
+									]
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+									className: "text-slate-200",
+									children: [
+										"• ",
+										restorePreview.counts.products,
+										" productos"
+									]
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+									className: "text-slate-200",
+									children: [
+										"• ",
+										restorePreview.counts.shifts,
+										" cierres de turno"
+									]
+								})
+							]
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "grid grid-cols-2 gap-2",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+								type: "button",
+								onClick: () => setRestoreMode("merge"),
+								className: `py-2 px-2 rounded-xl text-[11px] font-bold border cursor-pointer ${restoreMode === "merge" ? "bg-emerald-600 text-white border-emerald-500" : "bg-slate-950 text-slate-400 border-slate-800"}`,
+								children: "Combinar (Seguro)"
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+								type: "button",
+								onClick: () => setRestoreMode("replace"),
+								className: `py-2 px-2 rounded-xl text-[11px] font-bold border cursor-pointer ${restoreMode === "replace" ? "bg-amber-600 text-white border-amber-500" : "bg-slate-950 text-slate-400 border-slate-800"}`,
+								children: "Sobrescribir local"
+							})]
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+							className: "text-[10px] text-slate-400",
+							children: restoreMode === "merge" ? "Agrega únicamente registros nuevos sin duplicar ni borrar datos existentes." : "Actualiza los registros locales en este negocio usando el respaldo seleccionado."
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "flex items-center justify-end gap-2",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+								type: "button",
+								disabled: restoreBusy,
+								onClick: () => setRestorePreview(null),
+								className: "px-3 py-1.5 text-xs text-slate-400 hover:text-white cursor-pointer",
+								children: "Cancelar"
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+								type: "button",
+								disabled: restoreBusy,
+								onClick: async () => {
+									setRestoreBusy(true);
+									await onRestoreBackup(restorePreview, restoreMode);
+									setRestoreBusy(false);
+									setRestorePreview(null);
+									setStatusMsg("¡Respaldo restaurado correctamente!");
+									setTimeout(() => setStatusMsg(null), 3500);
+								},
+								className: "px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl cursor-pointer",
+								children: restoreBusy ? "Restaurando..." : "Confirmar"
+							})]
+						})
+					]
 				})
 			}),
 			(isCreating || editingUser) && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
@@ -86284,23 +88395,47 @@ var AdminUserManager = ({ users, currentUser, activeLocal, appBrandName = "Tecni
 								placeholder: "Ej: tecnico@gmail.com (opcional)",
 								className: "w-full bg-slate-950 text-white border border-slate-800 rounded-xl px-3 py-2 text-xs font-medium focus:outline-none focus:border-sky-500"
 							})] }),
-							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
-								className: "text-[11px] font-bold text-slate-300 uppercase tracking-wider block mb-1",
-								children: "Rol y Permisos"
-							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-								className: "grid grid-cols-2 gap-2",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-									type: "button",
-									onClick: () => setRole("tecnico"),
-									className: `py-2 px-2 rounded-xl text-xs font-bold border flex items-center justify-center gap-1.5 transition-all cursor-pointer ${role === "tecnico" ? "bg-emerald-600 text-white border-emerald-500 shadow" : "bg-slate-950 text-slate-400 border-slate-800"}`,
-									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Wrench, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Técnico" })]
-								}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-									type: "button",
-									onClick: () => setRole("admin"),
-									className: `py-2 px-2 rounded-xl text-xs font-bold border flex items-center justify-center gap-1.5 transition-all cursor-pointer ${role === "admin" ? "bg-sky-600 text-white border-sky-500 shadow" : "bg-slate-950 text-slate-400 border-slate-800"}`,
-									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ShieldCheck, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Administrador" })]
-								})]
-							})] }),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
+									className: "text-[11px] font-bold text-slate-300 uppercase tracking-wider block mb-1",
+									children: "Rol y Permisos"
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "grid grid-cols-3 gap-1.5",
+									children: [
+										/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+											type: "button",
+											onClick: () => setRole("tecnico"),
+											className: `py-2 px-1.5 rounded-xl text-[11px] font-bold border flex items-center justify-center gap-1 transition-all cursor-pointer ${role === "tecnico" ? "bg-emerald-600 text-white border-emerald-500 shadow" : "bg-slate-950 text-slate-400 border-slate-800"}`,
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Wrench, { className: "w-3 h-3" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Técnico" })]
+										}),
+										/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+											type: "button",
+											onClick: () => setRole("caja"),
+											className: `py-2 px-1.5 rounded-xl text-[11px] font-bold border flex items-center justify-center gap-1 transition-all cursor-pointer ${role === "caja" ? "bg-amber-600 text-white border-amber-500 shadow" : "bg-slate-950 text-slate-400 border-slate-800"}`,
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Wallet, { className: "w-3 h-3" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Caja" })]
+										}),
+										/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+											type: "button",
+											onClick: () => setRole("admin"),
+											className: `py-2 px-1.5 rounded-xl text-[11px] font-bold border flex items-center justify-center gap-1 transition-all cursor-pointer ${role === "admin" ? "bg-sky-600 text-white border-sky-500 shadow" : "bg-slate-950 text-slate-400 border-slate-800"}`,
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ShieldCheck, { className: "w-3 h-3" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Admin" })]
+										})
+									]
+								}),
+								role !== "admin" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "mt-2 flex items-center justify-between bg-slate-950 border border-slate-800 rounded-xl px-3 py-2",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+										className: "text-[11px] text-slate-300",
+										children: "Puede registrar egresos"
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+										type: "button",
+										onClick: () => setPuedeRegistrarEgresos(!puedeRegistrarEgresos),
+										className: `px-2.5 py-0.5 rounded-lg text-[10px] font-bold cursor-pointer ${puedeRegistrarEgresos ? "bg-amber-600 text-white" : "bg-slate-800 text-slate-400"}`,
+										children: puedeRegistrarEgresos ? "Sí" : "No"
+									})]
+								})
+							] }),
 							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
 								className: "text-[11px] font-bold text-slate-300 uppercase tracking-wider block mb-1",
 								children: "Color Identificador"
@@ -86380,6 +88515,528 @@ var AdminUserManager = ({ users, currentUser, activeLocal, appBrandName = "Tecni
 							})]
 						})
 					]
+				})
+			})
+		]
+	});
+};
+// src/components/ProductsManager.tsx
+var ProductsManager = ({ products, transactions, currency, localCode, defaultStockThreshold = 3, readOnly = false, onSaveProduct, onAdjustStock, onDeleteProduct, onSellProductQuick }) => {
+	const [search, setSearch] = (0, import_react.useState)("");
+	const [onlyLowStock, setOnlyLowStock] = (0, import_react.useState)(false);
+	const [isFormOpen, setIsFormOpen] = (0, import_react.useState)(false);
+	const [editingProduct, setEditingProduct] = (0, import_react.useState)(null);
+	const [confirmDeleteId, setConfirmDeleteId] = (0, import_react.useState)(null);
+	const [toast, setToast] = (0, import_react.useState)(null);
+	const [name, setName] = (0, import_react.useState)("");
+	const [code, setCode] = (0, import_react.useState)("");
+	const [price, setPrice] = (0, import_react.useState)("");
+	const [note, setNote] = (0, import_react.useState)("");
+	const [category, setCategory] = (0, import_react.useState)("");
+	const [controlarStock, setControlarStock] = (0, import_react.useState)(false);
+	const [stock, setStock] = (0, import_react.useState)("0");
+	const [stockMinimo, setStockMinimo] = (0, import_react.useState)(String(defaultStockThreshold));
+	const [formError, setFormError] = (0, import_react.useState)(null);
+	const showToast = (msg) => {
+		setToast(msg);
+		setTimeout(() => setToast(null), 2600);
+	};
+	const voiceSuggestions = (0, import_react.useMemo)(() => {
+		const linkedIds = new Set(products.map((p) => p.id));
+		const linkedNames = new Set(products.map((p) => normalizeProductName(p.name)));
+		const groups = /* @__PURE__ */ new Map();
+		for (const tx of transactions) {
+			if (tx.tipo !== "ingreso") continue;
+			if (tx.productId && linkedIds.has(tx.productId)) continue;
+			const cleaned = (tx.concepto || "").trim();
+			if (!cleaned) continue;
+			const key = normalizeProductName(cleaned);
+			if (!key || key.length < 2) continue;
+			if (linkedNames.has(key)) continue;
+			const existing = groups.get(key) || {
+				rawName: cleaned,
+				count: 0,
+				total: 0,
+				lastDate: tx.fecha || "",
+				priceFreq: /* @__PURE__ */ new Map()
+			};
+			const qty = Number(tx.cantidad) || 1;
+			const unitPrice = qty > 0 ? Math.round(Number(tx.monto) / qty * 100) / 100 : Number(tx.monto);
+			existing.count += 1;
+			existing.total += Number(tx.monto) || 0;
+			if ((tx.fecha || "") > existing.lastDate) existing.lastDate = tx.fecha || "";
+			existing.priceFreq.set(unitPrice, (existing.priceFreq.get(unitPrice) || 0) + 1);
+			groups.set(key, existing);
+		}
+		const list = [];
+		groups.forEach((val, key) => {
+			let bestPrice = 0;
+			let bestCount = -1;
+			val.priceFreq.forEach((freq, p) => {
+				if (freq > bestCount) {
+					bestCount = freq;
+					bestPrice = p;
+				}
+			});
+			list.push({
+				key,
+				name: val.rawName,
+				count: val.count,
+				mostFrequentPrice: bestPrice,
+				totalAmount: val.total,
+				lastDate: val.lastDate
+			});
+		});
+		return list.sort((a, b) => b.count - a.count || b.totalAmount - a.totalAmount).slice(0, 12);
+	}, [products, transactions]);
+	const filteredProducts = (0, import_react.useMemo)(() => {
+		const q = search.trim().toLowerCase();
+		return products.filter((p) => {
+			if (p.active === false) return false;
+			if (onlyLowStock && (!p.controlarStock || p.stock > p.stockMinimo)) return false;
+			if (!q) return true;
+			return p.name.toLowerCase().includes(q) || (p.code || "").toLowerCase().includes(q) || (p.note || "").toLowerCase().includes(q) || (p.category || "").toLowerCase().includes(q);
+		});
+	}, [
+		products,
+		search,
+		onlyLowStock
+	]);
+	const lowStockCount = (0, import_react.useMemo)(() => products.filter((p) => p.active !== false && p.controlarStock && p.stock <= p.stockMinimo).length, [products]);
+	const openNewForm = (prefill) => {
+		triggerHaptic(25);
+		setEditingProduct(null);
+		setName(prefill?.name || "");
+		setCode("");
+		setPrice(prefill?.price !== void 0 && prefill.price > 0 ? String(prefill.price) : "");
+		setNote("");
+		setCategory("");
+		setControlarStock(false);
+		setStock("0");
+		setStockMinimo(String(defaultStockThreshold));
+		setFormError(null);
+		setIsFormOpen(true);
+	};
+	const openEditForm = (p) => {
+		triggerHaptic(25);
+		setEditingProduct(p);
+		setName(p.name);
+		setCode(p.code || "");
+		setPrice(String(p.price));
+		setNote(p.note || "");
+		setCategory(p.category || "");
+		setControlarStock(Boolean(p.controlarStock));
+		setStock(String(p.stock ?? 0));
+		setStockMinimo(String(p.stockMinimo ?? defaultStockThreshold));
+		setFormError(null);
+		setIsFormOpen(true);
+	};
+	const handleSubmit = async (e) => {
+		e.preventDefault();
+		const cleanName = name.trim();
+		const numPrice = parseFloat(price);
+		if (!cleanName) {
+			setFormError("Ingresa el nombre del producto o servicio.");
+			return;
+		}
+		if (isNaN(numPrice) || numPrice < 0) {
+			setFormError("Ingresa un precio válido (0 o mayor).");
+			return;
+		}
+		const numStock = parseFloat(stock) || 0;
+		const numMin = Math.max(0, parseFloat(stockMinimo) || defaultStockThreshold);
+		const now = (/* @__PURE__ */ new Date()).toISOString();
+		const product = {
+			id: editingProduct ? editingProduct.id : `prod_${localCode}_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+			localId: localCode,
+			name: cleanName,
+			normalizedName: normalizeProductName(cleanName),
+			code: code.trim(),
+			price: Math.round(numPrice * 100) / 100,
+			note: note.trim(),
+			category: category.trim(),
+			controlarStock,
+			stock: numStock,
+			stockMinimo: numMin,
+			active: true,
+			createdAt: editingProduct?.createdAt || now,
+			updatedAt: now
+		};
+		triggerHaptic(45);
+		await onSaveProduct(product);
+		setIsFormOpen(false);
+		showToast(editingProduct ? "Producto actualizado" : `Agregado: ${cleanName}`);
+	};
+	const handleQuickStock = async (productId, delta) => {
+		triggerHaptic(20);
+		await onAdjustStock(productId, delta);
+	};
+	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+		className: "flex flex-col h-full bg-slate-950 text-slate-100 overflow-y-auto pb-6",
+		children: [
+			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+				className: "p-4 border-b border-slate-900 bg-slate-900/50 sticky top-0 z-10 backdrop-blur-md",
+				children: [
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "flex items-center justify-between gap-2",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("h2", {
+							className: "text-base font-bold text-white flex items-center gap-1.5",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Package, { className: "w-4 h-4 text-sky-400" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Productos / Catálogo" })]
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+							className: "text-[11px] text-slate-400",
+							children: [
+								products.length,
+								" SKU(s)",
+								lowStockCount > 0 ? ` · ${lowStockCount} stock bajo` : " · Stock opcional"
+							]
+						})] }), !readOnly && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+							type: "button",
+							onClick: () => openNewForm(),
+							className: "flex items-center gap-1 px-3 py-2 bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold rounded-xl shadow cursor-pointer",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Plus, { className: "w-4 h-4" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Nuevo" })]
+						})]
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "mt-2.5 flex items-center gap-2",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "relative flex-1",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Search, { className: "w-3.5 h-3.5 text-slate-500 absolute left-3 top-2.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+								type: "text",
+								value: search,
+								onChange: (e) => setSearch(e.target.value),
+								placeholder: "Buscar nombre, código/QR o nota...",
+								className: "w-full bg-slate-950 border border-slate-800 rounded-xl pl-8 pr-3 py-2 text-xs text-white focus:outline-none focus:border-sky-500"
+							})]
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+							type: "button",
+							onClick: () => setOnlyLowStock(!onlyLowStock),
+							className: `px-2.5 py-2 rounded-xl text-[11px] font-bold border flex items-center gap-1 cursor-pointer shrink-0 ${onlyLowStock ? "bg-amber-500/20 border-amber-500 text-amber-300" : "bg-slate-950 border-slate-800 text-slate-400"}`,
+							title: "Filtrar productos con stock bajo",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(TriangleAlert, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: lowStockCount })]
+						})]
+					}),
+					toast && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "mt-2 py-1.5 px-3 rounded-xl bg-emerald-950/90 border border-emerald-700 text-emerald-300 text-xs font-semibold flex items-center justify-between",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: toast }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Check, { className: "w-3.5 h-3.5" })]
+					})
+				]
+			}),
+			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+				className: "p-4 flex flex-col gap-3 max-w-md mx-auto w-full",
+				children: [!readOnly && voiceSuggestions.length > 0 && !search && !onlyLowStock && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "bg-slate-900/90 border border-amber-700/50 rounded-2xl p-3",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "flex items-center justify-between mb-2",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+							className: "text-[11px] font-bold text-amber-400 uppercase tracking-wide flex items-center gap-1",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Sparkles, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Por ordenar (Voz → Productos)" })]
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+							className: "text-[10px] text-slate-400",
+							children: [voiceSuggestions.length, " frecuente(s)"]
+						})]
+					}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+						className: "flex flex-col gap-1.5",
+						children: voiceSuggestions.slice(0, 6).map((item) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+							type: "button",
+							onClick: () => openNewForm({
+								name: item.name,
+								price: item.mostFrequentPrice
+							}),
+							className: "w-full text-left bg-slate-950 hover:bg-slate-800/90 border border-slate-800 rounded-xl px-3 py-2 flex items-center justify-between gap-2 transition-colors cursor-pointer",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "min-w-0",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+									className: "text-xs font-bold text-white truncate",
+									children: item.name
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+									className: "text-[10px] text-slate-400",
+									children: [
+										item.count,
+										" venta(s) por voz · Últ.: ",
+										item.lastDate || "reciente"
+									]
+								})]
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "flex items-center gap-1.5 shrink-0",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+									className: "text-xs font-black text-emerald-400",
+									children: [
+										currency,
+										" ",
+										item.mostFrequentPrice.toFixed(2)
+									]
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+									className: "text-[10px] font-bold text-amber-300 bg-amber-950/90 border border-amber-700/60 px-2 py-0.5 rounded-lg",
+									children: "Crear"
+								})]
+							})]
+						}, item.key))
+					})]
+				}), filteredProducts.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "bg-slate-900/50 border border-dashed border-slate-800 rounded-2xl p-6 text-center",
+					children: [
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Package, { className: "w-8 h-8 text-slate-600 mx-auto mb-2" }),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+							className: "text-xs font-bold text-slate-300",
+							children: onlyLowStock ? "Sin alertas de stock bajo" : search ? "No hay coincidencias" : "Aún no hay productos creados"
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+							className: "text-[11px] text-slate-500 mt-1",
+							children: voiceSuggestions.length > 0 ? "Toca cualquier venta frecuente de arriba para convertirla en producto." : "Crea tus productos frecuentes o sigue cobrando por voz sin pausas."
+						})
+					]
+				}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+					className: "flex flex-col gap-2.5",
+					children: filteredProducts.map((p) => {
+						const isLow = p.controlarStock && p.stock <= p.stockMinimo;
+						return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: `bg-slate-900/90 border rounded-2xl p-3 flex flex-col gap-2 ${isLow ? "border-amber-600/80" : "border-slate-800"}`,
+							children: [
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "flex items-start justify-between gap-2",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										className: "min-w-0",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+											className: "flex items-center gap-1.5 flex-wrap",
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", {
+												className: "text-xs font-bold text-white truncate",
+												children: p.name
+											}), isLow && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+												className: "text-[9px] font-black uppercase text-amber-300 bg-amber-950 border border-amber-600/70 px-1.5 py-0.5 rounded flex items-center gap-0.5",
+												children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(TriangleAlert, { className: "w-2.5 h-2.5" }), "Stock bajo"]
+											})]
+										}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+											className: "flex items-center gap-2 text-[10px] text-slate-400 mt-0.5 flex-wrap",
+											children: [
+												p.code && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+													className: "font-mono text-sky-300 flex items-center gap-0.5",
+													children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(QrCode, { className: "w-2.5 h-2.5" }), p.code]
+												}),
+												p.note && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: p.note }),
+												!p.controlarStock && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+													className: "text-slate-500",
+													children: "Sin controlar stock"
+												})
+											]
+										})]
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										className: "text-right shrink-0",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+											className: "text-sm font-black text-emerald-400 block leading-tight",
+											children: [
+												currency,
+												" ",
+												p.price.toFixed(2)
+											]
+										}), p.controlarStock && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+											className: `text-[11px] font-bold ${isLow ? "text-amber-400" : "text-sky-300"}`,
+											children: ["Stock: ", p.stock]
+										})]
+									})]
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "flex items-center justify-between gap-1.5 flex-wrap pt-1 border-t border-slate-800/70",
+									children: [p.controlarStock && !readOnly ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+										className: "flex items-center gap-1",
+										children: [
+											-1,
+											1,
+											5,
+											12
+										].map((delta) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+											type: "button",
+											onClick: () => handleQuickStock(p.id, delta),
+											className: `px-2 py-1 rounded-lg text-[10px] font-black border cursor-pointer ${delta < 0 ? "bg-rose-950/70 hover:bg-rose-900 border-rose-800 text-rose-300" : "bg-slate-800 hover:bg-slate-700 border-slate-700 text-sky-300"}`,
+											children: delta > 0 ? `+${delta}` : delta
+										}, delta))
+									}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										className: "flex items-center gap-1",
+										children: [onSellProductQuick && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+											type: "button",
+											onClick: () => {
+												triggerHaptic(30);
+												onSellProductQuick(p);
+											},
+											className: "px-2 py-1 bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-bold rounded-lg flex items-center gap-0.5 cursor-pointer",
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Cobrar" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ArrowUpRight, { className: "w-3 h-3" })]
+										}), !readOnly && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+											type: "button",
+											onClick: () => openEditForm(p),
+											className: "p-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg cursor-pointer",
+											title: "Editar producto",
+											children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Pen, { className: "w-3.5 h-3.5" })
+										}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+											type: "button",
+											onClick: () => setConfirmDeleteId(confirmDeleteId === p.id ? null : p.id),
+											className: "p-1.5 bg-slate-800 hover:bg-rose-950 text-slate-400 hover:text-rose-400 rounded-lg cursor-pointer",
+											title: "Eliminar producto",
+											children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Trash2, { className: "w-3.5 h-3.5" })
+										})] })]
+									})]
+								}),
+								confirmDeleteId === p.id && !readOnly && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "bg-rose-950/60 border border-rose-800 rounded-xl p-2 flex items-center justify-between gap-2 text-[11px]",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+										className: "text-rose-200 font-semibold",
+										children: [
+											"¿Eliminar \"",
+											p.name,
+											"\"?"
+										]
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										className: "flex items-center gap-1.5 shrink-0",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+											type: "button",
+											onClick: () => setConfirmDeleteId(null),
+											className: "px-2 py-1 bg-slate-800 text-slate-300 rounded-lg font-bold cursor-pointer",
+											children: "No"
+										}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+											type: "button",
+											onClick: async () => {
+												await onDeleteProduct(p.id);
+												setConfirmDeleteId(null);
+												showToast("Producto eliminado");
+											},
+											className: "px-2 py-1 bg-rose-600 text-white rounded-lg font-bold cursor-pointer",
+											children: "Sí"
+										})]
+									})]
+								})
+							]
+						}, p.id);
+					})
+				})]
+			}),
+			isFormOpen && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+				className: "fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4",
+				children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "bg-slate-900 border border-slate-800 w-full max-w-sm rounded-t-3xl sm:rounded-2xl p-5 shadow-2xl max-h-[90vh] overflow-y-auto",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "flex items-center justify-between pb-3 border-b border-slate-800 mb-3",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", {
+							className: "text-sm font-bold text-white",
+							children: editingProduct ? "Editar Producto" : "Nuevo Producto / SKU"
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+							type: "button",
+							onClick: () => setIsFormOpen(false),
+							className: "p-1 text-slate-400 hover:text-white cursor-pointer",
+							children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(X$1, { className: "w-5 h-5" })
+						})]
+					}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("form", {
+						onSubmit: handleSubmit,
+						className: "flex flex-col gap-3",
+						children: [
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
+								className: "text-[10px] font-bold text-slate-400 uppercase block mb-1",
+								children: "Nombre"
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+								type: "text",
+								required: true,
+								maxLength: 160,
+								value: name,
+								onChange: (e) => setName(e.target.value),
+								placeholder: "Ej. Tinta Epson 544 Negra / Gaseosa 500ml",
+								className: "w-full bg-slate-950 text-white border border-slate-800 rounded-xl px-3 py-2 text-xs font-semibold focus:outline-none focus:border-sky-500"
+							})] }),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "grid grid-cols-2 gap-2",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+									className: "text-[10px] font-bold text-slate-400 uppercase block mb-1",
+									children: [
+										"Precio (",
+										currency,
+										")"
+									]
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+									type: "number",
+									step: "any",
+									required: true,
+									value: price,
+									onChange: (e) => setPrice(e.target.value),
+									placeholder: "0.00",
+									className: "w-full bg-slate-950 text-emerald-400 font-black border border-slate-800 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-emerald-500"
+								})] }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
+									className: "text-[10px] font-bold text-slate-400 uppercase block mb-1",
+									children: "Código / QR (Opcional)"
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+									type: "text",
+									maxLength: 80,
+									value: code,
+									onChange: (e) => setCode(e.target.value),
+									placeholder: "SKU o barra",
+									className: "w-full bg-slate-950 text-white font-mono border border-slate-800 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-sky-500"
+								})] })]
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
+								className: "text-[10px] font-bold text-slate-400 uppercase block mb-1",
+								children: "Nota opcional (Talla, color, compatibilidad...)"
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+								type: "text",
+								maxLength: 250,
+								value: note,
+								onChange: (e) => setNote(e.target.value),
+								placeholder: "Opcional — dejar vacío si no aplica",
+								className: "w-full bg-slate-950 text-slate-200 border border-slate-800 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-sky-500"
+							})] }),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "bg-slate-950 border border-slate-800 rounded-2xl p-3 flex flex-col gap-2.5",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "flex items-center justify-between",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+										className: "text-xs font-bold text-white block",
+										children: "Controlar stock"
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+										className: "text-[10px] text-slate-400",
+										children: "Descuenta automáticamente al vender"
+									})] }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+										type: "button",
+										onClick: () => setControlarStock(!controlarStock),
+										className: `px-3 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition-colors ${controlarStock ? "bg-sky-600 text-white" : "bg-slate-800 text-slate-400"}`,
+										children: controlarStock ? "Activado" : "No"
+									})]
+								}), controlarStock && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "grid grid-cols-2 gap-2 pt-1 border-t border-slate-800",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
+										className: "text-[10px] font-semibold text-slate-400 block mb-1",
+										children: "Stock actual"
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+										type: "number",
+										step: "any",
+										value: stock,
+										onChange: (e) => setStock(e.target.value),
+										className: "w-full bg-slate-900 text-white border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-bold"
+									})] }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
+										className: "text-[10px] font-semibold text-slate-400 block mb-1",
+										children: "Alerta mínimo"
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+										type: "number",
+										min: "0",
+										step: "1",
+										value: stockMinimo,
+										onChange: (e) => setStockMinimo(e.target.value),
+										className: "w-full bg-slate-900 text-amber-300 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-bold"
+									})] })]
+								})]
+							}),
+							formError && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+								className: "text-xs text-rose-400 bg-rose-950/70 border border-rose-800 rounded-xl px-3 py-2 text-center",
+								children: formError
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "flex items-center justify-end gap-2 mt-1",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+									type: "button",
+									onClick: () => setIsFormOpen(false),
+									className: "px-3 py-2 text-xs text-slate-400 hover:text-white cursor-pointer",
+									children: "Cancelar"
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+									type: "submit",
+									className: "px-4 py-2 bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold rounded-xl cursor-pointer",
+									children: "Guardar Producto"
+								})]
+							})
+						]
+					})]
 				})
 			})
 		]
@@ -86581,10 +89238,14 @@ function App() {
 	const [users, setUsers] = (0, import_react.useState)([]);
 	const [transactions, setTransactions] = (0, import_react.useState)([]);
 	const [serviceOrders, setServiceOrders] = (0, import_react.useState)([]);
+	const [products, setProducts] = (0, import_react.useState)([]);
+	const [shifts, setShifts] = (0, import_react.useState)([]);
 	const [currency, setCurrencyState] = (0, import_react.useState)("S/");
 	const [adminTab, setAdminTab] = (0, import_react.useState)("registro");
 	const [selectedCustomerForHistory, setSelectedCustomerForHistory] = (0, import_react.useState)(null);
 	const [isManualModalOpen, setIsManualModalOpen] = (0, import_react.useState)(false);
+	const [manualModalDefaultType, setManualModalDefaultType] = (0, import_react.useState)("ingreso");
+	const [pendingQuickProduct, setPendingQuickProduct] = (0, import_react.useState)(null);
 	const [isServiceOrderModalOpen, setIsServiceOrderModalOpen] = (0, import_react.useState)(false);
 	const [lastSavedTx, setLastSavedTx] = (0, import_react.useState)(null);
 	const [isOnline, setIsOnline] = (0, import_react.useState)(true);
@@ -86598,6 +89259,10 @@ function App() {
 		setTransactions(loadedTx);
 		const loadedOrders = getStoredServiceOrders(localCode);
 		setServiceOrders(loadedOrders);
+		const loadedProducts = getStoredProducts(localCode);
+		setProducts(loadedProducts);
+		const loadedShifts = getStoredShifts(localCode);
+		setShifts(loadedShifts);
 		const savedUser = getCurrentUser();
 		if (savedUser && normalizeLocalCode(savedUser.localId || "COMPUFAST") === localCode) setCurrentUserLocal(savedUser);
 		else if (savedUser) {
@@ -86660,9 +89325,21 @@ function App() {
 				}
 			}
 		});
+		const unsubProducts = subscribeToProductsFirestore(localCode, (firestoreProducts) => {
+			setProducts(firestoreProducts);
+			saveStoredProducts(firestoreProducts, localCode);
+		});
+		const unsubShifts = subscribeToShiftsFirestore(localCode, (firestoreShifts) => {
+			setShifts(firestoreShifts);
+			saveStoredShifts(firestoreShifts, localCode);
+		});
 		if (typeof window !== "undefined") {
 			setIsOnline(navigator.onLine);
-			const handleOnline = () => setIsOnline(true);
+			if (navigator.onLine) flushOfflineQueueForLocal(localCode).catch(() => {});
+			const handleOnline = () => {
+				setIsOnline(true);
+				flushOfflineQueueForLocal(localCode).catch(() => {});
+			};
 			const handleOffline = () => setIsOnline(false);
 			window.addEventListener("online", handleOnline);
 			window.addEventListener("offline", handleOffline);
@@ -86671,6 +89348,8 @@ function App() {
 				unsubTransactions();
 				unsubOrders();
 				unsubUsers();
+				unsubProducts();
+				unsubShifts();
 				window.removeEventListener("online", handleOnline);
 				window.removeEventListener("offline", handleOffline);
 			};
@@ -86680,6 +89359,8 @@ function App() {
 			unsubTransactions();
 			unsubOrders();
 			unsubUsers();
+			unsubProducts();
+			unsubShifts();
 		};
 	}, [localCode]);
 	const handleConnectLocalByCode = async (rawCode) => {
@@ -86778,6 +89459,17 @@ function App() {
 		const updated = {
 			...activeLocal,
 			customOrderText: cleanText
+		};
+		setActiveLocal(updated);
+		setActiveLocalState(updated);
+		await saveLocalToFirestore(updated);
+	};
+	const handleUpdateLocalSettings = async (patch) => {
+		const updated = {
+			...activeLocal,
+			...patch,
+			id: activeLocal.id || localCode,
+			code: activeLocal.code || localCode
 		};
 		setActiveLocal(updated);
 		setActiveLocalState(updated);
@@ -87022,7 +89714,16 @@ function App() {
 		const updated = getStoredTransactions(localCode);
 		setTransactions(updated);
 		setLastSavedTx(newTx);
-		await saveTransactionToFirestore(newTx, localCode);
+		if (newTx.tipo === "ingreso" && newTx.productId) {
+			const qty = Math.max(1, Number(newTx.cantidad) || 1);
+			const targetProd = products.find((p) => p.id === newTx.productId);
+			if (targetProd && targetProd.controlarStock) await handleAdjustProductStock(targetProd.id, -qty);
+		}
+		if (typeof navigator !== "undefined" && !navigator.onLine) {
+			enqueueOfflineItem("transaction", { ...newTx }, localCode);
+			return;
+		}
+		if (!await saveTransactionToFirestore(newTx, localCode)) enqueueOfflineItem("transaction", { ...newTx }, localCode);
 	};
 	const handleUpdateTransaction = async (tx) => {
 		const tagged = {
@@ -87031,13 +89732,167 @@ function App() {
 		};
 		updateTransaction(tagged, localCode);
 		setTransactions(getStoredTransactions(localCode));
-		await saveTransactionToFirestore(tagged, localCode);
+		if (!await saveTransactionToFirestore(tagged, localCode)) enqueueOfflineItem("transaction", { ...tagged }, localCode);
 	};
 	const handleDeleteTransaction = async (id) => {
 		const tx = transactions.find((t) => t.id === id || t.code === id);
 		deleteTransaction(id, localCode);
 		setTransactions(getStoredTransactions(localCode));
 		if (tx) await deleteTransactionFromFirestore(tx);
+	};
+	const handleSaveProduct = async (product) => {
+		const tagged = {
+			...product,
+			localId: localCode,
+			updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+		};
+		const current = getStoredProducts(localCode);
+		const next = current.some((p) => p.id === tagged.id) ? current.map((p) => p.id === tagged.id ? tagged : p) : [tagged, ...current];
+		saveStoredProducts(next, localCode);
+		setProducts(next);
+		if (typeof navigator !== "undefined" && !navigator.onLine) {
+			enqueueOfflineItem("product", { ...tagged }, localCode);
+			return;
+		}
+		if (!await saveProductToFirestore(tagged, localCode)) enqueueOfflineItem("product", { ...tagged }, localCode);
+	};
+	const handleAdjustProductStock = async (productId, delta) => {
+		const next = getStoredProducts(localCode).map((p) => p.id === productId ? {
+			...p,
+			stock: Math.max(0, (Number(p.stock) || 0) + delta),
+			updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+		} : p);
+		saveStoredProducts(next, localCode);
+		setProducts(next);
+		if (typeof navigator !== "undefined" && !navigator.onLine) {
+			enqueueOfflineItem("product_stock_delta", {
+				productId,
+				delta
+			}, localCode);
+			return;
+		}
+		if (!await adjustProductStockInFirestore(productId, delta)) enqueueOfflineItem("product_stock_delta", {
+			productId,
+			delta
+		}, localCode);
+	};
+	const handleDeleteProduct = async (productId) => {
+		const next = getStoredProducts(localCode).filter((p) => p.id !== productId);
+		saveStoredProducts(next, localCode);
+		setProducts(next);
+		await deleteProductFromFirestore(productId);
+	};
+	const handleCloseShift = async (summary) => {
+		const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+		const newShift = {
+			id: `shift_${localCode}_${Date.now()}`,
+			localId: localCode,
+			fecha: summary.fecha,
+			closedAt: nowIso,
+			closedById: currentUser?.id || "admin",
+			closedByName: currentUser?.name || "Admin",
+			totalIngresos: summary.totalIngresos,
+			totalEgresos: summary.totalEgresos,
+			balanceNeto: summary.balanceNeto,
+			efectivoIngresos: summary.efectivoIngresos,
+			efectivoEgresosCaja: summary.efectivoEgresosCaja,
+			efectivoEsperado: summary.efectivoEsperado,
+			movimientosCount: summary.movimientosCount,
+			notas: summary.notas,
+			createdAt: nowIso
+		};
+		const nextShifts = [newShift, ...getStoredShifts(localCode)];
+		saveStoredShifts(nextShifts, localCode);
+		setShifts(nextShifts);
+		saveDailyAutoBackup(buildBackupPayload({
+			local: activeLocal,
+			transactions,
+			serviceOrders,
+			products,
+			shifts: nextShifts,
+			users
+		}));
+		if (typeof navigator !== "undefined" && !navigator.onLine) {
+			enqueueOfflineItem("shift", { ...newShift }, localCode);
+			return;
+		}
+		if (!await saveShiftToFirestore(newShift, localCode)) enqueueOfflineItem("shift", { ...newShift }, localCode);
+	};
+	const handleRestoreBackup = async (payload, mode) => {
+		const curTxs = mode === "merge" ? getStoredTransactions(localCode) : [];
+		const curOrders = mode === "merge" ? getStoredServiceOrders(localCode) : [];
+		const curProducts = mode === "merge" ? getStoredProducts(localCode) : [];
+		const curShifts = mode === "merge" ? getStoredShifts(localCode) : [];
+		const incomingTxs = payload.data?.transactions || [];
+		const incomingOrders = payload.data?.serviceOrders || [];
+		const incomingProducts = payload.data?.products || [];
+		const incomingShifts = payload.data?.shifts || [];
+		const txMap = /* @__PURE__ */ new Map();
+		for (const tx of curTxs) txMap.set(tx.id || tx.code, tx);
+		for (const tx of incomingTxs) {
+			const tagged = {
+				...tx,
+				localId: localCode
+			};
+			const key = tagged.id || tagged.code;
+			if (!txMap.has(key) || mode === "replace") txMap.set(key, tagged);
+		}
+		const nextTxs = Array.from(txMap.values()).sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
+		const ordMap = /* @__PURE__ */ new Map();
+		for (const ord of curOrders) ordMap.set(ord.id || ord.code, ord);
+		for (const ord of incomingOrders) {
+			const tagged = {
+				...ord,
+				localId: localCode
+			};
+			const key = tagged.id || tagged.code;
+			if (!ordMap.has(key) || mode === "replace") ordMap.set(key, tagged);
+		}
+		const nextOrders = Array.from(ordMap.values()).sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
+		const prodMap = /* @__PURE__ */ new Map();
+		for (const p of curProducts) prodMap.set(p.id, p);
+		for (const p of incomingProducts) {
+			const tagged = {
+				...p,
+				localId: localCode
+			};
+			if (!prodMap.has(tagged.id) || mode === "replace") prodMap.set(tagged.id, tagged);
+		}
+		const nextProducts = Array.from(prodMap.values());
+		const shiftMap = /* @__PURE__ */ new Map();
+		for (const s of curShifts) shiftMap.set(s.id, s);
+		for (const s of incomingShifts) {
+			const tagged = {
+				...s,
+				localId: localCode
+			};
+			if (!shiftMap.has(tagged.id) || mode === "replace") shiftMap.set(tagged.id, tagged);
+		}
+		const nextShifts = Array.from(shiftMap.values()).sort((a, b) => (b.closedAt || "").localeCompare(a.closedAt || ""));
+		saveStoredTransactions(nextTxs, localCode);
+		setTransactions(nextTxs);
+		saveStoredServiceOrders(nextOrders, localCode);
+		setServiceOrders(nextOrders);
+		saveStoredProducts(nextProducts, localCode);
+		setProducts(nextProducts);
+		saveStoredShifts(nextShifts, localCode);
+		setShifts(nextShifts);
+		for (const tx of incomingTxs) await saveTransactionToFirestore({
+			...tx,
+			localId: localCode
+		}, localCode);
+		for (const ord of incomingOrders) await saveServiceOrderToFirestore({
+			...ord,
+			localId: localCode
+		}, localCode);
+		for (const p of incomingProducts) await saveProductToFirestore({
+			...p,
+			localId: localCode
+		}, localCode);
+		for (const s of incomingShifts) await saveShiftToFirestore({
+			...s,
+			localId: localCode
+		}, localCode);
 	};
 	const handleSaveServiceOrder = async (data) => {
 		const newOrder = addServiceOrder({
@@ -87081,12 +89936,17 @@ function App() {
 		await deleteUserFromFirestore(userId);
 	};
 	const handleSyncAll = async () => {
+		await flushOfflineQueueForLocal(localCode).catch(() => {});
 		const localNow = getStoredTransactions(localCode);
 		for (const tx of localNow) await saveTransactionToFirestore(tx, localCode);
-		const firestoreTxs = await fetchTransactionsFromFirestore(localCode);
+		const [firestoreTxs, firestoreProds] = await Promise.all([fetchTransactionsFromFirestore(localCode), fetchProductsFromFirestore(localCode)]);
 		setTransactions(firestoreTxs);
 		saveStoredTransactions(firestoreTxs, localCode);
-		return `¡Local ${localCode} actualizado! ${firestoreTxs.length} registro(s).`;
+		if (firestoreProds.length > 0) {
+			setProducts(firestoreProds);
+			saveStoredProducts(firestoreProds, localCode);
+		}
+		return `¡Local ${localCode} actualizado! ${firestoreTxs.length} mov. · ${firestoreProds.length} prod.`;
 	};
 	const handleOpenCustomerProfile = (customerName) => {
 		setSelectedCustomerForHistory(customerName);
@@ -87095,6 +89955,7 @@ function App() {
 	const effectiveLicenseStatus = localCode === "COMPUFAST" ? "activo" : activeLocal.licenseStatus || "activo";
 	const isLicenseLocked = Boolean(currentUser) && localCode !== "COMPUFAST" && (effectiveLicenseStatus === "pendiente" || effectiveLicenseStatus === "suspendido");
 	const isCompufastAdmin = Boolean(currentUser) && localCode === "COMPUFAST" && currentUser?.role === "admin";
+	const canRegisterExpense = currentUser?.role === "admin" || Boolean(currentUser?.puedeRegistrarEgresos) || Boolean(activeLocal.allowTechMinorExpenses);
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 		className: "min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center font-sans antialiased selection:bg-sky-500 selection:text-white",
 		children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
@@ -87136,20 +89997,47 @@ function App() {
 							adminTab === "registro" && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(VoiceRecorder, {
 								currentUser,
 								currency,
+								products,
+								canRegisterExpense,
+								isOnline,
+								pendingQuickProduct,
+								onClearPendingQuickProduct: () => setPendingQuickProduct(null),
 								onSaveTransaction: handleSaveTransaction,
-								onOpenManualModal: () => setIsManualModalOpen(true),
+								onOpenManualModal: (defaultType = "ingreso") => {
+									setManualModalDefaultType(defaultType);
+									setIsManualModalOpen(true);
+								},
 								onOpenServiceOrderModal: () => setIsServiceOrderModalOpen(true)
+							}),
+							adminTab === "productos" && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ProductsManager, {
+								products,
+								transactions,
+								currency,
+								localCode,
+								defaultStockThreshold: activeLocal.stockUmbralDefault ?? 3,
+								readOnly: false,
+								onSaveProduct: handleSaveProduct,
+								onAdjustStock: handleAdjustProductStock,
+								onDeleteProduct: handleDeleteProduct,
+								onSellProductQuick: (product) => {
+									setPendingQuickProduct(product);
+									setAdminTab("registro");
+								}
 							}),
 							adminTab === "cuentas" && currentUser.role === "admin" && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(AdminDashboard, {
 								transactions,
 								users,
 								currency,
+								storeName: activeLocal.name,
+								shifts,
+								onCloseShift: handleCloseShift,
 								onNavigateToHistory: () => setAdminTab("historial")
 							}),
 							adminTab === "historial" && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(AdminHistory, {
 								transactions,
 								users,
 								currency,
+								storeName: activeLocal.name,
 								readOnly: currentUser.role === "tecnico",
 								onUpdateTransaction: handleUpdateTransaction,
 								onDeleteTransaction: handleDeleteTransaction,
@@ -87161,6 +90049,7 @@ function App() {
 								serviceOrders,
 								currency,
 								storeName: activeLocal.name,
+								activeLocal,
 								customOrderText: activeLocal.customOrderText,
 								readOnly: currentUser.role === "tecnico",
 								initialCustomer: selectedCustomerForHistory,
@@ -87176,33 +90065,47 @@ function App() {
 								currentUser,
 								activeLocal,
 								appBrandName,
+								transactions,
+								serviceOrders,
+								products,
+								shifts,
 								onSaveUser: handleSaveUser,
 								onDeleteUser: handleDeleteUser,
 								onUpdateLocalName: handleUpdateLocalName,
+								onUpdateLocalSettings: handleUpdateLocalSettings,
 								onUpdateAppBrandName: handleUpdateAppBrandName,
 								onUpdateCustomOrderText: handleUpdateCustomOrderText,
+								onRestoreBackup: handleRestoreBackup,
 								onOpenSuperAdmin: isCompufastAdmin ? () => setIsSuperAdminOpen(true) : void 0
 							})
 						]
 					}),
 					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("nav", {
-						className: "bg-slate-900 border-t border-slate-800 px-1.5 py-1.5 shrink-0",
+						className: "bg-slate-900 border-t border-slate-800 px-1 py-1.5 shrink-0",
 						children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: `grid gap-1 ${currentUser.role === "admin" ? "grid-cols-5" : "grid-cols-3"}`,
+							className: `grid gap-0.5 ${currentUser.role === "admin" ? "grid-cols-6" : "grid-cols-4"}`,
 							children: [
 								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 									onClick: () => setAdminTab("registro"),
 									className: `flex flex-col items-center justify-center py-1.5 rounded-xl transition-all cursor-pointer ${adminTab === "registro" ? "text-sky-400 bg-sky-950/60 font-bold" : "text-slate-400 hover:text-slate-200"}`,
 									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Mic, { className: "w-4 h-4 mb-0.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-										className: "text-[10px] leading-tight",
-										children: "Registrar"
+										className: "text-[9px] leading-tight",
+										children: "Caja"
+									})]
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+									onClick: () => setAdminTab("productos"),
+									className: `flex flex-col items-center justify-center py-1.5 rounded-xl transition-all cursor-pointer ${adminTab === "productos" ? "text-sky-400 bg-sky-950/60 font-bold" : "text-slate-400 hover:text-slate-200"}`,
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Package, { className: "w-4 h-4 mb-0.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+										className: "text-[9px] leading-tight",
+										children: "Productos"
 									})]
 								}),
 								currentUser.role === "admin" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 									onClick: () => setAdminTab("cuentas"),
 									className: `flex flex-col items-center justify-center py-1.5 rounded-xl transition-all cursor-pointer ${adminTab === "cuentas" ? "text-sky-400 bg-sky-950/60 font-bold" : "text-slate-400 hover:text-slate-200"}`,
 									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ChartColumn, { className: "w-4 h-4 mb-0.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-										className: "text-[10px] leading-tight",
+										className: "text-[9px] leading-tight",
 										children: "Cuentas"
 									})]
 								}),
@@ -87210,7 +90113,7 @@ function App() {
 									onClick: () => setAdminTab("historial"),
 									className: `flex flex-col items-center justify-center py-1.5 rounded-xl transition-all cursor-pointer ${adminTab === "historial" ? "text-sky-400 bg-sky-950/60 font-bold" : "text-slate-400 hover:text-slate-200"}`,
 									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ListFilter, { className: "w-4 h-4 mb-0.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-										className: "text-[10px] leading-tight",
+										className: "text-[9px] leading-tight",
 										children: "Historial"
 									})]
 								}),
@@ -87221,7 +90124,7 @@ function App() {
 									},
 									className: `flex flex-col items-center justify-center py-1.5 rounded-xl transition-all cursor-pointer ${adminTab === "clientes" ? "text-sky-400 bg-sky-950/60 font-bold" : "text-slate-400 hover:text-slate-200"}`,
 									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Users, { className: "w-4 h-4 mb-0.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-										className: "text-[10px] leading-tight",
+										className: "text-[9px] leading-tight",
 										children: "Clientes"
 									})]
 								}),
@@ -87229,8 +90132,8 @@ function App() {
 									onClick: () => setAdminTab("equipo"),
 									className: `flex flex-col items-center justify-center py-1.5 rounded-xl transition-all cursor-pointer ${adminTab === "equipo" ? "text-sky-400 bg-sky-950/60 font-bold" : "text-slate-400 hover:text-slate-200"}`,
 									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ShieldCheck, { className: "w-4 h-4 mb-0.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-										className: "text-[10px] leading-tight",
-										children: "Personal"
+										className: "text-[9px] leading-tight",
+										children: "Mi Tienda"
 									})]
 								})
 							]
@@ -87241,6 +90144,8 @@ function App() {
 					currentUser,
 					currency,
 					isOpen: isManualModalOpen,
+					defaultType: manualModalDefaultType,
+					canRegisterExpense,
 					onClose: () => setIsManualModalOpen(false),
 					onSave: handleSaveTransaction
 				}),
@@ -87250,6 +90155,7 @@ function App() {
 					currentUser,
 					currency,
 					storeName: activeLocal.name,
+					activeLocal,
 					customOrderText: activeLocal.customOrderText,
 					onUpdateCustomOrderText: handleUpdateCustomOrderText,
 					allTransactions: transactions,

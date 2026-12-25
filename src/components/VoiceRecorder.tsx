@@ -1,12 +1,24 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { User, Transaction, TransactionCategory, PaymentMethod, TransactionType } from '../types';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
+import {
+  User,
+  Transaction,
+  TransactionCategory,
+  PaymentMethod,
+  TransactionType,
+  Product,
+  FundSource,
+} from '../types';
 import { parseVoiceTranscript, parseLocalVoiceInput } from '../utils/speechParser';
+import {
+  startResilientSpeechRecognition,
+  openDeviceVoiceSettings,
+  SpeechController,
+} from '../utils/offlineVoice';
 import { playMicStartSound, playMicStopSound, playSuccessSound, triggerHaptic } from '../utils/audioFeedback';
 import {
   Mic,
   MicOff,
   Check,
-  X,
   Volume2,
   Sparkles,
   ArrowDownRight,
@@ -15,19 +27,33 @@ import {
   RotateCcw,
   Plus,
   Minus,
+  Package,
+  Search,
+  AlertTriangle,
+  WifiOff,
 } from 'lucide-react';
 
 interface VoiceRecorderProps {
   currentUser: User;
   currency: string;
+  products?: Product[];
+  canRegisterExpense?: boolean;
+  isOnline?: boolean;
+  pendingQuickProduct?: Product | null;
+  onClearPendingQuickProduct?: () => void;
   onSaveTransaction: (data: Omit<Transaction, 'id' | 'code' | 'fecha' | 'hora' | 'createdAt' | 'sincronizadoSheet'>) => void;
-  onOpenManualModal: () => void;
+  onOpenManualModal: (defaultType?: TransactionType) => void;
   onOpenServiceOrderModal: () => void;
 }
 
 export const VoiceRecorder: React.FC<VoiceRecorderProps> = ({
   currentUser,
   currency,
+  products = [],
+  canRegisterExpense = true,
+  isOnline = true,
+  pendingQuickProduct = null,
+  onClearPendingQuickProduct,
   onSaveTransaction,
   onOpenManualModal,
   onOpenServiceOrderModal,
@@ -38,6 +64,10 @@ export const VoiceRecorder: React.FC<VoiceRecorderProps> = ({
   const [speechSupported, setSpeechSupported] = useState(true);
   const [micPermissionError, setMicPermissionError] = useState<string | null>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
+  const [activeVoiceLang, setActiveVoiceLang] = useState<string | null>(null);
+  const [showVoiceGuide, setShowVoiceGuide] = useState(false);
+  const [isProductPickerOpen, setIsProductPickerOpen] = useState(false);
+  const [productSearch, setProductSearch] = useState('');
 
   // Review & Confirmation Form state
   const [detectedData, setDetectedData] = useState<{
@@ -47,111 +77,121 @@ export const VoiceRecorder: React.FC<VoiceRecorderProps> = ({
     categoria: TransactionCategory | string;
     metodoPago: PaymentMethod;
     cliente: string;
+    productId?: string;
+    cantidad?: number;
+    unitPrice?: number;
+    rawTranscript?: string;
+    origenFondos?: FundSource | string;
   } | null>(null);
 
-  const recognitionRef = useRef<any>(null);
+  const speechCtrlRef = useRef<SpeechController | null>(null);
+  const productSearchInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Initialize SpeechRecognition on mount
+  // Check SpeechRecognition support once on mount
   useEffect(() => {
     const SpeechRecognition =
       (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-
-    if (!SpeechRecognition) {
-      setSpeechSupported(false);
-      return;
-    }
-
-    const recognition = new SpeechRecognition();
-    recognition.lang = 'es-PE'; // Spanish (Peru / Latin America)
-    recognition.interimResults = true;
-    recognition.maxAlternatives = 1;
-    recognition.continuous = false;
-
-    recognition.onstart = () => {
-      setIsRecording(true);
-      setMicPermissionError(null);
-      setTranscript('');
-      playMicStartSound();
-      triggerHaptic(50);
-    };
-
-    recognition.onresult = (event: any) => {
-      let current = '';
-      for (let i = 0; i < event.results.length; i++) {
-        current += event.results[i][0].transcript;
-      }
-      setTranscript(current);
-    };
-
-    recognition.onerror = (event: any) => {
-      console.warn('Speech recognition error:', event.error);
-      setIsRecording(false);
-      playMicStopSound();
-
-      if (event.error === 'not-allowed') {
-        setMicPermissionError('Permiso de micrófono denegado. Habilítalo en tu navegador o usa ingreso manual.');
-      } else if (event.error === 'no-speech') {
-        setMicPermissionError('No se escuchó nada. Intenta hablar más cerca del celular.');
-      } else {
-        setMicPermissionError(`Error de voz: ${event.error}. Intenta de nuevo.`);
-      }
-    };
-
-    recognition.onend = () => {
-      setIsRecording(false);
-      playMicStopSound();
-    };
-
-    recognitionRef.current = recognition;
+    setSpeechSupported(Boolean(SpeechRecognition));
 
     return () => {
-      if (recognitionRef.current) {
-        try {
-          recognitionRef.current.abort();
-        } catch {
-          // ignore
-        }
-      }
+      speechCtrlRef.current?.stop();
     };
   }, []);
 
-  // When speech ends and we have transcript, parse it
+  // Preload quick product when tapped from ProductsManager
   useEffect(() => {
-    if (!isRecording && transcript.trim().length > 2 && !detectedData) {
-      handleProcessTranscript(transcript);
+    if (pendingQuickProduct) {
+      selectProductForSale(pendingQuickProduct);
+      onClearPendingQuickProduct?.();
     }
-  }, [isRecording, transcript]);
+  }, [pendingQuickProduct]);
+
+  const filteredProducts = useMemo(() => {
+    const q = productSearch.trim().toLowerCase();
+    return products
+      .filter((p) => p.active !== false)
+      .filter(
+        (p) =>
+          !q ||
+          p.name.toLowerCase().includes(q) ||
+          (p.code || '').toLowerCase().includes(q) ||
+          (p.note || '').toLowerCase().includes(q)
+      )
+      .slice(0, 20);
+  }, [products, productSearch]);
+
+  const selectProductForSale = (p: Product) => {
+    triggerHaptic(30);
+    setIsProductPickerOpen(false);
+    setProductSearch('');
+    setMicPermissionError(null);
+    setDetectedData({
+      tipo: 'ingreso',
+      concepto: p.name,
+      monto: Number(p.price) || 0,
+      categoria: p.category || 'Venta Cómputo',
+      metodoPago: 'Efectivo',
+      cliente: '',
+      productId: p.id,
+      cantidad: 1,
+      unitPrice: Number(p.price) || 0,
+    });
+  };
 
   const startListening = () => {
     setMicPermissionError(null);
     setDetectedData(null);
     setTranscript('');
+    setIsProductPickerOpen(false);
 
-    if (!recognitionRef.current) {
-      setSpeechSupported(false);
+    if (!speechSupported) {
+      setMicPermissionError('Tu navegador no soporta voz directa. Usa Productos o ingreso manual.');
+      setIsProductPickerOpen(true);
+      setTimeout(() => productSearchInputRef.current?.focus(), 120);
       return;
     }
 
-    try {
-      recognitionRef.current.start();
-    } catch (err: any) {
-      console.warn('Start recognition failed:', err);
-      try {
-        recognitionRef.current.abort();
-        setTimeout(() => recognitionRef.current.start(), 100);
-      } catch (retryErr) {
-        setMicPermissionError('No se pudo iniciar el micrófono. Usa el botón manual.');
-      }
-    }
+    let lastText = '';
+    setIsRecording(true);
+    playMicStartSound();
+    triggerHaptic(50);
+
+    speechCtrlRef.current = startResilientSpeechRecognition({
+      continuous: false,
+      interimResults: true,
+      onStart: (langUsed) => {
+        setActiveVoiceLang(langUsed);
+        setIsRecording(true);
+      },
+      onResult: (text) => {
+        lastText = text;
+        setTranscript(text);
+      },
+      onError: (_errCode, userMsg, fallbackToManual) => {
+        setIsRecording(false);
+        playMicStopSound();
+        setMicPermissionError(userMsg);
+        if (fallbackToManual && products.length > 0) {
+          setIsProductPickerOpen(true);
+          setTimeout(() => productSearchInputRef.current?.focus(), 150);
+        }
+      },
+      onEnd: () => {
+        setIsRecording(false);
+        playMicStopSound();
+        if (lastText.trim().length > 1) {
+          handleProcessTranscript(lastText);
+        }
+      },
+    });
   };
 
   const stopListening = () => {
-    if (recognitionRef.current && isRecording) {
-      try {
-        recognitionRef.current.stop();
-      } catch {
-        // ignore
-      }
+    speechCtrlRef.current?.stop();
+    setIsRecording(false);
+    playMicStopSound();
+    if (transcript.trim().length > 1 && !detectedData) {
+      handleProcessTranscript(transcript);
     }
   };
 
@@ -159,24 +199,32 @@ export const VoiceRecorder: React.FC<VoiceRecorderProps> = ({
     setIsProcessing(true);
     try {
       const parsed = await parseVoiceTranscript(text);
+      const tipo: TransactionType =
+        parsed.tipo === 'egreso' && !canRegisterExpense ? 'ingreso' : parsed.tipo;
       setDetectedData({
-        tipo: parsed.tipo,
+        tipo,
         concepto: parsed.concepto,
         monto: parsed.monto || 0,
         categoria: parsed.categoria,
         metodoPago: parsed.metodoPago,
         cliente: parsed.cliente || '',
+        rawTranscript: text,
+        cantidad: 1,
       });
       triggerHaptic(40);
     } catch {
       const fallback = parseLocalVoiceInput(text);
+      const tipo: TransactionType =
+        fallback.tipo === 'egreso' && !canRegisterExpense ? 'ingreso' : fallback.tipo;
       setDetectedData({
-        tipo: fallback.tipo,
+        tipo,
         concepto: fallback.concepto,
         monto: fallback.monto || 0,
         categoria: fallback.categoria,
         metodoPago: fallback.metodoPago,
         cliente: fallback.cliente || '',
+        rawTranscript: text,
+        cantidad: 1,
       });
     } finally {
       setIsProcessing(false);
@@ -210,6 +258,10 @@ export const VoiceRecorder: React.FC<VoiceRecorderProps> = ({
       cliente: detectedData.cliente || undefined,
       tecnicoId: currentUser.id,
       tecnicoNombre: currentUser.name,
+      ...(detectedData.productId ? { productId: detectedData.productId } : {}),
+      ...(detectedData.cantidad && detectedData.cantidad > 1 ? { cantidad: detectedData.cantidad } : { cantidad: 1 }),
+      ...(detectedData.rawTranscript ? { transcripcionVozRaw: detectedData.rawTranscript.slice(0, 950) } : {}),
+      ...(detectedData.origenFondos ? { origenFondos: detectedData.origenFondos } : {}),
     });
 
     // Reset state for next swift recording
@@ -390,6 +442,48 @@ export const VoiceRecorder: React.FC<VoiceRecorderProps> = ({
               </div>
             </div>
 
+            {/* Cantidad (when selling a product or qty > 1) */}
+            {detectedData.productId && (
+              <div className="flex items-center justify-between bg-slate-950 border border-slate-800 rounded-xl px-3 py-2">
+                <span className="text-[11px] font-bold text-sky-400">Cantidad</span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const nextQty = Math.max(1, (detectedData.cantidad || 1) - 1);
+                      const unit = detectedData.unitPrice ?? detectedData.monto / (detectedData.cantidad || 1);
+                      setDetectedData({
+                        ...detectedData,
+                        cantidad: nextQty,
+                        monto: Math.round(unit * nextQty * 100) / 100,
+                      });
+                    }}
+                    className="w-7 h-7 rounded-lg bg-slate-800 text-white flex items-center justify-center cursor-pointer"
+                  >
+                    <Minus className="w-3.5 h-3.5" />
+                  </button>
+                  <span className="text-sm font-black text-white w-6 text-center">
+                    {detectedData.cantidad || 1}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const nextQty = (detectedData.cantidad || 1) + 1;
+                      const unit = detectedData.unitPrice ?? detectedData.monto / (detectedData.cantidad || 1);
+                      setDetectedData({
+                        ...detectedData,
+                        cantidad: nextQty,
+                        monto: Math.round(unit * nextQty * 100) / 100,
+                      });
+                    }}
+                    className="w-7 h-7 rounded-lg bg-slate-800 text-emerald-400 flex items-center justify-center cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            )}
+
             {/* Concepto / Detalle del servicio o venta */}
             <div>
               <label className="text-[11px] font-medium text-slate-400 block mb-1">
@@ -483,84 +577,147 @@ export const VoiceRecorder: React.FC<VoiceRecorderProps> = ({
         ) : (
           /* State C: Ready to Record (Big Mic Button) */
           <div className="w-full flex flex-col items-center justify-center my-auto py-2">
-            {/* Microphone Permission Warning if any */}
-            {micPermissionError && (
-              <div className="mb-4 p-3 bg-amber-950/60 border border-amber-800/80 rounded-xl text-amber-200 text-xs text-center w-full">
-                <p className="font-medium">{micPermissionError}</p>
+            {/* Offline voice banner + 1-tap voice settings */}
+            {(!isOnline || micPermissionError || !speechSupported) && (
+              <div className="mb-3 p-3 bg-amber-950/60 border border-amber-700/70 rounded-xl text-amber-200 text-xs w-full flex flex-col gap-2">
+                <div className="flex items-start gap-2">
+                  <WifiOff className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                  <div className="min-w-0">
+                    <p className="font-bold leading-snug">
+                      {micPermissionError ||
+                        (!speechSupported
+                          ? 'Dictado de voz no disponible en este navegador.'
+                          : `Sin internet · Voz offline activa (${activeVoiceLang || 'es-US → es-PE'})`)}
+                    </p>
+                    {showVoiceGuide && (
+                      <p className="text-[10px] text-amber-100/90 mt-1">
+                        1 paso: Ajustes → Voz de Google → Reconocimiento sin conexión → descarga Español (EE. UU. o Perú).
+                      </p>
+                    )}
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const opened = openDeviceVoiceSettings();
+                      if (!opened) setShowVoiceGuide((v) => !v);
+                    }}
+                    className="px-2.5 py-1 bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/60 rounded-lg text-[10px] font-bold text-amber-200 cursor-pointer"
+                  >
+                    Configurar voz sin internet
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onOpenManualModal('ingreso')}
+                    className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 rounded-lg text-[10px] font-bold text-white cursor-pointer"
+                  >
+                    Ingreso manual
+                  </button>
+                </div>
               </div>
             )}
 
-            {!speechSupported && (
-              <div className="mb-4 p-3 bg-rose-950/60 border border-rose-800/80 rounded-xl text-rose-200 text-xs text-center w-full">
-                <p className="font-semibold">Reconocimiento de voz no soportado en este navegador.</p>
-                <p className="mt-1 text-[11px] text-rose-300">
-                  Usa Google Chrome o activa el ingreso manual con el botón de abajo.
-                </p>
+            {/* Giant Thumb-Friendly Mic Button + Quick Product Picker beside it */}
+            <div className="flex items-center justify-center gap-4 my-3 w-full">
+              <div className="relative flex items-center justify-center">
+                <div className="absolute w-32 h-32 rounded-full bg-sky-500/10 blur-xl pointer-events-none" />
+                <button
+                  onClick={startListening}
+                  className="relative z-10 w-24 h-24 rounded-full bg-gradient-to-tr from-sky-600 via-sky-500 to-cyan-400 text-white flex flex-col items-center justify-center shadow-2xl shadow-sky-950/80 cursor-pointer active:scale-95 transition-all border-4 border-slate-900 ring-2 ring-sky-400/50"
+                  aria-label="Iniciar grabación de voz"
+                >
+                  <Mic className="w-9 h-9 drop-shadow" />
+                  <span className="text-[10px] font-bold mt-0.5 tracking-wider uppercase drop-shadow">
+                    Hablar
+                  </span>
+                </button>
               </div>
-            )}
 
-            {/* Giant Thumb-Friendly Mic Button */}
-            <div className="relative my-4 flex items-center justify-center">
-              <div className="absolute w-36 h-36 rounded-full bg-sky-500/10 blur-xl pointer-events-none" />
               <button
-                onClick={startListening}
-                className="relative z-10 w-28 h-28 rounded-full bg-gradient-to-tr from-sky-600 via-sky-500 to-cyan-400 text-white flex flex-col items-center justify-center shadow-2xl shadow-sky-950/80 cursor-pointer active:scale-95 hover:shadow-sky-500/20 transition-all border-4 border-slate-900 ring-2 ring-sky-400/50"
-                aria-label="Iniciar grabación de voz"
+                type="button"
+                onClick={() => {
+                  triggerHaptic(25);
+                  setIsProductPickerOpen((v) => !v);
+                  setTimeout(() => productSearchInputRef.current?.focus(), 100);
+                }}
+                className={`w-20 h-20 rounded-2xl border flex flex-col items-center justify-center gap-1 font-bold text-[10px] transition-all cursor-pointer ${
+                  isProductPickerOpen
+                    ? 'bg-emerald-600 text-white border-emerald-400 shadow-lg'
+                    : 'bg-slate-900 hover:bg-slate-800 text-sky-300 border-slate-700'
+                }`}
               >
-                <Mic className="w-11 h-11 drop-shadow" />
-                <span className="text-[11px] font-bold mt-1 tracking-wider uppercase drop-shadow">Tocar y hablar</span>
+                <Package className="w-6 h-6" />
+                <span>Productos</span>
               </button>
             </div>
 
+            {/* Flujo 2: Inline Quick Product Picker / Search */}
+            {isProductPickerOpen && (
+              <div className="w-full mb-3 bg-slate-900 border border-emerald-700/60 rounded-2xl p-3 flex flex-col gap-2">
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
+                  <input
+                    ref={productSearchInputRef}
+                    type="text"
+                    value={productSearch}
+                    onChange={(e) => setProductSearch(e.target.value)}
+                    placeholder="Buscar producto o código/QR..."
+                    className="w-full bg-slate-950 text-white text-xs pl-8 pr-3 py-2 rounded-xl border border-slate-800 focus:outline-none focus:border-emerald-500"
+                  />
+                </div>
+                <div className="max-h-40 overflow-y-auto flex flex-col gap-1">
+                  {filteredProducts.length === 0 ? (
+                    <p className="text-[11px] text-slate-500 text-center py-2">
+                      No hay productos aún. Créalos en la pestaña Productos.
+                    </p>
+                  ) : (
+                    filteredProducts.map((p) => {
+                      const isLow = p.controlarStock && p.stock <= p.stockMinimo;
+                      return (
+                        <button
+                          key={p.id}
+                          type="button"
+                          onClick={() => selectProductForSale(p)}
+                          className="w-full text-left bg-slate-950 hover:bg-emerald-950/50 border border-slate-800 rounded-xl px-2.5 py-2 flex items-center justify-between gap-2 cursor-pointer"
+                        >
+                          <div className="min-w-0">
+                            <span className="text-xs font-bold text-white truncate block">
+                              {p.name}
+                            </span>
+                            {p.controlarStock && (
+                              <span
+                                className={`text-[10px] flex items-center gap-0.5 ${
+                                  isLow ? 'text-amber-400 font-bold' : 'text-slate-400'
+                                }`}
+                              >
+                                {isLow && <AlertTriangle className="w-2.5 h-2.5" />}
+                                Stock: {p.stock}
+                              </span>
+                            )}
+                          </div>
+                          <span className="text-xs font-black text-emerald-400 shrink-0">
+                            {currency} {p.price.toFixed(2)}
+                          </span>
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            )}
+
             {/* Spoken prompt & guide */}
-            <div className="text-center px-4 mt-2">
-              <h2 className="text-base font-bold text-white tracking-tight">Registro Ágil por Voz</h2>
-              <p className="text-xs text-slate-400 mt-1 max-w-[280px] mx-auto leading-relaxed">
-                Presiona el micrófono y di tu venta o servicio. Detectará el monto, categoría y fecha al instante.
+            <div className="text-center px-3">
+              <h2 className="text-base font-bold text-white tracking-tight">
+                Caja Rápida por Voz o Productos
+              </h2>
+              <p className="text-[11px] text-slate-400 mt-0.5 max-w-[290px] mx-auto">
+                Habla para cobrar al instante o elige un producto con precio editable.
               </p>
             </div>
 
-            {/* Example speech suggestions */}
-            <div className="w-full mt-6 bg-slate-900/80 border border-slate-800 rounded-xl p-3">
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-[10px] font-bold text-slate-400 tracking-wider uppercase flex items-center gap-1">
-                  <Sparkles className="w-3 h-3 text-sky-400" />
-                  Ejemplos rápidos (Toca para probar):
-                </span>
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => handleQuickPhrase('Cobré 80 soles mantenimiento y cambio de pasta térmica laptop HP')}
-                  className="text-left text-[11px] bg-slate-800/90 hover:bg-slate-800 text-slate-300 hover:text-white px-2.5 py-1.5 rounded-lg border border-slate-700/60 transition-colors"
-                >
-                  "Mantenimiento laptop 80 soles"
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleQuickPhrase('Venta de disco sólido SSD 480GB Kingston 150 soles con Yape')}
-                  className="text-left text-[11px] bg-slate-800/90 hover:bg-slate-800 text-slate-300 hover:text-white px-2.5 py-1.5 rounded-lg border border-slate-700/60 transition-colors"
-                >
-                  "Venta SSD 150 soles Yape"
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleQuickPhrase('Formateo e instalación de Windows 11 50 soles en efectivo')}
-                  className="text-left text-[11px] bg-slate-800/90 hover:bg-slate-800 text-slate-300 hover:text-white px-2.5 py-1.5 rounded-lg border border-slate-700/60 transition-colors"
-                >
-                  "Formateo Windows 50 soles"
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleQuickPhrase('Gasto 25 soles almuerzo y refrigerio de técnicos')}
-                  className="text-left text-[11px] bg-rose-950/50 hover:bg-rose-900/60 text-rose-300 px-2.5 py-1.5 rounded-lg border border-rose-800/40 transition-colors"
-                >
-                  "Gasto almuerzo 25 soles"
-                </button>
-              </div>
-            </div>
-
-            {/* Quick manual & Service Order buttons */}
+            {/* Primary Actions: Order, Expense (Red/Orange), Manual */}
             <div className="w-full mt-4 grid grid-cols-1 gap-2">
               <button
                 type="button"
@@ -573,24 +730,74 @@ export const VoiceRecorder: React.FC<VoiceRecorderProps> = ({
                   </div>
                   <div>
                     <span className="block text-xs font-bold text-white group-hover:text-amber-200">
-                      Nueva Orden de Ingreso (Dejó Equipo)
+                      Nueva Orden de Ingreso (Voz Express)
                     </span>
                     <span className="block text-[10px] text-amber-300/90 font-normal">
-                      Laptop, Impresora o PC · Diagnóstico y Enviar PDF al Cliente
+                      Diagnóstico rápido · WhatsApp y PDF al cliente
                     </span>
                   </div>
                 </div>
                 <Plus className="w-4 h-4 text-amber-400 shrink-0" />
               </button>
 
-              <button
-                type="button"
-                onClick={onOpenManualModal}
-                className="w-full text-xs font-semibold text-sky-400 hover:text-sky-300 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-slate-900/70 hover:bg-slate-900 border border-slate-800 transition-colors cursor-pointer"
-              >
-                <Edit3 className="w-3.5 h-3.5" />
-                <span>Registro Manual Rápido (Teclado)</span>
-              </button>
+              <div className="grid grid-cols-2 gap-2">
+                {canRegisterExpense && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenManualModal('egreso')}
+                    className="py-2.5 px-3 bg-gradient-to-r from-rose-950/90 to-orange-950/70 hover:from-rose-900 border border-rose-600/70 rounded-xl text-rose-200 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <ArrowUpRight className="w-4 h-4 text-orange-400" />
+                    <span>Registrar egreso</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => onOpenManualModal('ingreso')}
+                  className={`${
+                    canRegisterExpense ? '' : 'col-span-2'
+                  } text-xs font-semibold text-sky-400 hover:text-sky-300 flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-slate-900/70 hover:bg-slate-900 border border-slate-800 transition-colors cursor-pointer`}
+                >
+                  <Edit3 className="w-3.5 h-3.5" />
+                  <span>Manual rápido</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Example speech suggestions */}
+            <div className="w-full mt-3 bg-slate-900/70 border border-slate-800 rounded-xl p-2.5">
+              <div className="flex items-center justify-between mb-1.5">
+                <span className="text-[10px] font-bold text-slate-400 tracking-wider uppercase flex items-center gap-1">
+                  <Sparkles className="w-3 h-3 text-sky-400" />
+                  Ejemplos rápidos:
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => handleQuickPhrase('Cobré 80 soles mantenimiento y cambio de pasta térmica laptop HP')}
+                  className="text-left text-[10px] bg-slate-800/90 hover:bg-slate-800 text-slate-300 px-2 py-1 rounded-lg border border-slate-700/60 cursor-pointer"
+                >
+                  "Mantenimiento 80 soles"
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleQuickPhrase('Venta de SSD 480GB 150 soles con Yape')}
+                  className="text-left text-[10px] bg-slate-800/90 hover:bg-slate-800 text-slate-300 px-2 py-1 rounded-lg border border-slate-700/60 cursor-pointer"
+                >
+                  "Venta SSD 150 Yape"
+                </button>
+                {canRegisterExpense && (
+                  <button
+                    type="button"
+                    onClick={() => handleQuickPhrase('Compra de repuestos 200 soles')}
+                    className="text-left text-[10px] bg-rose-950/60 hover:bg-rose-900/70 text-rose-300 px-2 py-1 rounded-lg border border-rose-800/50 cursor-pointer"
+                  >
+                    "Compra 200 soles"
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         )}

@@ -4,6 +4,7 @@ import {
   Transaction,
   ServiceOrder,
   DeviceType,
+  StoreLocal,
 } from '../types';
 import {
   downloadServiceOrderPDF,
@@ -11,6 +12,8 @@ import {
   buildServiceOrderWhatsAppUrl,
   MANDATORY_LEGAL_TEXT,
 } from '../utils/orderPdfGenerator';
+import { getRubroPreset, resolveLegalClause } from '../utils/rubroPresets';
+import { startResilientSpeechRecognition, SpeechController } from '../utils/offlineVoice';
 import {
   playMicStartSound,
   playMicStopSound,
@@ -45,6 +48,7 @@ interface ServiceOrderModalProps {
   currentUser: User;
   currency: string;
   storeName?: string;
+  activeLocal?: StoreLocal;
   customOrderText?: string;
   onUpdateCustomOrderText?: (newText: string) => Promise<void>;
   allTransactions: Transaction[];
@@ -78,6 +82,7 @@ export const ServiceOrderModal: React.FC<ServiceOrderModalProps> = ({
   currentUser,
   currency,
   storeName = 'TecniControl 360',
+  activeLocal,
   customOrderText,
   onUpdateCustomOrderText,
   allTransactions,
@@ -85,25 +90,39 @@ export const ServiceOrderModal: React.FC<ServiceOrderModalProps> = ({
   onSaveOrder,
   onUpdateOrder,
 }) => {
-  const [tipoEquipo, setTipoEquipo] = useState<DeviceType>('Laptop');
+  const preset = useMemo(() => getRubroPreset(activeLocal?.rubroPreset), [activeLocal?.rubroPreset]);
+  const resolvedClauseInfo = useMemo(
+    () =>
+      resolveLegalClause({
+        ...activeLocal,
+        name: activeLocal?.name || storeName,
+        customOrderText: customOrderText ?? activeLocal?.customOrderText,
+      }),
+    [activeLocal, storeName, customOrderText]
+  );
+
+  const [tipoEquipo, setTipoEquipo] = useState<DeviceType>(preset.deviceTypes[0] || 'Laptop');
   const [equipoModelo, setEquipoModelo] = useState('');
-  const [accesorios, setAccesorios] = useState('Con cargador');
+  const [accesorios, setAccesorios] = useState(preset.quickAccessories[0] || 'Con cargador');
   const [diagnostico, setDiagnostico] = useState('');
   const [cliente, setCliente] = useState('');
   const [clienteTelefono, setClienteTelefono] = useState('');
   const [costoEstimado, setCostoEstimado] = useState('');
   const [adelanto, setAdelanto] = useState('');
+  const [claveObservacion, setClaveObservacion] = useState('');
+  const [camposDinamicos, setCamposDinamicos] = useState<Record<string, string>>({});
+  const [transcripcionVozRaw, setTranscripcionVozRaw] = useState('');
 
   // Editable custom order legal/terms text state
-  const activeOrderFooterText = (customOrderText || '').trim() || MANDATORY_LEGAL_TEXT;
+  const activeOrderFooterText = resolvedClauseInfo.text || MANDATORY_LEGAL_TEXT;
   const [isEditingOrderText, setIsEditingOrderText] = useState(false);
   const [orderTextDraft, setOrderTextDraft] = useState(activeOrderFooterText);
   const [savingOrderText, setSavingOrderText] = useState(false);
 
-  // Voice recording state for quick intake dictation
+  // Voice recording state for quick intake dictation (offline-resilient)
   const [isListening, setIsListening] = useState(false);
   const [voiceHint, setVoiceHint] = useState<string | null>(null);
-  const recognitionRef = useRef<any>(null);
+  const speechCtrlRef = useRef<SpeechController | null>(null);
 
   // Saved order receipt view inside modal (or editing an already-created order)
   const [createdOrder, setCreatedOrder] = useState<ServiceOrder | null>(null);
@@ -233,56 +252,36 @@ export const ServiceOrderModal: React.FC<ServiceOrderModalProps> = ({
 
   const toggleVoiceDictation = () => {
     if (isListening) {
-      if (recognitionRef.current) {
-        try {
-          recognitionRef.current.stop();
-        } catch {}
-      }
+      speechCtrlRef.current?.stop();
       setIsListening(false);
       playMicStopSound();
       return;
     }
 
-    const SpeechRecognition =
-      (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-    if (!SpeechRecognition) {
-      setVoiceHint('Tu navegador no soporta dictado directo. Escribe los datos abajo.');
-      return;
-    }
-
-    try {
-      const recognition = new SpeechRecognition();
-      recognition.lang = 'es-PE';
-      recognition.continuous = false;
-      recognition.interimResults = false;
-
-      recognition.onstart = () => {
+    speechCtrlRef.current = startResilientSpeechRecognition({
+      onStart: (langUsed) => {
         setIsListening(true);
-        setVoiceHint('Escuchando... Dicta equipo, falla y cliente');
+        setVoiceHint(`Escuchando (${langUsed})... Dicta ítem, falla, precio o celular`);
         playMicStartSound();
         triggerHaptic(50);
-      };
-
-      recognition.onresult = (event: any) => {
-        const transcript = event.results[0][0].transcript;
+      },
+      onResult: (transcript) => {
         setVoiceHint(`Dictado: "${transcript}"`);
+        setTranscripcionVozRaw((prev) => (prev ? `${prev} | ${transcript}` : transcript));
+        const priceMatch = transcript.match(/(?:costo|precio|presupuesto|aprox|son|soles|s\/\.?)\s*(\d+(?:[.,]\d{1,2})?)/i);
+        if (priceMatch && priceMatch[1] && !costoEstimado) {
+          setCostoEstimado(priceMatch[1].replace(',', '.'));
+        }
         parseVoiceOrderText(transcript);
-      };
-
-      recognition.onerror = () => {
+      },
+      onError: (_code, msg) => {
         setIsListening(false);
-        setVoiceHint('No se escuchó claro. Intenta de nuevo o escribe abajo.');
-      };
-
-      recognition.onend = () => {
+        setVoiceHint(msg);
+      },
+      onEnd: () => {
         setIsListening(false);
-      };
-
-      recognitionRef.current = recognition;
-      recognition.start();
-    } catch {
-      setIsListening(false);
-    }
+      },
+    });
   };
 
   const handleResetAndClose = () => {
@@ -294,6 +293,9 @@ export const ServiceOrderModal: React.FC<ServiceOrderModalProps> = ({
     setClienteTelefono('');
     setCostoEstimado('');
     setAdelanto('');
+    setClaveObservacion('');
+    setCamposDinamicos({});
+    setTranscripcionVozRaw('');
     setErrorMsg(null);
     setFeedbackMsg(null);
     setVoiceHint(null);
@@ -310,6 +312,9 @@ export const ServiceOrderModal: React.FC<ServiceOrderModalProps> = ({
     setDiagnostico(createdOrder.diagnostico);
     setCostoEstimado(createdOrder.costoEstimado ? String(createdOrder.costoEstimado) : '');
     setAdelanto(createdOrder.adelanto ? String(createdOrder.adelanto) : '');
+    setClaveObservacion(createdOrder.claveObservacion || '');
+    setCamposDinamicos(createdOrder.camposDinamicos || {});
+    setTranscripcionVozRaw(createdOrder.transcripcionVozRaw || '');
     setIsEditingCreated(true);
     setFeedbackMsg(null);
   };
@@ -331,6 +336,12 @@ export const ServiceOrderModal: React.FC<ServiceOrderModalProps> = ({
     playSuccessSound();
     triggerHaptic(70);
 
+    // Clean non-empty dynamic fields
+    const cleanDynamic: Record<string, string> = {};
+    Object.entries(camposDinamicos).forEach(([k, v]) => {
+      if (v && v.trim()) cleanDynamic[k] = v.trim();
+    });
+
     // If editing the just-created order (e.g., customer corrected their phone number or name)
     if (createdOrder && isEditingCreated) {
       const updatedOrder: ServiceOrder = {
@@ -343,6 +354,10 @@ export const ServiceOrderModal: React.FC<ServiceOrderModalProps> = ({
         diagnostico: diagnostico.trim() || 'Revisión y diagnóstico en taller',
         costoEstimado: parseFloat(costoEstimado) || 0,
         adelanto: parseFloat(adelanto) || 0,
+        rubroPreset: createdOrder.rubroPreset || preset.id,
+        ...(Object.keys(cleanDynamic).length > 0 ? { camposDinamicos: cleanDynamic } : {}),
+        ...(claveObservacion.trim() ? { claveObservacion: claveObservacion.trim() } : {}),
+        ...(transcripcionVozRaw.trim() ? { transcripcionVozRaw: transcripcionVozRaw.trim() } : {}),
       };
       if (onUpdateOrder) {
         await onUpdateOrder(updatedOrder);
@@ -365,6 +380,12 @@ export const ServiceOrderModal: React.FC<ServiceOrderModalProps> = ({
       estado: 'recibido',
       tecnicoId: currentUser.id,
       tecnicoNombre: currentUser.name,
+      rubroPreset: preset.id,
+      ...(Object.keys(cleanDynamic).length > 0 ? { camposDinamicos: cleanDynamic } : {}),
+      ...(claveObservacion.trim() ? { claveObservacion: claveObservacion.trim() } : {}),
+      ...(transcripcionVozRaw.trim() ? { transcripcionVozRaw: transcripcionVozRaw.trim().slice(0, 1400) } : {}),
+      diasAbandonoSnapshot: resolvedClauseInfo.diasAbandono,
+      clausulaAbandonoSnapshot: resolvedClauseInfo.text.slice(0, 1150),
     });
 
     setCreatedOrder(saved);
@@ -376,7 +397,8 @@ export const ServiceOrderModal: React.FC<ServiceOrderModalProps> = ({
       createdOrder,
       currency,
       storeName,
-      activeOrderFooterText
+      activeOrderFooterText,
+      activeLocal
     );
 
     return (
@@ -522,7 +544,8 @@ export const ServiceOrderModal: React.FC<ServiceOrderModalProps> = ({
                   createdOrder,
                   currency,
                   storeName,
-                  activeOrderFooterText
+                  activeOrderFooterText,
+                  activeLocal
                 );
                 setFeedbackMsg(
                   '¡PDF generado y WhatsApp abierto! Adjunta el PDF en el chat.'
@@ -543,7 +566,8 @@ export const ServiceOrderModal: React.FC<ServiceOrderModalProps> = ({
                     createdOrder,
                     currency,
                     storeName,
-                    activeOrderFooterText
+                    activeOrderFooterText,
+                    activeLocal
                   );
                   if (res === 'downloaded_and_whatsapp') {
                     setFeedbackMsg('PDF descargado y WhatsApp abierto.');
@@ -563,7 +587,8 @@ export const ServiceOrderModal: React.FC<ServiceOrderModalProps> = ({
                     createdOrder,
                     currency,
                     storeName,
-                    activeOrderFooterText
+                    activeOrderFooterText,
+                    activeLocal
                   );
                   setFeedbackMsg('¡Archivo PDF generado en tu dispositivo!');
                 }}
@@ -723,7 +748,7 @@ export const ServiceOrderModal: React.FC<ServiceOrderModalProps> = ({
             </label>
 
             <div className="grid grid-cols-3 gap-1.5">
-              {DEVICE_TYPES.map((dt) => (
+              {(preset.id === 'computo' ? DEVICE_TYPES : preset.deviceTypes.map((dt) => ({ type: dt, label: dt.split(' / ')[0], icon: <Wrench className="w-3.5 h-3.5" /> }))).map((dt) => (
                 <button
                   key={dt.type}
                   type="button"
@@ -738,7 +763,7 @@ export const ServiceOrderModal: React.FC<ServiceOrderModalProps> = ({
                   }`}
                 >
                   {dt.icon}
-                  <span>{dt.label}</span>
+                  <span className="truncate max-w-full">{dt.label}</span>
                 </button>
               ))}
             </div>
@@ -747,15 +772,34 @@ export const ServiceOrderModal: React.FC<ServiceOrderModalProps> = ({
               type="text"
               value={equipoModelo}
               onChange={(e) => setEquipoModelo(e.target.value)}
-              placeholder={`Marca / Modelo (ej: ${
-                tipoEquipo === 'Impresora'
-                  ? 'Epson L3250 / Canon G3110'
-                  : tipoEquipo === 'PC / CPU'
-                  ? 'PC Gamer Core i5 / Case Halion'
-                  : 'Laptop HP Victus / Lenovo IdeaPad'
-              })`}
+              placeholder={`${preset.itemLabel} — marca, modelo o referencia`}
               className="w-full bg-slate-900 text-white text-xs px-3 py-2 rounded-xl border border-slate-800 focus:outline-none focus:border-sky-500 font-medium"
             />
+
+            {/* Dynamic Fields per Industry Preset */}
+            {preset.dynamicFields.length > 0 && (
+              <div className="grid grid-cols-2 gap-1.5 pt-0.5">
+                {preset.dynamicFields.map((field) => (
+                  <div key={field.key}>
+                    <label className="text-[9px] font-bold text-slate-400 uppercase block mb-0.5 truncate">
+                      {field.label}
+                    </label>
+                    <input
+                      type="text"
+                      value={camposDinamicos[field.key] || ''}
+                      onChange={(e) =>
+                        setCamposDinamicos((prev) => ({
+                          ...prev,
+                          [field.key]: e.target.value,
+                        }))
+                      }
+                      placeholder={field.placeholder}
+                      className="w-full bg-slate-900 text-slate-200 text-[11px] px-2.5 py-1.5 rounded-lg border border-slate-800 focus:outline-none focus:border-sky-500"
+                    />
+                  </div>
+                ))}
+              </div>
+            )}
 
             {/* Quick Accessories Chips */}
             <div>
@@ -763,7 +807,7 @@ export const ServiceOrderModal: React.FC<ServiceOrderModalProps> = ({
                 Accesorios que deja:
               </span>
               <div className="flex flex-wrap gap-1.5 mb-1.5">
-                {QUICK_ACCESSORIES.map((acc) => (
+                {(preset.id === 'computo' ? QUICK_ACCESSORIES : preset.quickAccessories).map((acc) => (
                   <button
                     key={acc}
                     type="button"
@@ -782,7 +826,7 @@ export const ServiceOrderModal: React.FC<ServiceOrderModalProps> = ({
                 type="text"
                 value={accesorios}
                 onChange={(e) => setAccesorios(e.target.value)}
-                placeholder="Detalle de accesorios (ej: Con cargador original y bolso)"
+                placeholder="Detalle de accesorios"
                 className="w-full bg-slate-900 text-slate-200 text-xs px-3 py-1.5 rounded-xl border border-slate-800 focus:outline-none focus:border-sky-500"
               />
             </div>
@@ -791,7 +835,7 @@ export const ServiceOrderModal: React.FC<ServiceOrderModalProps> = ({
           {/* 3. Diagnosis & Estimated Cost */}
           <div className="bg-slate-950/70 border border-slate-800/90 rounded-2xl p-3 flex flex-col gap-2">
             <label className="text-[11px] font-bold text-emerald-400 uppercase tracking-wider block">
-              3. Falla Reportada / Diagnóstico
+              3. Diagnóstico / Primera Revisión
             </label>
 
             <textarea
@@ -799,8 +843,17 @@ export const ServiceOrderModal: React.FC<ServiceOrderModalProps> = ({
               required
               value={diagnostico}
               onChange={(e) => setDiagnostico(e.target.value)}
-              placeholder="Ej: No enciende, pantalla parpadea, atasco de papel, mantenimiento y formateo..."
+              placeholder="Dicta o escribe la falla reportada y estado inicial..."
               className="w-full bg-slate-900 text-white text-xs px-3 py-2 rounded-xl border border-slate-800 focus:outline-none focus:border-sky-500 font-medium resize-none"
+            />
+
+            <input
+              type="text"
+              maxLength={300}
+              value={claveObservacion}
+              onChange={(e) => setClaveObservacion(e.target.value)}
+              placeholder="Clave / PIN / Patrón u observación crítica (opcional)"
+              className="w-full bg-slate-900 text-amber-200 text-[11px] px-3 py-1.5 rounded-xl border border-amber-900/60 focus:outline-none focus:border-amber-500"
             />
 
             <div className="grid grid-cols-2 gap-2 pt-1">

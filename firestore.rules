@@ -33,7 +33,10 @@ service cloud.firestore {
           'id', 'code', 'name', 'createdAt',
           'ownerEmail', 'ownerWhatsapp',
           'licenseStatus', 'activationCode', 'activatedAt',
-          'customOrderText', 'emailWebhookUrl'
+          'customOrderText', 'emailWebhookUrl',
+          'logoUrl', 'telefono', 'direccion',
+          'diasAbandono', 'clausulaAbandono', 'rubroPreset',
+          'stockUmbralDefault', 'allowTechMinorExpenses'
         ])
         && data.id == localCode
         && data.code == localCode
@@ -46,7 +49,15 @@ service cloud.firestore {
         && (!('activationCode' in data) || (data.activationCode is string && data.activationCode.size() <= 64))
         && (!('activatedAt' in data) || (data.activatedAt is string && data.activatedAt.size() <= 64))
         && (!('customOrderText' in data) || (data.customOrderText is string && data.customOrderText.size() <= 1000))
-        && (!('emailWebhookUrl' in data) || (data.emailWebhookUrl is string && data.emailWebhookUrl.size() <= 300 && (data.emailWebhookUrl == '' || data.emailWebhookUrl.matches('^https://script\\.google\\.com/.*'))));
+        && (!('emailWebhookUrl' in data) || (data.emailWebhookUrl is string && data.emailWebhookUrl.size() <= 300 && (data.emailWebhookUrl == '' || data.emailWebhookUrl.matches('^https://script\\.google\\.com/.*'))))
+        && (!('logoUrl' in data) || (data.logoUrl is string && data.logoUrl.size() <= 300))
+        && (!('telefono' in data) || (data.telefono is string && data.telefono.size() <= 40))
+        && (!('direccion' in data) || (data.direccion is string && data.direccion.size() <= 250))
+        && (!('diasAbandono' in data) || ((data.diasAbandono is int || data.diasAbandono is float) && data.diasAbandono >= 1 && data.diasAbandono <= 365))
+        && (!('clausulaAbandono' in data) || (data.clausulaAbandono is string && data.clausulaAbandono.size() <= 1200))
+        && (!('rubroPreset' in data) || (data.rubroPreset is string && data.rubroPreset.size() <= 40))
+        && (!('stockUmbralDefault' in data) || ((data.stockUmbralDefault is int || data.stockUmbralDefault is float) && data.stockUmbralDefault >= 0 && data.stockUmbralDefault <= 10000))
+        && (!('allowTechMinorExpenses' in data) || data.allowTechMinorExpenses is bool);
     }
 
     // 2. Validation Blueprint: GlobalAppConfig (/app_config/{configId})
@@ -64,19 +75,21 @@ service cloud.firestore {
       return data.keys().hasAll(['id', 'name', 'username', 'pin', 'role'])
         && data.keys().hasOnly([
           'id', 'localId', 'name', 'username', 'pin', 'role',
-          'color', 'active', 'email', 'recoveryCode', 'recoveryExpiresAt'
+          'color', 'active', 'email', 'recoveryCode', 'recoveryExpiresAt',
+          'puedeRegistrarEgresos'
         ])
         && data.id is string && data.id.size() >= 1 && data.id.size() <= 128
         && (!('localId' in data) || isValidLocalCode(data.localId))
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
         && data.username is string && data.username.size() >= 1 && data.username.size() <= 100
         && data.pin is string && data.pin.size() >= 4 && data.pin.size() <= 32
-        && (data.role == 'admin' || data.role == 'tecnico')
+        && (data.role == 'admin' || data.role == 'caja' || data.role == 'tecnico')
         && (!('color' in data) || (data.color is string && data.color.size() <= 32))
         && (!('active' in data) || data.active is bool)
         && (!('email' in data) || (data.email is string && data.email.size() <= 150))
         && (!('recoveryCode' in data) || (data.recoveryCode is string && data.recoveryCode.size() <= 16))
-        && (!('recoveryExpiresAt' in data) || (data.recoveryExpiresAt is string && data.recoveryExpiresAt.size() <= 64));
+        && (!('recoveryExpiresAt' in data) || (data.recoveryExpiresAt is string && data.recoveryExpiresAt.size() <= 64))
+        && (!('puedeRegistrarEgresos' in data) || data.puedeRegistrarEgresos is bool);
     }
 
     // 4. Validation Blueprint: Transaction (/transactions/{txId})
@@ -85,7 +98,9 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'id', 'localId', 'code', 'fecha', 'hora', 'tipo', 'concepto', 'categoria',
           'monto', 'metodoPago', 'tecnicoId', 'tecnicoNombre', 'cliente',
-          'clienteTelefono', 'equipoDetalle', 'transcripcionOriginal',
+          'clienteTelefono', 'equipoDetalle', 'notas', 'ordenCodigo',
+          'transcripcionOriginal', 'transcripcionVozRaw',
+          'productId', 'cantidad', 'origenFondos', 'nota', 'egresoCategoria', 'turnoId',
           'sincronizadoSheet', 'createdAt'
         ])
         && data.id is string && data.id.size() >= 1 && data.id.size() <= 128
@@ -103,7 +118,16 @@ service cloud.firestore {
         && (!('cliente' in data) || (data.cliente is string && data.cliente.size() <= 150))
         && (!('clienteTelefono' in data) || (data.clienteTelefono is string && data.clienteTelefono.size() <= 40))
         && (!('equipoDetalle' in data) || (data.equipoDetalle is string && data.equipoDetalle.size() <= 250))
+        && (!('notas' in data) || (data.notas is string && data.notas.size() <= 500))
+        && (!('ordenCodigo' in data) || (data.ordenCodigo is string && data.ordenCodigo.size() <= 64))
         && (!('transcripcionOriginal' in data) || (data.transcripcionOriginal is string && data.transcripcionOriginal.size() <= 1000))
+        && (!('transcripcionVozRaw' in data) || (data.transcripcionVozRaw is string && data.transcripcionVozRaw.size() <= 1000))
+        && (!('productId' in data) || (data.productId is string && data.productId.size() <= 128))
+        && (!('cantidad' in data) || ((data.cantidad is int || data.cantidad is float) && data.cantidad >= 0 && data.cantidad <= 100000))
+        && (!('origenFondos' in data) || (data.origenFondos is string && data.origenFondos.size() <= 64))
+        && (!('nota' in data) || (data.nota is string && data.nota.size() <= 500))
+        && (!('egresoCategoria' in data) || (data.egresoCategoria is string && data.egresoCategoria.size() <= 64))
+        && (!('turnoId' in data) || (data.turnoId is string && data.turnoId.size() <= 128))
         && (!('sincronizadoSheet' in data) || data.sincronizadoSheet is bool)
         && data.createdAt is string && data.createdAt.size() >= 4 && data.createdAt.size() <= 64;
     }
@@ -118,7 +142,10 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'id', 'localId', 'code', 'fecha', 'hora', 'cliente', 'clienteTelefono',
           'tipoEquipo', 'equipoModelo', 'accesorios', 'diagnostico',
-          'costoEstimado', 'adelanto', 'estado', 'tecnicoId', 'tecnicoNombre', 'createdAt'
+          'costoEstimado', 'adelanto', 'estado', 'tecnicoId', 'tecnicoNombre',
+          'rubroPreset', 'camposDinamicos', 'transcripcionVozRaw',
+          'claveObservacion', 'diasAbandonoSnapshot', 'clausulaAbandonoSnapshot',
+          'createdAt'
         ])
         && data.id is string && data.id.size() >= 1 && data.id.size() <= 128
         && (!('localId' in data) || isValidLocalCode(data.localId))
@@ -136,17 +163,77 @@ service cloud.firestore {
         && (data.estado == 'recibido' || data.estado == 'listo' || data.estado == 'entregado')
         && data.tecnicoId is string && data.tecnicoId.size() >= 1 && data.tecnicoId.size() <= 128
         && data.tecnicoNombre is string && data.tecnicoNombre.size() >= 1 && data.tecnicoNombre.size() <= 100
+        && (!('rubroPreset' in data) || (data.rubroPreset is string && data.rubroPreset.size() <= 40))
+        && (!('camposDinamicos' in data) || (data.camposDinamicos is map && data.camposDinamicos.size() <= 25))
+        && (!('transcripcionVozRaw' in data) || (data.transcripcionVozRaw is string && data.transcripcionVozRaw.size() <= 1500))
+        && (!('claveObservacion' in data) || (data.claveObservacion is string && data.claveObservacion.size() <= 300))
+        && (!('diasAbandonoSnapshot' in data) || ((data.diasAbandonoSnapshot is int || data.diasAbandonoSnapshot is float) && data.diasAbandonoSnapshot >= 1 && data.diasAbandonoSnapshot <= 365))
+        && (!('clausulaAbandonoSnapshot' in data) || (data.clausulaAbandonoSnapshot is string && data.clausulaAbandonoSnapshot.size() <= 1200))
         && data.createdAt is string && data.createdAt.size() >= 4 && data.createdAt.size() <= 64;
     }
 
-    // Collection: locales (New stores start 'pendiente'; COMPUFAST cannot be deleted)
+    // 6. Validation Blueprint: Product (/products/{productId})
+    function isValidProduct(data) {
+      return data.keys().hasAll(['id', 'localId', 'name', 'price', 'controlarStock', 'stock', 'stockMinimo', 'createdAt'])
+        && data.keys().hasOnly([
+          'id', 'localId', 'name', 'normalizedName', 'code', 'price',
+          'note', 'category', 'controlarStock', 'stock', 'stockMinimo',
+          'active', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id.size() >= 1 && data.id.size() <= 128
+        && isValidLocalCode(data.localId)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 160
+        && (!('normalizedName' in data) || (data.normalizedName is string && data.normalizedName.size() <= 160))
+        && (!('code' in data) || (data.code is string && data.code.size() <= 80))
+        && (data.price is int || data.price is float) && data.price >= 0 && data.price <= 10000000
+        && (!('note' in data) || (data.note is string && data.note.size() <= 250))
+        && (!('category' in data) || (data.category is string && data.category.size() <= 80))
+        && data.controlarStock is bool
+        && (data.stock is int || data.stock is float) && data.stock >= -100000 && data.stock <= 10000000
+        && (data.stockMinimo is int || data.stockMinimo is float) && data.stockMinimo >= 0 && data.stockMinimo <= 100000
+        && (!('active' in data) || data.active is bool)
+        && data.createdAt is string && data.createdAt.size() >= 4 && data.createdAt.size() <= 64
+        && (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64));
+    }
+
+    // 7. Validation Blueprint: ShiftRecord (/shifts/{shiftId})
+    function isValidShift(data) {
+      return data.keys().hasAll([
+          'id', 'localId', 'fecha', 'closedAt', 'closedByName',
+          'totalIngresos', 'totalEgresos', 'balanceNeto', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'localId', 'fecha', 'openedAt', 'closedAt',
+          'closedById', 'closedByName', 'totalIngresos', 'totalEgresos',
+          'balanceNeto', 'efectivoIngresos', 'efectivoEgresosCaja',
+          'efectivoEsperado', 'movimientosCount', 'notas', 'createdAt'
+        ])
+        && data.id is string && data.id.size() >= 1 && data.id.size() <= 128
+        && isValidLocalCode(data.localId)
+        && data.fecha is string && data.fecha.size() >= 4 && data.fecha.size() <= 32
+        && (!('openedAt' in data) || (data.openedAt is string && data.openedAt.size() <= 64))
+        && data.closedAt is string && data.closedAt.size() >= 4 && data.closedAt.size() <= 64
+        && (!('closedById' in data) || (data.closedById is string && data.closedById.size() <= 128))
+        && data.closedByName is string && data.closedByName.size() >= 1 && data.closedByName.size() <= 100
+        && (data.totalIngresos is int || data.totalIngresos is float)
+        && (data.totalEgresos is int || data.totalEgresos is float)
+        && (data.balanceNeto is int || data.balanceNeto is float)
+        && (!('efectivoIngresos' in data) || (data.efectivoIngresos is int || data.efectivoIngresos is float))
+        && (!('efectivoEgresosCaja' in data) || (data.efectivoEgresosCaja is int || data.efectivoEgresosCaja is float))
+        && (!('efectivoEsperado' in data) || (data.efectivoEsperado is int || data.efectivoEsperado is float))
+        && (!('movimientosCount' in data) || (data.movimientosCount is int || data.movimientosCount is float))
+        && (!('notas' in data) || (data.notas is string && data.notas.size() <= 500))
+        && data.createdAt is string && data.createdAt.size() >= 4 && data.createdAt.size() <= 64;
+    }
+
+    // Collection: locales (COMPUFAST and TECNISUR CANNOT be deleted)
     match /locales/{localCode} {
       allow get, list: if true;
       allow create: if isValidLocalCode(localCode)
         && isValidStoreLocal(incoming(), localCode)
-        && (localCode == 'COMPUFAST' || incoming().licenseStatus == 'pendiente' || isSuperAdmin());
+        && (localCode == 'COMPUFAST' || localCode == 'TECNISUR' || incoming().licenseStatus == 'pendiente' || isSuperAdmin());
       allow update: if isValidLocalCode(localCode) && isValidStoreLocal(incoming(), localCode);
-      allow delete: if isValidLocalCode(localCode) && localCode != 'COMPUFAST';
+      allow delete: if isValidLocalCode(localCode) && localCode != 'COMPUFAST' && localCode != 'TECNISUR';
     }
 
     // Collection: app_config (Only Super-Admin can edit global settings)
@@ -176,6 +263,20 @@ service cloud.firestore {
       allow get, list: if true;
       allow create, update: if isValidId(orderId) && isValidServiceOrder(incoming());
       allow delete: if isValidId(orderId);
+    }
+
+    // Collection: products
+    match /products/{productId} {
+      allow get, list: if true;
+      allow create, update: if isValidId(productId) && isValidProduct(incoming());
+      allow delete: if isValidId(productId);
+    }
+
+    // Collection: shifts
+    match /shifts/{shiftId} {
+      allow get, list: if true;
+      allow create, update: if isValidId(shiftId) && isValidShift(incoming());
+      allow delete: if isValidId(shiftId);
     }
   }
 }

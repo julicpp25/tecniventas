@@ -1,5 +1,13 @@
-import React, { useState } from 'react';
-import { User, Transaction, TransactionCategory, PaymentMethod, TransactionType } from '../types';
+import React, { useState, useEffect } from 'react';
+import {
+  User,
+  Transaction,
+  TransactionCategory,
+  PaymentMethod,
+  TransactionType,
+  ExpenseCategory,
+  FundSource,
+} from '../types';
 import { playSuccessSound, triggerHaptic } from '../utils/audioFeedback';
 import { X, Check, ArrowDownRight, ArrowUpRight } from 'lucide-react';
 
@@ -7,24 +15,43 @@ interface QuickManualModalProps {
   currentUser: User;
   currency: string;
   isOpen: boolean;
+  defaultType?: TransactionType;
+  canRegisterExpense?: boolean;
   onClose: () => void;
   onSave: (data: Omit<Transaction, 'id' | 'code' | 'fecha' | 'hora' | 'createdAt' | 'sincronizadoSheet'>) => void;
 }
+
+const EXPENSE_CATEGORIES: ExpenseCategory[] = ['Mercadería', 'Personal', 'Servicios', 'Otros'];
+const FUND_SOURCES: FundSource[] = ['Caja del turno', 'Yape', 'Banco', 'Bolsillo'];
 
 export const QuickManualModal: React.FC<QuickManualModalProps> = ({
   currentUser,
   currency,
   isOpen,
+  defaultType = 'ingreso',
+  canRegisterExpense = true,
   onClose,
   onSave,
 }) => {
-  const [tipo, setTipo] = useState<TransactionType>('ingreso');
+  const [tipo, setTipo] = useState<TransactionType>(
+    defaultType === 'egreso' && canRegisterExpense ? 'egreso' : 'ingreso'
+  );
   const [monto, setMonto] = useState<string>('');
   const [concepto, setConcepto] = useState<string>('');
   const [categoria, setCategoria] = useState<TransactionCategory>('Servicio Técnico');
+  const [egresoCategoria, setEgresoCategoria] = useState<ExpenseCategory>('Mercadería');
+  const [origenFondos, setOrigenFondos] = useState<FundSource>('Caja del turno');
   const [metodoPago, setMetodoPago] = useState<PaymentMethod>('Efectivo');
   const [cliente, setCliente] = useState<string>('');
+  const [nota, setNota] = useState<string>('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (isOpen) {
+      setTipo(defaultType === 'egreso' && canRegisterExpense ? 'egreso' : 'ingreso');
+      setErrorMsg(null);
+    }
+  }, [isOpen, defaultType, canRegisterExpense]);
 
   if (!isOpen) return null;
 
@@ -43,19 +70,29 @@ export const QuickManualModal: React.FC<QuickManualModalProps> = ({
 
     onSave({
       tipo,
-      concepto: concepto.trim() || (tipo === 'ingreso' ? 'Servicio de Cómputo' : 'Gasto operativo'),
+      concepto: concepto.trim() || (tipo === 'ingreso' ? 'Servicio / Venta' : `Egreso - ${egresoCategoria}`),
       monto: val,
-      categoria,
+      categoria: tipo === 'egreso' ? egresoCategoria : categoria,
       metodoPago,
       cliente: cliente.trim() || undefined,
       tecnicoId: currentUser.id,
       tecnicoNombre: currentUser.name,
+      ...(tipo === 'egreso'
+        ? {
+            egresoCategoria,
+            origenFondos,
+            ...(nota.trim() ? { nota: nota.trim() } : {}),
+          }
+        : nota.trim()
+        ? { nota: nota.trim() }
+        : {}),
     });
 
     // Reset and close
     setMonto('');
     setConcepto('');
     setCliente('');
+    setNota('');
     onClose();
   };
 
@@ -98,25 +135,31 @@ export const QuickManualModal: React.FC<QuickManualModalProps> = ({
                 setTipo('ingreso');
                 triggerHaptic(30);
               }}
-              className={`py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
+              className={`py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
                 tipo === 'ingreso' ? 'bg-emerald-600 text-white shadow-md' : 'text-slate-400 hover:text-white'
               }`}
             >
               <ArrowDownRight className="w-4 h-4" />
-              <span>INGRESO (Venta / Servicio)</span>
+              <span>INGRESO</span>
             </button>
             <button
               type="button"
+              disabled={!canRegisterExpense}
               onClick={() => {
+                if (!canRegisterExpense) return;
                 setTipo('egreso');
                 triggerHaptic(30);
               }}
               className={`py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
-                tipo === 'egreso' ? 'bg-rose-600 text-white shadow-md' : 'text-slate-400 hover:text-white'
+                !canRegisterExpense
+                  ? 'opacity-40 cursor-not-allowed text-slate-500'
+                  : tipo === 'egreso'
+                  ? 'bg-gradient-to-r from-rose-600 to-orange-600 text-white shadow-md cursor-pointer'
+                  : 'text-slate-400 hover:text-white cursor-pointer'
               }`}
             >
               <ArrowUpRight className="w-4 h-4" />
-              <span>EGRESO (Gasto / Compra)</span>
+              <span>EGRESO</span>
             </button>
           </div>
 
@@ -209,6 +252,69 @@ export const QuickManualModal: React.FC<QuickManualModalProps> = ({
             />
           </div>
 
+          {tipo === 'egreso' && (
+            <>
+              <div>
+                <label className="text-[11px] font-bold text-orange-400 uppercase tracking-wider block mb-1">
+                  Categoría del Egreso
+                </label>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {EXPENSE_CATEGORIES.map((ec) => (
+                    <button
+                      key={ec}
+                      type="button"
+                      onClick={() => setEgresoCategoria(ec)}
+                      className={`py-1.5 text-[10px] font-bold rounded-lg border truncate cursor-pointer ${
+                        egresoCategoria === ec
+                          ? 'bg-orange-600 text-white border-orange-500'
+                          : 'bg-slate-950 text-slate-400 border-slate-800'
+                      }`}
+                    >
+                      {ec}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="text-[11px] font-bold text-rose-400 uppercase tracking-wider block mb-1">
+                  Origen de Fondos
+                </label>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {FUND_SOURCES.map((fs) => (
+                    <button
+                      key={fs}
+                      type="button"
+                      onClick={() => setOrigenFondos(fs)}
+                      className={`py-1.5 text-[10px] font-bold rounded-lg border truncate cursor-pointer ${
+                        origenFondos === fs
+                          ? 'bg-rose-600 text-white border-rose-500'
+                          : 'bg-slate-950 text-slate-400 border-slate-800'
+                      }`}
+                    >
+                      {fs}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </>
+          )}
+
+          {/* Nota opcional */}
+          <div>
+            <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
+              Nota opcional
+            </label>
+            <input
+              type="text"
+              maxLength={300}
+              value={nota}
+              onChange={(e) => setNota(e.target.value)}
+              placeholder="Proveedor, comprobante u observación breve"
+              className="w-full bg-slate-950 text-slate-200 border border-slate-800 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-sky-500"
+            />
+          </div>
+
           {/* Método de Pago */}
           <div>
             <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
@@ -220,7 +326,7 @@ export const QuickManualModal: React.FC<QuickManualModalProps> = ({
                   key={pm}
                   type="button"
                   onClick={() => setMetodoPago(pm)}
-                  className={`py-1.5 text-[10px] font-semibold rounded-lg border truncate transition-all ${
+                  className={`py-1.5 text-[10px] font-semibold rounded-lg border truncate transition-all cursor-pointer ${
                     metodoPago === pm
                       ? 'bg-sky-600 text-white border-sky-500 shadow'
                       : 'bg-slate-950 text-slate-400 border-slate-800'

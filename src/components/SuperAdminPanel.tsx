@@ -24,6 +24,7 @@ import {
   sendActivationEmail,
   testAppsScriptConnection,
 } from '../utils/emailService';
+import { isProtectedLocalCode } from '../utils/storage';
 import {
   ShieldCheck,
   KeyRound,
@@ -338,8 +339,8 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({
   };
 
   const handleDeleteLocal = async (local: StoreLocal) => {
-    if (local.code === 'COMPUFAST') {
-      showTempNotice('La tienda principal COMPUFAST no puede eliminarse.', true);
+    if (isProtectedLocalCode(local.code)) {
+      showTempNotice(`La tienda protegida ${local.code} no puede eliminarse.`, true);
       return;
     }
     setDeletingCode(local.code);
@@ -1020,7 +1021,7 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({
                           <span>Activar</span>
                         </button>
                       )}
-                      {status !== 'suspendido' && loc.code !== 'COMPUFAST' && (
+                      {status !== 'suspendido' && !isProtectedLocalCode(loc.code) && (
                         <button
                           type="button"
                           onClick={() => handleSetStatus(loc, 'suspendido')}
@@ -1030,7 +1031,7 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({
                           <span>Suspender</span>
                         </button>
                       )}
-                      {loc.code !== 'COMPUFAST' && (
+                      {!isProtectedLocalCode(loc.code) && (
                         <button
                           type="button"
                           onClick={() => {
@@ -1049,7 +1050,7 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({
                       )}
                     </div>
 
-                    {confirmDeleteCode === loc.code && loc.code !== 'COMPUFAST' && (
+                    {confirmDeleteCode === loc.code && !isProtectedLocalCode(loc.code) && (
                       <div className="bg-rose-950/70 border border-rose-700/80 rounded-xl p-2.5 flex flex-col gap-2">
                         <p className="text-[11px] text-rose-200 font-semibold leading-snug">
                           ¿Eliminar definitivamente <strong>{loc.name}</strong> ({loc.code}) junto con sus usuarios, movimientos y órdenes?

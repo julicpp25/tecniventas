@@ -2,55 +2,28 @@
   "entities": {
     "StoreLocal": {
       "title": "StoreLocal",
-      "description": "Independent store, branch, or repair shop identified by a unique private code with commercial licensing and custom order text",
+      "description": "Independent store, branch, or repair shop identified by a unique private code with commercial licensing, multi-tenant branding, abandonment policy, and industry preset",
       "type": "object",
       "properties": {
-        "id": {
-          "type": "string",
-          "maxLength": 64,
-          "pattern": "^[A-Z0-9_\\-]+$"
-        },
-        "code": {
-          "type": "string",
-          "maxLength": 64,
-          "pattern": "^[A-Z0-9_\\-]+$"
-        },
-        "name": {
-          "type": "string",
-          "maxLength": 120
-        },
-        "createdAt": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "ownerEmail": {
-          "type": "string",
-          "maxLength": 150
-        },
-        "ownerWhatsapp": {
-          "type": "string",
-          "maxLength": 40
-        },
-        "licenseStatus": {
-          "type": "string",
-          "enum": ["pendiente", "activo", "suspendido"]
-        },
-        "activationCode": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "activatedAt": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "customOrderText": {
-          "type": "string",
-          "maxLength": 1000
-        },
-        "emailWebhookUrl": {
-          "type": "string",
-          "maxLength": 300
-        }
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[A-Z0-9_\\-]+$" },
+        "code": { "type": "string", "maxLength": 64, "pattern": "^[A-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "ownerEmail": { "type": "string", "maxLength": 150 },
+        "ownerWhatsapp": { "type": "string", "maxLength": 40 },
+        "licenseStatus": { "type": "string", "enum": ["pendiente", "activo", "suspendido"] },
+        "activationCode": { "type": "string", "maxLength": 64 },
+        "activatedAt": { "type": "string", "maxLength": 64 },
+        "customOrderText": { "type": "string", "maxLength": 1000 },
+        "emailWebhookUrl": { "type": "string", "maxLength": 300 },
+        "logoUrl": { "type": "string", "maxLength": 300 },
+        "telefono": { "type": "string", "maxLength": 40 },
+        "direccion": { "type": "string", "maxLength": 250 },
+        "diasAbandono": { "type": "number" },
+        "clausulaAbandono": { "type": "string", "maxLength": 1200 },
+        "rubroPreset": { "type": "string", "maxLength": 40 },
+        "stockUmbralDefault": { "type": "number" },
+        "allowTechMinorExpenses": { "type": "boolean" }
       },
       "required": ["id", "code", "name", "createdAt"]
     },
@@ -59,230 +32,149 @@
       "description": "Super-Admin global settings such as support WhatsApp contact",
       "type": "object",
       "properties": {
-        "id": {
-          "type": "string",
-          "maxLength": 32
-        },
-        "supportWhatsapp": {
-          "type": "string",
-          "maxLength": 40
-        },
-        "updatedAt": {
-          "type": "string",
-          "maxLength": 64
-        }
+        "id": { "type": "string", "maxLength": 32 },
+        "supportWhatsapp": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["id", "supportWhatsapp"]
     },
     "User": {
       "title": "User",
-      "description": "Administrator or technician belonging to a specific StoreLocal",
+      "description": "Administrator, cashier, or technician belonging to a specific StoreLocal",
       "type": "object",
       "properties": {
-        "id": {
-          "type": "string",
-          "maxLength": 128
-        },
-        "localId": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "name": {
-          "type": "string",
-          "maxLength": 100
-        },
-        "username": {
-          "type": "string",
-          "maxLength": 100
-        },
-        "pin": {
-          "type": "string",
-          "minLength": 4,
-          "maxLength": 32
-        },
-        "role": {
-          "type": "string",
-          "enum": ["admin", "tecnico"]
-        },
-        "color": {
-          "type": "string",
-          "maxLength": 32
-        },
-        "active": {
-          "type": "boolean"
-        },
-        "email": {
-          "type": "string",
-          "maxLength": 150
-        },
-        "recoveryCode": {
-          "type": "string",
-          "maxLength": 16
-        },
-        "recoveryExpiresAt": {
-          "type": "string",
-          "maxLength": 64
-        }
+        "id": { "type": "string", "maxLength": 128 },
+        "localId": { "type": "string", "maxLength": 64 },
+        "name": { "type": "string", "maxLength": 100 },
+        "username": { "type": "string", "maxLength": 100 },
+        "pin": { "type": "string", "minLength": 4, "maxLength": 32 },
+        "role": { "type": "string", "enum": ["admin", "caja", "tecnico"] },
+        "color": { "type": "string", "maxLength": 32 },
+        "active": { "type": "boolean" },
+        "email": { "type": "string", "maxLength": 150 },
+        "recoveryCode": { "type": "string", "maxLength": 16 },
+        "recoveryExpiresAt": { "type": "string", "maxLength": 64 },
+        "puedeRegistrarEgresos": { "type": "boolean" }
       },
-      "required": ["id", "localId", "name", "username", "pin", "role"]
+      "required": ["id", "name", "username", "pin", "role"]
     },
     "Transaction": {
       "title": "Transaction",
       "description": "Sales, service income, or expense transaction isolated per StoreLocal",
       "type": "object",
       "properties": {
-        "id": {
-          "type": "string",
-          "maxLength": 128
-        },
-        "localId": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "code": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "fecha": {
-          "type": "string",
-          "maxLength": 32
-        },
-        "hora": {
-          "type": "string",
-          "maxLength": 32
-        },
-        "tipo": {
-          "type": "string",
-          "enum": ["ingreso", "egreso"]
-        },
-        "concepto": {
-          "type": "string",
-          "maxLength": 500
-        },
-        "categoria": {
-          "type": "string",
-          "maxLength": 100
-        },
-        "monto": {
-          "type": "number"
-        },
-        "metodoPago": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "tecnicoId": {
-          "type": "string",
-          "maxLength": 128
-        },
-        "tecnicoNombre": {
-          "type": "string",
-          "maxLength": 100
-        },
-        "cliente": {
-          "type": "string",
-          "maxLength": 150
-        },
-        "clienteTelefono": {
-          "type": "string",
-          "maxLength": 40
-        },
-        "equipoDetalle": {
-          "type": "string",
-          "maxLength": 250
-        },
-        "transcripcionOriginal": {
-          "type": "string",
-          "maxLength": 1000
-        },
-        "sincronizadoSheet": {
-          "type": "boolean"
-        },
-        "createdAt": {
-          "type": "string",
-          "maxLength": 64
-        }
+        "id": { "type": "string", "maxLength": 128 },
+        "localId": { "type": "string", "maxLength": 64 },
+        "code": { "type": "string", "maxLength": 64 },
+        "fecha": { "type": "string", "maxLength": 32 },
+        "hora": { "type": "string", "maxLength": 32 },
+        "tipo": { "type": "string", "enum": ["ingreso", "egreso"] },
+        "concepto": { "type": "string", "maxLength": 500 },
+        "categoria": { "type": "string", "maxLength": 100 },
+        "monto": { "type": "number" },
+        "metodoPago": { "type": "string", "maxLength": 64 },
+        "tecnicoId": { "type": "string", "maxLength": 128 },
+        "tecnicoNombre": { "type": "string", "maxLength": 100 },
+        "cliente": { "type": "string", "maxLength": 150 },
+        "clienteTelefono": { "type": "string", "maxLength": 40 },
+        "equipoDetalle": { "type": "string", "maxLength": 250 },
+        "notas": { "type": "string", "maxLength": 500 },
+        "ordenCodigo": { "type": "string", "maxLength": 64 },
+        "transcripcionOriginal": { "type": "string", "maxLength": 1000 },
+        "transcripcionVozRaw": { "type": "string", "maxLength": 1000 },
+        "productId": { "type": "string", "maxLength": 128 },
+        "cantidad": { "type": "number" },
+        "origenFondos": { "type": "string", "maxLength": 64 },
+        "nota": { "type": "string", "maxLength": 500 },
+        "egresoCategoria": { "type": "string", "maxLength": 64 },
+        "turnoId": { "type": "string", "maxLength": 128 },
+        "sincronizadoSheet": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 64 }
       },
-      "required": ["id", "localId", "code", "fecha", "hora", "tipo", "concepto", "monto", "tecnicoNombre", "createdAt"]
+      "required": ["id", "code", "fecha", "hora", "tipo", "concepto", "monto", "tecnicoNombre", "createdAt"]
     },
     "ServiceOrder": {
       "title": "ServiceOrder",
-      "description": "Technical service order for PC, Laptop, Printer, Cellphone, TV, or other electronics",
+      "description": "Multi-industry service order with optional voice raw transcript and dynamic fields",
       "type": "object",
       "properties": {
-        "id": {
-          "type": "string",
-          "maxLength": 128
-        },
-        "localId": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "code": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "fecha": {
-          "type": "string",
-          "maxLength": 32
-        },
-        "hora": {
-          "type": "string",
-          "maxLength": 32
-        },
-        "cliente": {
-          "type": "string",
-          "maxLength": 150
-        },
-        "clienteTelefono": {
-          "type": "string",
-          "maxLength": 40
-        },
-        "tipoEquipo": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "equipoModelo": {
-          "type": "string",
-          "maxLength": 250
-        },
-        "accesorios": {
-          "type": "string",
-          "maxLength": 500
-        },
-        "diagnostico": {
-          "type": "string",
-          "maxLength": 1000
-        },
-        "costoEstimado": {
-          "type": "number"
-        },
-        "adelanto": {
-          "type": "number"
-        },
-        "estado": {
-          "type": "string",
-          "enum": ["recibido", "listo", "entregado"]
-        },
-        "tecnicoId": {
-          "type": "string",
-          "maxLength": 128
-        },
-        "tecnicoNombre": {
-          "type": "string",
-          "maxLength": 100
-        },
-        "createdAt": {
-          "type": "string",
-          "maxLength": 64
-        }
+        "id": { "type": "string", "maxLength": 128 },
+        "localId": { "type": "string", "maxLength": 64 },
+        "code": { "type": "string", "maxLength": 64 },
+        "fecha": { "type": "string", "maxLength": 32 },
+        "hora": { "type": "string", "maxLength": 32 },
+        "cliente": { "type": "string", "maxLength": 150 },
+        "clienteTelefono": { "type": "string", "maxLength": 40 },
+        "tipoEquipo": { "type": "string", "maxLength": 64 },
+        "equipoModelo": { "type": "string", "maxLength": 250 },
+        "accesorios": { "type": "string", "maxLength": 500 },
+        "diagnostico": { "type": "string", "maxLength": 1000 },
+        "costoEstimado": { "type": "number" },
+        "adelanto": { "type": "number" },
+        "estado": { "type": "string", "enum": ["recibido", "listo", "entregado"] },
+        "tecnicoId": { "type": "string", "maxLength": 128 },
+        "tecnicoNombre": { "type": "string", "maxLength": 100 },
+        "rubroPreset": { "type": "string", "maxLength": 40 },
+        "camposDinamicos": { "type": "object" },
+        "transcripcionVozRaw": { "type": "string", "maxLength": 1500 },
+        "claveObservacion": { "type": "string", "maxLength": 300 },
+        "diasAbandonoSnapshot": { "type": "number" },
+        "clausulaAbandonoSnapshot": { "type": "string", "maxLength": 1200 },
+        "createdAt": { "type": "string", "maxLength": 64 }
       },
-      "required": ["id", "localId", "code", "fecha", "hora", "cliente", "tipoEquipo", "diagnostico", "costoEstimado", "adelanto", "estado", "tecnicoNombre", "createdAt"]
+      "required": ["id", "code", "fecha", "hora", "cliente", "tipoEquipo", "diagnostico", "costoEstimado", "adelanto", "estado", "tecnicoNombre", "createdAt"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Catalog product/SKU with optional progressive stock tracking isolated per StoreLocal",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "localId": { "type": "string", "maxLength": 64 },
+        "name": { "type": "string", "maxLength": 160 },
+        "normalizedName": { "type": "string", "maxLength": 160 },
+        "code": { "type": "string", "maxLength": 80 },
+        "price": { "type": "number" },
+        "note": { "type": "string", "maxLength": 250 },
+        "category": { "type": "string", "maxLength": 80 },
+        "controlarStock": { "type": "boolean" },
+        "stock": { "type": "number" },
+        "stockMinimo": { "type": "number" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "localId", "name", "price", "controlarStock", "stock", "stockMinimo", "createdAt"]
+    },
+    "ShiftRecord": {
+      "title": "ShiftRecord",
+      "description": "Shift closing summary with ingresos, egresos, net balance, and expected cash in drawer",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "localId": { "type": "string", "maxLength": 64 },
+        "fecha": { "type": "string", "maxLength": 32 },
+        "openedAt": { "type": "string", "maxLength": 64 },
+        "closedAt": { "type": "string", "maxLength": 64 },
+        "closedById": { "type": "string", "maxLength": 128 },
+        "closedByName": { "type": "string", "maxLength": 100 },
+        "totalIngresos": { "type": "number" },
+        "totalEgresos": { "type": "number" },
+        "balanceNeto": { "type": "number" },
+        "efectivoIngresos": { "type": "number" },
+        "efectivoEgresosCaja": { "type": "number" },
+        "efectivoEsperado": { "type": "number" },
+        "movimientosCount": { "type": "number" },
+        "notas": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "localId", "fecha", "closedAt", "closedByName", "totalIngresos", "totalEgresos", "balanceNeto", "createdAt"]
     }
   },
   "firestore": {
     "/locales/{localCode}": {
       "schema": "StoreLocal",
-      "description": "Registered independent stores and repair workshops with licensing state"
+      "description": "Registered independent stores and repair workshops with licensing state and custom settings"
     },
     "/app_config/{configId}": {
       "schema": "GlobalAppConfig",
@@ -290,7 +182,7 @@
     },
     "/users/{userId}": {
       "schema": "User",
-      "description": "Admins and technicians scoped to a specific StoreLocal via localId"
+      "description": "Admins, cashiers, and technicians scoped to a specific StoreLocal via localId"
     },
     "/transactions/{transactionId}": {
       "schema": "Transaction",
@@ -298,7 +190,15 @@
     },
     "/service_orders/{orderId}": {
       "schema": "ServiceOrder",
-      "description": "Technical service orders scoped to a specific StoreLocal via localId"
+      "description": "Multi-industry service orders scoped to a specific StoreLocal via localId"
+    },
+    "/products/{productId}": {
+      "schema": "Product",
+      "description": "Catalog products with optional stock control scoped to a specific StoreLocal via localId"
+    },
+    "/shifts/{shiftId}": {
+      "schema": "ShiftRecord",
+      "description": "Shift closing summaries scoped to a specific StoreLocal via localId"
     }
   }
 }

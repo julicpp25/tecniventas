@@ -1,7 +1,9 @@
 import React, { useState, useMemo } from 'react';
-import { Transaction, User } from '../types';
+import { Transaction, User, ShiftRecord } from '../types';
 import { APP_CONFIG } from '../config';
-import { exportTransactionsToCSV } from '../utils/firestoreService';
+import { exportEnhancedCSV } from '../utils/backupService';
+import { formatDateYYYYMMDD } from '../utils/storage';
+import { triggerHaptic } from '../utils/audioFeedback';
 import {
   Wallet,
   Calendar,
@@ -13,12 +15,27 @@ import {
   Database,
   ExternalLink,
   Download,
+  Lock,
+  Check,
 } from 'lucide-react';
 
 interface AdminDashboardProps {
   transactions: Transaction[];
   users: User[];
   currency: string;
+  storeName?: string;
+  shifts?: ShiftRecord[];
+  onCloseShift?: (summary: {
+    fecha: string;
+    totalIngresos: number;
+    totalEgresos: number;
+    balanceNeto: number;
+    efectivoIngresos: number;
+    efectivoEgresosCaja: number;
+    efectivoEsperado: number;
+    movimientosCount: number;
+    notas?: string;
+  }) => Promise<void>;
   onNavigateToHistory: () => void;
 }
 
@@ -28,9 +45,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   transactions,
   users,
   currency,
+  storeName = 'Mi Negocio',
+  shifts = [],
+  onCloseShift,
   onNavigateToHistory,
 }) => {
   const [period, setPeriod] = useState<PeriodFilter>('semana');
+  const [isClosingShift, setIsClosingShift] = useState(false);
+  const [shiftNote, setShiftNote] = useState('');
+  const [shiftDoneMsg, setShiftDoneMsg] = useState<string | null>(null);
 
   // Filter transactions based on selected period
   const filteredTransactions = useMemo(() => {
@@ -63,8 +86,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     });
   }, [transactions, period]);
 
-  // Financial Totals
-  const { totalIngresos, totalEgresos, balanceNeto, countIngresos, countEgresos } = useMemo(() => {
+  // Financial Totals + Today Shift Expected Cash
+  const {
+    totalIngresos,
+    totalEgresos,
+    balanceNeto,
+    countIngresos,
+    countEgresos,
+    todaySummary,
+  } = useMemo(() => {
     let ingresos = 0;
     let egresos = 0;
     let cIng = 0;
@@ -80,14 +110,47 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       }
     }
 
+    const todayStr = formatDateYYYYMMDD(new Date());
+    let tIng = 0;
+    let tEgr = 0;
+    let tEfectivoIn = 0;
+    let tEfectivoOutCaja = 0;
+    let tCount = 0;
+    for (const tx of transactions) {
+      if (tx.fecha !== todayStr) continue;
+      tCount++;
+      if (tx.tipo === 'ingreso') {
+        tIng += tx.monto;
+        if (tx.metodoPago === 'Efectivo') tEfectivoIn += tx.monto;
+      } else {
+        tEgr += tx.monto;
+        if (
+          tx.origenFondos === 'Caja del turno' ||
+          (!tx.origenFondos && tx.metodoPago === 'Efectivo')
+        ) {
+          tEfectivoOutCaja += tx.monto;
+        }
+      }
+    }
+
     return {
       totalIngresos: ingresos,
       totalEgresos: egresos,
       balanceNeto: ingresos - egresos,
       countIngresos: cIng,
       countEgresos: cEgr,
+      todaySummary: {
+        fecha: todayStr,
+        totalIngresos: tIng,
+        totalEgresos: tEgr,
+        balanceNeto: tIng - tEgr,
+        efectivoIngresos: tEfectivoIn,
+        efectivoEgresosCaja: tEfectivoOutCaja,
+        efectivoEsperado: tEfectivoIn - tEfectivoOutCaja,
+        movimientosCount: tCount,
+      },
     };
-  }, [filteredTransactions]);
+  }, [filteredTransactions, transactions]);
 
   // Breakdown by Technician
   const technicianStats = useMemo(() => {
@@ -179,17 +242,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <p className="text-[11px] text-slate-400">Resumen financiero en tiempo real (Firebase)</p>
           </div>
           <button
-            onClick={() =>
-              exportTransactionsToCSV(
-                filteredTransactions,
-                `cuentas_compufast_${period}_${new Date().toISOString().split('T')[0]}.csv`
-              )
-            }
+            onClick={() => exportEnhancedCSV(filteredTransactions, storeName, period)}
             className="flex items-center gap-1.5 px-2.5 py-1.5 bg-emerald-950/80 hover:bg-emerald-900 text-emerald-300 text-xs font-bold rounded-xl border border-emerald-800/80 transition-colors cursor-pointer"
             title="Descargar reporte en Excel / CSV"
           >
             <Download className="w-3.5 h-3.5 text-emerald-400" />
-            <span>Descargar Excel</span>
+            <span>Excel/CSV</span>
           </button>
         </div>
 
@@ -284,6 +342,112 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             {period === 'semana' ? 'Semana' : period === 'mes' ? 'Mes' : period === 'hoy' ? 'Hoy' : 'Total'}
           </span>
         </div>
+
+        {/* Cierre de Turno (Today Summary + Expected Cash + Auto Local Backup) */}
+        <div className="bg-slate-900 border border-amber-700/50 rounded-2xl p-3.5 flex flex-col gap-2">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h3 className="text-xs font-bold text-amber-400 uppercase tracking-wide flex items-center gap-1.5">
+                <Lock className="w-3.5 h-3.5" />
+                <span>Cierre de Turno ({todaySummary.fecha})</span>
+              </h3>
+              <p className="text-[10px] text-slate-400">
+                Efectivo esperado en caja: <strong className="text-white">{currency} {todaySummary.efectivoEsperado.toFixed(2)}</strong>
+              </p>
+            </div>
+            {onCloseShift && (
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic(30);
+                  setIsClosingShift(true);
+                }}
+                className="px-3 py-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 text-[11px] font-black rounded-xl cursor-pointer shrink-0"
+              >
+                Cerrar Turno
+              </button>
+            )}
+          </div>
+          <div className="grid grid-cols-3 gap-1.5 text-center text-[10px]">
+            <div className="bg-slate-950 rounded-xl p-1.5 border border-slate-800">
+              <span className="text-slate-400 block">Ingresos</span>
+              <span className="font-bold text-emerald-400">+{currency}{todaySummary.totalIngresos.toFixed(2)}</span>
+            </div>
+            <div className="bg-slate-950 rounded-xl p-1.5 border border-slate-800">
+              <span className="text-slate-400 block">Egresos</span>
+              <span className="font-bold text-rose-400">-{currency}{todaySummary.totalEgresos.toFixed(2)}</span>
+            </div>
+            <div className="bg-slate-950 rounded-xl p-1.5 border border-slate-800">
+              <span className="text-slate-400 block">Neto</span>
+              <span className="font-bold text-sky-300">{currency}{todaySummary.balanceNeto.toFixed(2)}</span>
+            </div>
+          </div>
+          {shiftDoneMsg && (
+            <div className="bg-emerald-950/90 border border-emerald-700 text-emerald-300 text-[11px] px-2.5 py-1.5 rounded-xl flex items-center gap-1.5 font-semibold">
+              <Check className="w-3.5 h-3.5" />
+              <span>{shiftDoneMsg}</span>
+            </div>
+          )}
+          {shifts.length > 0 && (
+            <p className="text-[10px] text-slate-500">
+              Último cierre: {shifts[0].fecha} por {shifts[0].closedByName} (Neto {currency}{shifts[0].balanceNeto.toFixed(2)})
+            </p>
+          )}
+        </div>
+
+        {/* Confirm Close Shift Modal */}
+        {isClosingShift && onCloseShift && (
+          <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
+            <div className="bg-slate-900 border border-amber-600/60 rounded-2xl p-5 max-w-sm w-full shadow-2xl flex flex-col gap-3">
+              <h3 className="text-sm font-bold text-white">Confirmar Cierre de Turno</h3>
+              <div className="bg-slate-950 border border-slate-800 rounded-xl p-3 text-xs flex flex-col gap-1">
+                <p>Ingresos hoy: <strong className="text-emerald-400">+{currency} {todaySummary.totalIngresos.toFixed(2)}</strong></p>
+                <p>Egresos hoy: <strong className="text-rose-400">-{currency} {todaySummary.totalEgresos.toFixed(2)}</strong></p>
+                <p>Balance neto: <strong className="text-sky-300">{currency} {todaySummary.balanceNeto.toFixed(2)}</strong></p>
+                <p className="pt-1 border-t border-slate-800">
+                  Efectivo esperado en caja: <strong className="text-amber-300">{currency} {todaySummary.efectivoEsperado.toFixed(2)}</strong>
+                </p>
+              </div>
+              <input
+                type="text"
+                maxLength={250}
+                value={shiftNote}
+                onChange={(e) => setShiftNote(e.target.value)}
+                placeholder="Nota de cierre (opcional, ej: Caja cuadrada)"
+                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white"
+              />
+              <p className="text-[10px] text-slate-400">
+                Al confirmar, también se guardará una copia local automática del día en tu equipo.
+              </p>
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsClosingShift(false)}
+                  className="px-3 py-1.5 text-xs text-slate-400 hover:text-white cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    triggerHaptic(55);
+                    await onCloseShift({
+                      ...todaySummary,
+                      ...(shiftNote.trim() ? { notas: shiftNote.trim() } : {}),
+                    });
+                    setIsClosingShift(false);
+                    setShiftNote('');
+                    setShiftDoneMsg('¡Turno cerrado y respaldo diario local guardado!');
+                    setTimeout(() => setShiftDoneMsg(null), 4000);
+                  }}
+                  className="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black rounded-xl cursor-pointer"
+                >
+                  Confirmar Cierre
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Daily Activity Chart (Week Overview) */}
         <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 shadow-sm">

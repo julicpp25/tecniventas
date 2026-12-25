@@ -1,5 +1,6 @@
 import { jsPDF } from 'jspdf';
-import { ServiceOrder, Transaction } from '../types';
+import { ServiceOrder, StoreLocal, Transaction } from '../types';
+import { resolveLegalClause } from './rubroPresets';
 
 export const MANDATORY_LEGAL_TEXT =
   'IMPORTANTE: Una vez notificado el diagnóstico o la reparación vía teléfono/WhatsApp, el cliente tiene un plazo máximo de 30 días calendario para recoger su equipo. Pasado este tiempo, el taller no se responsabiliza por el equipo dejado, ni por daños, extravíos o almacenaje.';
@@ -13,13 +14,22 @@ export function generateServiceOrderPDFDoc(
   order: ServiceOrder,
   currency = 'S/',
   storeName = 'TecniControl 360',
-  customOrderText?: string
+  customOrderText?: string,
+  localConfig?: Partial<StoreLocal>
 ): jsPDF {
-  const legalText = (customOrderText || '').trim() || MANDATORY_LEGAL_TEXT;
+  const effectiveLocal: Partial<StoreLocal> = {
+    ...localConfig,
+    name: localConfig?.name || storeName,
+    customOrderText: customOrderText ?? localConfig?.customOrderText,
+  };
+  const resolvedClause =
+    (order.clausulaAbandonoSnapshot || '').trim() ||
+    resolveLegalClause(effectiveLocal).text ||
+    MANDATORY_LEGAL_TEXT;
   const doc = new jsPDF({
     orientation: 'portrait',
     unit: 'mm',
-    format: 'a5', // Clean receipt / half-page format ideal for mobile & WhatsApp viewing
+    format: 'a5',
   });
 
   const pageWidth = doc.internal.pageSize.getWidth();
@@ -29,20 +39,26 @@ export function generateServiceOrderPDFDoc(
 
   // Header Banner
   doc.setFillColor(2, 132, 199); // Sky 600
-  doc.roundedRect(margin, y, contentWidth, 20, 3, 3, 'F');
+  doc.roundedRect(margin, y, contentWidth, 21, 3, 3, 'F');
 
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(14.5);
-  doc.text((storeName || 'TECNICONTROL 360').toUpperCase().slice(0, 24), margin + 5, y + 8);
+  doc.setFontSize(14);
+  doc.text((storeName || 'TECNICONTROL 360').toUpperCase().slice(0, 26), margin + 5, y + 7.5);
 
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8);
-  doc.text('Servicio Tecnico Especializado y Ventas', margin + 5, y + 14);
+  doc.setFontSize(7.6);
+  const subParts = [
+    localConfig?.direccion ? localConfig.direccion.slice(0, 34) : 'Servicio Tecnico y Atencion',
+    localConfig?.telefono ? `Tel: ${localConfig.telefono}` : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  doc.text(subParts, margin + 5, y + 13.5);
 
   // Order Code Badge on Right
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(12);
+  doc.setFontSize(11.5);
   doc.text('ORDEN DE INGRESO', pageWidth - margin - 5, y + 8, { align: 'right' });
   doc.setFontSize(11);
   doc.text(`N° ${order.code}`, pageWidth - margin - 5, y + 15, { align: 'right' });
@@ -90,34 +106,60 @@ export function generateServiceOrderPDFDoc(
 
   y += 23;
 
-  // SECTION 2: EQUIPMENT DETAILS
+  // SECTION 2: EQUIPMENT / ITEM DETAILS (with optional dynamic preset fields)
+  const dynamicEntries = Object.entries(order.camposDinamicos || {}).filter(
+    ([, v]) => typeof v === 'string' && v.trim().length > 0
+  );
+  const dynamicSummary = dynamicEntries
+    .map(([k, v]) => `${k.replace(/_/g, ' ')}: ${v.trim()}`)
+    .join(' | ');
+  const extraHeight = (dynamicSummary ? 5 : 0) + (order.claveObservacion ? 4.5 : 0);
+
   doc.setFillColor(241, 245, 249);
-  doc.roundedRect(margin, y, contentWidth, 24, 2, 2, 'F');
+  doc.roundedRect(margin, y, contentWidth, 24 + extraHeight, 2, 2, 'F');
 
   doc.setTextColor(2, 132, 199);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9);
-  doc.text('EQUIPO RECIBIDO EN TALLER', margin + 4, y + 5.5);
+  doc.text('ITEM / EQUIPO RECIBIDO', margin + 4, y + 5.5);
 
   doc.setTextColor(20, 20, 20);
   doc.setFontSize(9.5);
-  doc.text(`Tipo de Equipo: ${order.tipoEquipo}`, margin + 4, y + 11.5);
+  doc.text(`Tipo: ${order.tipoEquipo}`, margin + 4, y + 11.5);
 
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9);
+  doc.setFontSize(8.8);
   const modelLines = doc.splitTextToSize(
-    `Marca / Modelo / Serie: ${order.equipoModelo || order.tipoEquipo}`,
+    `Marca / Modelo / Ref.: ${order.equipoModelo || order.tipoEquipo}`,
     contentWidth - 8
   );
   doc.text(modelLines[0], margin + 4, y + 16.5);
 
   const accLines = doc.splitTextToSize(
-    `Accesorios que deja: ${order.accesorios || 'Sin accesorios'}`,
+    `Accesorios: ${order.accesorios || 'Sin accesorios'}`,
     contentWidth - 8
   );
-  doc.text(accLines[0], margin + 4, y + 21.5);
+  doc.text(accLines[0], margin + 4, y + 21.2);
 
-  y += 29;
+  let nextItemY = y + 25.8;
+  if (dynamicSummary) {
+    doc.setFontSize(7.6);
+    doc.setTextColor(71, 85, 105);
+    const dynLines = doc.splitTextToSize(dynamicSummary, contentWidth - 8);
+    doc.text(dynLines[0], margin + 4, nextItemY);
+    nextItemY += 4.5;
+  }
+  if (order.claveObservacion) {
+    doc.setFontSize(7.6);
+    doc.setTextColor(180, 83, 9);
+    const noteLines = doc.splitTextToSize(
+      `Clave/Obs.: ${order.claveObservacion}`,
+      contentWidth - 8
+    );
+    doc.text(noteLines[0], margin + 4, nextItemY);
+  }
+
+  y += 29 + extraHeight;
 
   // SECTION 3: DIAGNOSIS / REPORTED FAULT
   doc.setTextColor(2, 132, 199);
@@ -175,10 +217,10 @@ export function generateServiceOrderPDFDoc(
   // CUSTOMIZABLE OR DEFAULT LEGAL TERMS BOX AT THE BOTTOM
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7.4);
-  const legalLines = doc.splitTextToSize(legalText, contentWidth - 8);
+  const legalLines = doc.splitTextToSize(resolvedClause, contentWidth - 8);
   const legalBoxHeight = legalLines.length * 3.5 + 6;
 
-  doc.setFillColor(254, 242, 242); // Soft warning red/amber tint
+  doc.setFillColor(254, 242, 242);
   doc.setDrawColor(239, 68, 68);
   doc.roundedRect(margin, y, contentWidth, legalBoxHeight, 2, 2, 'FD');
 
@@ -241,15 +283,16 @@ export function downloadServiceOrderPDF(
   order: ServiceOrder,
   currency = 'S/',
   storeName = 'TecniControl 360',
-  customOrderText?: string
+  customOrderText?: string,
+  localConfig?: Partial<StoreLocal>
 ): void {
-  const doc = generateServiceOrderPDFDoc(order, currency, storeName, customOrderText);
+  const doc = generateServiceOrderPDFDoc(order, currency, storeName, customOrderText, localConfig);
   const fileName = getOrderPDFFileName(order);
   saveOrSharePDFDocument(
     doc,
     fileName,
     `Orden de Ingreso ${order.code} - ${storeName}`,
-    buildServiceOrderWhatsAppText(order, currency, storeName, customOrderText)
+    buildServiceOrderWhatsAppText(order, currency, storeName, customOrderText, localConfig)
   );
 }
 
@@ -257,27 +300,50 @@ export function buildServiceOrderWhatsAppText(
   order: ServiceOrder,
   currency = 'S/',
   storeName = 'TecniControl 360',
-  customOrderText?: string
+  customOrderText?: string,
+  localConfig?: Partial<StoreLocal>
 ): string {
   const costo = Number(order.costoEstimado) || 0;
   const adelanto = Number(order.adelanto) || 0;
   const saldo = Math.max(0, costo - adelanto);
-  const legalText = (customOrderText || '').trim() || MANDATORY_LEGAL_TEXT;
+  const effectiveLocal: Partial<StoreLocal> = {
+    ...localConfig,
+    name: localConfig?.name || storeName,
+    customOrderText: customOrderText ?? localConfig?.customOrderText,
+  };
+  const resolvedClause =
+    (order.clausulaAbandonoSnapshot || '').trim() ||
+    resolveLegalClause(effectiveLocal).text ||
+    MANDATORY_LEGAL_TEXT;
+
+  const dynamicEntries = Object.entries(order.camposDinamicos || {}).filter(
+    ([, v]) => typeof v === 'string' && v.trim().length > 0
+  );
+  const dynamicBlock =
+    dynamicEntries.length > 0
+      ? dynamicEntries
+          .map(([k, v]) => `• *${k.replace(/_/g, ' ')}:* ${v.trim()}`)
+          .join('\n') + '\n'
+      : '';
 
   return (
-    `📋 *${(storeName || 'TECNICONTROL 360').toUpperCase()} - ORDEN DE INGRESO ${order.code}*\n` +
+    `📋 *${(storeName || 'TECNICONTROL 360').toUpperCase()} - ORDEN ${order.code}*\n` +
+    (localConfig?.direccion ? `📍 ${localConfig.direccion}\n` : '') +
+    (localConfig?.telefono ? `☎️ *Contacto:* ${localConfig.telefono}\n` : '') +
     `📅 *Fecha:* ${order.fecha} · ${order.hora}\n` +
     `👤 *Cliente:* ${order.cliente}\n` +
     (order.clienteTelefono ? `📱 *Celular:* ${order.clienteTelefono}\n` : '') +
-    `💻 *Equipo Recibido:* ${order.tipoEquipo} - ${order.equipoModelo}\n` +
+    `🛠️ *Equipo / Ítem:* ${order.tipoEquipo} - ${order.equipoModelo}\n` +
+    dynamicBlock +
     `🔌 *Accesorios:* ${order.accesorios || 'Sin accesorios'}\n` +
-    `🔍 *Falla / Diagnóstico:* ${order.diagnostico}\n` +
+    `🔍 *Diagnóstico / Falla:* ${order.diagnostico}\n` +
+    (order.claveObservacion ? `🔑 *Clave / Obs.:* ${order.claveObservacion}\n` : '') +
     `💰 *Presupuesto:* ${costo > 0 ? `${currency} ${costo.toFixed(2)}` : 'Por confirmar'}` +
     (adelanto > 0
       ? ` (Adelanto: ${currency} ${adelanto.toFixed(2)} | Saldo: ${currency} ${saldo.toFixed(2)})`
       : '') +
     `\n👷 *Recibido por:* ${order.tecnicoNombre}\n\n` +
-    `⚠️ *${legalText}*`
+    `⚠️ *${resolvedClause}*`
   );
 }
 
@@ -285,11 +351,12 @@ export function buildServiceOrderWhatsAppUrl(
   order: ServiceOrder,
   currency = 'S/',
   storeName = 'TecniControl 360',
-  customOrderText?: string
+  customOrderText?: string,
+  localConfig?: Partial<StoreLocal>
 ): string {
   const cleanPhone = (order.clienteTelefono || '').replace(/\D/g, '');
   const phoneWithCountry = cleanPhone.length === 9 ? `51${cleanPhone}` : cleanPhone;
-  const text = buildServiceOrderWhatsAppText(order, currency, storeName, customOrderText);
+  const text = buildServiceOrderWhatsAppText(order, currency, storeName, customOrderText, localConfig);
 
   return phoneWithCountry
     ? `https://wa.me/${phoneWithCountry}?text=${encodeURIComponent(text)}`
@@ -310,9 +377,10 @@ export function openServiceOrderWhatsApp(
   order: ServiceOrder,
   currency = 'S/',
   storeName = 'TecniControl 360',
-  customOrderText?: string
+  customOrderText?: string,
+  localConfig?: Partial<StoreLocal>
 ): void {
-  const waUrl = buildServiceOrderWhatsAppUrl(order, currency, storeName, customOrderText);
+  const waUrl = buildServiceOrderWhatsAppUrl(order, currency, storeName, customOrderText, localConfig);
   openExternalLinkSafely(waUrl);
 }
 
@@ -320,9 +388,10 @@ export async function shareServiceOrderPDF(
   order: ServiceOrder,
   currency = 'S/',
   storeName = 'TecniControl 360',
-  customOrderText?: string
+  customOrderText?: string,
+  localConfig?: Partial<StoreLocal>
 ): Promise<'shared' | 'downloaded_and_whatsapp'> {
-  const doc = generateServiceOrderPDFDoc(order, currency, storeName, customOrderText);
+  const doc = generateServiceOrderPDFDoc(order, currency, storeName, customOrderText, localConfig);
   const fileName = getOrderPDFFileName(order);
 
   try {
@@ -337,7 +406,7 @@ export async function shareServiceOrderPDF(
     ) {
       await navigator.share({
         title: `Orden de Ingreso ${order.code} - ${storeName}`,
-        text: buildServiceOrderWhatsAppText(order, currency, storeName, customOrderText),
+        text: buildServiceOrderWhatsAppText(order, currency, storeName, customOrderText, localConfig),
         files: [file],
       });
       return 'shared';
@@ -349,7 +418,7 @@ export async function shareServiceOrderPDF(
   }
 
   doc.save(fileName);
-  openServiceOrderWhatsApp(order, currency, storeName, customOrderText);
+  openServiceOrderWhatsApp(order, currency, storeName, customOrderText, localConfig);
   return 'downloaded_and_whatsapp';
 }
 
@@ -363,6 +432,7 @@ export interface AccountingReportOptions {
   techName?: string;
   filterType?: 'all' | 'ingreso' | 'egreso';
   currency?: string;
+  storeName?: string;
 }
 
 export function buildAccountingReportWhatsAppText(
@@ -370,6 +440,7 @@ export function buildAccountingReportWhatsAppText(
   options: AccountingReportOptions = {}
 ): string {
   const currency = options.currency || 'S/';
+  const labelStore = (options.storeName || 'MI NEGOCIO').toUpperCase();
   let totalIngresos = 0;
   let totalEgresos = 0;
   const byTech: Record<string, { ingresos: number; egresos: number; count: number }> = {};
@@ -396,7 +467,7 @@ export function buildAccountingReportWhatsAppText(
       : 'Historial Completo';
 
   let text =
-    `📊 *REPORTE DE CUENTAS - COMPUFAST*\n` +
+    `📊 *REPORTE DE CUENTAS - ${labelStore}*\n` +
     `📅 *Periodo:* ${periodLabel}\n` +
     `👤 *Personal:* ${options.techName || 'Todos'}\n` +
     `🔢 *Movimientos:* ${transactions.length}\n\n` +
@@ -481,8 +552,8 @@ export function generateTransactionsReportPDFDoc(
 
   doc.setTextColor(56, 189, 248); // Sky 400
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(16);
-  doc.text('COMPUFAST', margin + 6, y + 9);
+  doc.setFontSize(15);
+  doc.text((options.storeName || 'MI NEGOCIO').toUpperCase().slice(0, 28), margin + 6, y + 9);
 
   doc.setTextColor(255, 255, 255);
   doc.setFontSize(11);
@@ -714,9 +785,10 @@ export function generateTransactionsReportPDFDoc(
       ? `${options.dateFrom || 'inicio'}_a_${options.dateTo || 'hoy'}_${cleanTech}`
       : `${new Date().toISOString().split('T')[0]}_${cleanTech}`;
 
+  const safeFileStore = (options.storeName || 'Negocio').replace(/[^a-zA-Z0-9]/g, '_');
   return {
     doc,
-    fileName: `Reporte_Cuentas_Compufast_${fileTag}.pdf`,
+    fileName: `Reporte_Cuentas_${safeFileStore}_${fileTag}.pdf`,
   };
 }
 
@@ -729,7 +801,7 @@ export async function downloadTransactionsReportPDF(
   return saveOrSharePDFDocument(
     doc,
     fileName,
-    'Reporte Contable Compufast',
+    `Reporte Contable ${options.storeName || 'Negocio'}`,
     summaryText
   );
 }

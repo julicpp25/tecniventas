@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from 'react';
-import { Transaction, User, PaymentMethod } from '../types';
-import { exportTransactionsToCSV } from '../utils/firestoreService';
+import { Transaction, User, PaymentMethod, Role } from '../types';
+import { exportEnhancedCSV } from '../utils/backupService';
 import {
   downloadTransactionsReportPDF,
   buildAccountingReportWhatsAppText,
@@ -31,6 +31,7 @@ interface AdminHistoryProps {
   transactions: Transaction[];
   users: User[];
   currency: string;
+  storeName?: string;
   readOnly?: boolean;
   onUpdateTransaction: (tx: Transaction) => void;
   onDeleteTransaction: (id: string) => void;
@@ -49,6 +50,7 @@ export const AdminHistory: React.FC<AdminHistoryProps> = ({
   transactions,
   users,
   currency,
+  storeName = 'Mi Negocio',
   readOnly = false,
   onUpdateTransaction,
   onDeleteTransaction,
@@ -150,7 +152,7 @@ export const AdminHistory: React.FC<AdminHistoryProps> = ({
       {
         id: string;
         name: string;
-        role: 'admin' | 'tecnico';
+        role: Role;
         ingresos: number;
         egresos: number;
         neto: number;
@@ -236,17 +238,10 @@ export const AdminHistory: React.FC<AdminHistoryProps> = ({
   }, [selectedTech, users]);
 
   const triggerCSVFileDownloadOrShare = async () => {
-    const cleanTech = selectedTechName.replace(/[^a-zA-Z0-9]/g, '_');
-    const fileTag =
-      dateFrom || dateTo
-        ? `${dateFrom || 'inicio'}_a_${dateTo || 'hoy'}_${cleanTech}`
-        : `${getLocalISODate()}_${cleanTech}`;
-
-    await exportTransactionsToCSV(
+    await exportEnhancedCSV(
       filteredList,
-      `Reporte_Excel_Compufast_${fileTag}.csv`,
-      dateRangeLabel,
-      selectedTechName
+      storeName || 'Mi Negocio',
+      dateRangeLabel
     );
   };
 
@@ -257,6 +252,7 @@ export const AdminHistory: React.FC<AdminHistoryProps> = ({
       techName: selectedTechName,
       filterType,
       currency,
+      storeName: storeName || 'Mi Negocio',
     });
   };
 
@@ -277,7 +273,7 @@ export const AdminHistory: React.FC<AdminHistoryProps> = ({
   const handleCopyExcelTableToClipboard = async () => {
     triggerHaptic(40);
     const lines = [
-      `REPORTE CONTABLE COMPUFAST\t${dateRangeLabel}\tPersonal: ${selectedTechName}`,
+      `REPORTE CONTABLE ${(storeName || 'MI NEGOCIO').toUpperCase()}\t${dateRangeLabel}\tPersonal: ${selectedTechName}`,
       `TOTAL INGRESOS (+)\t${currency} ${periodSummary.ingresos.toFixed(2)}`,
       `TOTAL EGRESOS (-)\t${currency} ${periodSummary.egresos.toFixed(2)}`,
       `SALDO NETO / GANANCIA\t${currency} ${periodSummary.neto.toFixed(2)}`,
@@ -322,9 +318,10 @@ export const AdminHistory: React.FC<AdminHistoryProps> = ({
       techName: selectedTechName,
       filterType,
       currency,
+      storeName: storeName || 'Mi Negocio',
     });
     return `https://wa.me/?text=${encodeURIComponent(text)}`;
-  }, [filteredList, dateFrom, dateTo, selectedTechName, filterType, currency]);
+  }, [filteredList, dateFrom, dateTo, selectedTechName, filterType, currency, storeName]);
 
   const handleConfirmDelete = () => {
     if (deletingId) {
@@ -543,10 +540,12 @@ export const AdminHistory: React.FC<AdminHistoryProps> = ({
                         ? 'bg-slate-950/20 text-slate-950'
                         : staff.role === 'admin'
                         ? 'bg-amber-950 text-amber-300'
+                        : staff.role === 'caja'
+                        ? 'bg-emerald-950 text-emerald-300'
                         : 'bg-sky-950 text-sky-300'
                     }`}
                   >
-                    {staff.role === 'admin' ? 'Admin' : 'Téc'}
+                    {staff.role === 'admin' ? 'Admin' : staff.role === 'caja' ? 'Caja' : 'Téc'}
                   </span>
                 </button>
               ))}

@@ -5,22 +5,37 @@ import {
   getDoc,
   doc,
   setDoc,
+  updateDoc,
   deleteDoc,
   writeBatch,
   query,
   orderBy,
   onSnapshot,
+  increment,
   DocumentReference,
 } from 'firebase/firestore';
-import { Transaction, User, ServiceOrder, StoreLocal, GlobalAppConfig } from '../types';
+import {
+  Transaction,
+  User,
+  ServiceOrder,
+  StoreLocal,
+  GlobalAppConfig,
+  Product,
+  ShiftRecord,
+} from '../types';
 import {
   DEFAULT_LOCAL_ID,
   DEFAULT_LOCAL,
   normalizeLocalCode,
+  isProtectedLocalCode,
   clearLocalStorageDataForLocal,
   getStoredUsers,
   getStoredTransactions,
   getStoredServiceOrders,
+  getStoredProducts,
+  getStoredShifts,
+  getOfflineQueue,
+  saveOfflineQueue,
 } from './storage';
 
 const COLLECTION_NAME = 'transactions';
@@ -28,6 +43,8 @@ const USERS_COLLECTION = 'users';
 const ORDERS_COLLECTION = 'service_orders';
 const LOCALES_COLLECTION = 'locales';
 const APP_CONFIG_COLLECTION = 'app_config';
+const PRODUCTS_COLLECTION = 'products';
+const SHIFTS_COLLECTION = 'shifts';
 
 /**
  * Strip undefined fields from any object before sending to Firebase Firestore.
@@ -206,10 +223,10 @@ export async function deleteLocalAndDataFromFirestore(
   rawCode: string
 ): Promise<{ ok: boolean; error?: string; deletedDocs?: number }> {
   const code = normalizeLocalCode(rawCode);
-  if (!code || code === DEFAULT_LOCAL_ID) {
+  if (!code || isProtectedLocalCode(code)) {
     return {
       ok: false,
-      error: 'No se puede eliminar la tienda principal COMPUFAST.',
+      error: `No se puede eliminar la tienda protegida ${code || 'principal'}.`,
     };
   }
 
@@ -658,6 +675,264 @@ export async function deleteUserFromFirestore(userId: string): Promise<boolean> 
     console.error('Error deleting user from Firestore:', error);
     return false;
   }
+}
+
+// ==========================================
+// PRODUCTS FIRESTORE SYNC (ISOLATED PER LOCAL)
+// ==========================================
+
+export async function fetchProductsFromFirestore(
+  localId = DEFAULT_LOCAL_ID
+): Promise<Product[]> {
+  const codeLocal = normalizeLocalCode(localId);
+  try {
+    const snapshot = await getDocs(collection(db, PRODUCTS_COLLECTION));
+    const list: Product[] = [];
+    snapshot.forEach((docSnap) => {
+      const data = docSnap.data() as Product;
+      if (belongsToLocal(data.localId, codeLocal)) {
+        list.push({
+          ...data,
+          id: data.id || docSnap.id,
+          localId: normalizeLocalCode(data.localId || codeLocal),
+          price: Number(data.price) || 0,
+          stock: Number(data.stock) || 0,
+          stockMinimo:
+            data.stockMinimo !== undefined && Number.isFinite(Number(data.stockMinimo))
+              ? Number(data.stockMinimo)
+              : 3,
+          controlarStock: Boolean(data.controlarStock),
+        });
+      }
+    });
+    if (list.length === 0) {
+      const cached = getStoredProducts(codeLocal);
+      if (cached.length > 0 && typeof navigator !== 'undefined' && !navigator.onLine) {
+        return cached;
+      }
+    }
+    return list.sort((a, b) => a.name.localeCompare(b.name));
+  } catch (error) {
+    console.error('Error fetching products from Firestore:', error);
+    return getStoredProducts(codeLocal);
+  }
+}
+
+export function subscribeToProductsFirestore(
+  localId: string,
+  onUpdate: (products: Product[]) => void
+): () => void {
+  const codeLocal = normalizeLocalCode(localId);
+  return onSnapshot(
+    collection(db, PRODUCTS_COLLECTION),
+    (snapshot) => {
+      const list: Product[] = [];
+      snapshot.forEach((docSnap) => {
+        const data = docSnap.data() as Product;
+        if (belongsToLocal(data.localId, codeLocal)) {
+          list.push({
+            ...data,
+            id: data.id || docSnap.id,
+            localId: normalizeLocalCode(data.localId || codeLocal),
+            price: Number(data.price) || 0,
+            stock: Number(data.stock) || 0,
+            stockMinimo:
+              data.stockMinimo !== undefined && Number.isFinite(Number(data.stockMinimo))
+                ? Number(data.stockMinimo)
+                : 3,
+            controlarStock: Boolean(data.controlarStock),
+          });
+        }
+      });
+
+      if (
+        list.length === 0 &&
+        (snapshot.metadata.fromCache || (typeof navigator !== 'undefined' && !navigator.onLine))
+      ) {
+        const cached = getStoredProducts(codeLocal);
+        if (cached.length > 0) {
+          onUpdate(cached);
+          return;
+        }
+      }
+
+      onUpdate(list.sort((a, b) => a.name.localeCompare(b.name)));
+    },
+    (error) => {
+      console.error('Error on Firestore products listener:', error);
+    }
+  );
+}
+
+export async function saveProductToFirestore(
+  product: Product,
+  localId?: string
+): Promise<boolean> {
+  try {
+    const codeLocal = normalizeLocalCode(localId || product.localId || DEFAULT_LOCAL_ID);
+    const docRef = doc(db, PRODUCTS_COLLECTION, product.id);
+    const payload = sanitizeForFirestore({
+      ...product,
+      localId: codeLocal,
+      price: Number(product.price) || 0,
+      stock: Number(product.stock) || 0,
+      stockMinimo:
+        product.stockMinimo !== undefined && Number.isFinite(Number(product.stockMinimo))
+          ? Number(product.stockMinimo)
+          : 3,
+      controlarStock: Boolean(product.controlarStock),
+      active: product.active !== false,
+      updatedAt: new Date().toISOString(),
+    });
+    await setDoc(docRef, payload, { merge: true });
+    return true;
+  } catch (error) {
+    console.error('Error saving product to Firestore:', error);
+    return false;
+  }
+}
+
+export async function adjustProductStockInFirestore(
+  productId: string,
+  delta: number
+): Promise<boolean> {
+  try {
+    if (!productId || !Number.isFinite(delta) || delta === 0) return true;
+    const docRef = doc(db, PRODUCTS_COLLECTION, productId);
+    await updateDoc(docRef, {
+      stock: increment(delta),
+      updatedAt: new Date().toISOString(),
+    });
+    return true;
+  } catch (error) {
+    console.error('Error adjusting product stock:', error);
+    return false;
+  }
+}
+
+export async function deleteProductFromFirestore(productId: string): Promise<boolean> {
+  try {
+    await deleteDoc(doc(db, PRODUCTS_COLLECTION, productId));
+    return true;
+  } catch (error) {
+    console.error('Error deleting product from Firestore:', error);
+    return false;
+  }
+}
+
+// ==========================================
+// SHIFTS / CIERRE DE TURNO FIRESTORE SYNC
+// ==========================================
+
+export async function fetchShiftsFromFirestore(
+  localId = DEFAULT_LOCAL_ID
+): Promise<ShiftRecord[]> {
+  const codeLocal = normalizeLocalCode(localId);
+  try {
+    const q = query(collection(db, SHIFTS_COLLECTION), orderBy('createdAt', 'desc'));
+    const snapshot = await getDocs(q);
+    const list: ShiftRecord[] = [];
+    snapshot.forEach((docSnap) => {
+      const data = docSnap.data() as ShiftRecord;
+      if (belongsToLocal(data.localId, codeLocal)) {
+        list.push({
+          ...data,
+          id: data.id || docSnap.id,
+          localId: normalizeLocalCode(data.localId || codeLocal),
+        });
+      }
+    });
+    return list;
+  } catch (error) {
+    console.error('Error fetching shifts from Firestore:', error);
+    return getStoredShifts(codeLocal);
+  }
+}
+
+export function subscribeToShiftsFirestore(
+  localId: string,
+  onUpdate: (shifts: ShiftRecord[]) => void
+): () => void {
+  const codeLocal = normalizeLocalCode(localId);
+  const q = query(collection(db, SHIFTS_COLLECTION), orderBy('createdAt', 'desc'));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list: ShiftRecord[] = [];
+      snapshot.forEach((docSnap) => {
+        const data = docSnap.data() as ShiftRecord;
+        if (belongsToLocal(data.localId, codeLocal)) {
+          list.push({
+            ...data,
+            id: data.id || docSnap.id,
+            localId: normalizeLocalCode(data.localId || codeLocal),
+          });
+        }
+      });
+      onUpdate(list);
+    },
+    (error) => {
+      console.error('Error on Firestore shifts listener:', error);
+    }
+  );
+}
+
+export async function saveShiftToFirestore(
+  shift: ShiftRecord,
+  localId?: string
+): Promise<boolean> {
+  try {
+    const codeLocal = normalizeLocalCode(localId || shift.localId || DEFAULT_LOCAL_ID);
+    const docRef = doc(db, SHIFTS_COLLECTION, shift.id);
+    const payload = sanitizeForFirestore({
+      ...shift,
+      localId: codeLocal,
+    });
+    await setDoc(docRef, payload, { merge: true });
+    return true;
+  } catch (error) {
+    console.error('Error saving shift to Firestore:', error);
+    return false;
+  }
+}
+
+export async function flushOfflineQueueForLocal(localId: string): Promise<number> {
+  const codeLocal = normalizeLocalCode(localId);
+  const queue = getOfflineQueue(codeLocal);
+  if (queue.length === 0) return 0;
+
+  const remaining = [];
+  let flushed = 0;
+  for (const item of queue) {
+    let ok = false;
+    try {
+      if (item.kind === 'transaction') {
+        ok = await saveTransactionToFirestore(item.payload as unknown as Transaction, codeLocal);
+      } else if (item.kind === 'service_order') {
+        ok = await saveServiceOrderToFirestore(item.payload as unknown as ServiceOrder, codeLocal);
+      } else if (item.kind === 'product') {
+        ok = await saveProductToFirestore(item.payload as unknown as Product, codeLocal);
+      } else if (item.kind === 'product_stock_delta') {
+        const pId = String(item.payload.productId || '');
+        const delta = Number(item.payload.delta || 0);
+        ok = await adjustProductStockInFirestore(pId, delta);
+      } else if (item.kind === 'shift') {
+        ok = await saveShiftToFirestore(item.payload as unknown as ShiftRecord, codeLocal);
+      } else {
+        ok = true;
+      }
+    } catch {
+      ok = false;
+    }
+
+    if (ok) {
+      flushed++;
+    } else {
+      remaining.push(item);
+    }
+  }
+  saveOfflineQueue(remaining, codeLocal);
+  return flushed;
 }
 
 /**

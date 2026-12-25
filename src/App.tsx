@@ -5,6 +5,10 @@ import {
   ServiceOrder,
   StoreLocal,
   AdminViewTab,
+  Product,
+  ShiftRecord,
+  BackupPayload,
+  TransactionType,
 } from './types';
 import {
   getActiveLocal,
@@ -21,6 +25,11 @@ import {
   addServiceOrder,
   updateServiceOrder,
   deleteServiceOrder,
+  getStoredProducts,
+  saveStoredProducts,
+  getStoredShifts,
+  saveStoredShifts,
+  enqueueOfflineItem,
   getCurrentUser,
   setCurrentUser,
   saveStoredTransactions,
@@ -45,7 +54,16 @@ import {
   subscribeToUsersFirestore,
   saveUserToFirestore,
   deleteUserFromFirestore,
+  fetchProductsFromFirestore,
+  subscribeToProductsFirestore,
+  saveProductToFirestore,
+  adjustProductStockInFirestore,
+  deleteProductFromFirestore,
+  subscribeToShiftsFirestore,
+  saveShiftToFirestore,
+  flushOfflineQueueForLocal,
 } from './utils/firestoreService';
+import { buildBackupPayload, saveDailyAutoBackup } from './utils/backupService';
 import { pickGoogleAccountWithPopup, getApiUrl } from './firebase';
 import { sendWelcomeEmail, sendRecoveryEmail } from './utils/emailService';
 import { Header } from './components/Header';
@@ -59,6 +77,7 @@ import { AdminDashboard } from './components/AdminDashboard';
 import { AdminHistory } from './components/AdminHistory';
 import { CustomerHistory } from './components/CustomerHistory';
 import { AdminUserManager } from './components/AdminUserManager';
+import { ProductsManager } from './components/ProductsManager';
 import { SuccessReceiptModal } from './components/SuccessReceiptModal';
 import {
   Mic,
@@ -66,6 +85,7 @@ import {
   ListFilter,
   Users,
   ShieldCheck,
+  Package,
 } from 'lucide-react';
 
 export default function App() {
@@ -75,12 +95,16 @@ export default function App() {
   const [users, setUsers] = useState<User[]>([]);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [serviceOrders, setServiceOrders] = useState<ServiceOrder[]>([]);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [shifts, setShifts] = useState<ShiftRecord[]>([]);
   const [currency, setCurrencyState] = useState<string>('S/');
 
   // View state
   const [adminTab, setAdminTab] = useState<AdminViewTab>('registro');
   const [selectedCustomerForHistory, setSelectedCustomerForHistory] = useState<string | null>(null);
   const [isManualModalOpen, setIsManualModalOpen] = useState(false);
+  const [manualModalDefaultType, setManualModalDefaultType] = useState<TransactionType>('ingreso');
+  const [pendingQuickProduct, setPendingQuickProduct] = useState<Product | null>(null);
   const [isServiceOrderModalOpen, setIsServiceOrderModalOpen] = useState(false);
   const [lastSavedTx, setLastSavedTx] = useState<Transaction | null>(null);
   const [isOnline, setIsOnline] = useState(true);
@@ -99,6 +123,12 @@ export default function App() {
 
     const loadedOrders = getStoredServiceOrders(localCode);
     setServiceOrders(loadedOrders);
+
+    const loadedProducts = getStoredProducts(localCode);
+    setProducts(loadedProducts);
+
+    const loadedShifts = getStoredShifts(localCode);
+    setShifts(loadedShifts);
 
     const savedUser = getCurrentUser();
     if (
@@ -202,9 +232,27 @@ export default function App() {
       }
     });
 
+    // 4. Real-time subscription to products for this Local
+    const unsubProducts = subscribeToProductsFirestore(localCode, (firestoreProducts) => {
+      setProducts(firestoreProducts);
+      saveStoredProducts(firestoreProducts, localCode);
+    });
+
+    // 5. Real-time subscription to shifts (cierres de turno) for this Local
+    const unsubShifts = subscribeToShiftsFirestore(localCode, (firestoreShifts) => {
+      setShifts(firestoreShifts);
+      saveStoredShifts(firestoreShifts, localCode);
+    });
+
     if (typeof window !== 'undefined') {
       setIsOnline(navigator.onLine);
-      const handleOnline = () => setIsOnline(true);
+      if (navigator.onLine) {
+        flushOfflineQueueForLocal(localCode).catch(() => {});
+      }
+      const handleOnline = () => {
+        setIsOnline(true);
+        flushOfflineQueueForLocal(localCode).catch(() => {});
+      };
       const handleOffline = () => setIsOnline(false);
       window.addEventListener('online', handleOnline);
       window.addEventListener('offline', handleOffline);
@@ -214,6 +262,8 @@ export default function App() {
         unsubTransactions();
         unsubOrders();
         unsubUsers();
+        unsubProducts();
+        unsubShifts();
         window.removeEventListener('online', handleOnline);
         window.removeEventListener('offline', handleOffline);
       };
@@ -224,6 +274,8 @@ export default function App() {
       unsubTransactions();
       unsubOrders();
       unsubUsers();
+      unsubProducts();
+      unsubShifts();
     };
   }, [localCode]);
 
@@ -353,6 +405,18 @@ export default function App() {
     const updated: StoreLocal = {
       ...activeLocal,
       customOrderText: cleanText,
+    };
+    setActiveLocal(updated);
+    setActiveLocalState(updated);
+    await saveLocalToFirestore(updated);
+  };
+
+  const handleUpdateLocalSettings = async (patch: Partial<StoreLocal>) => {
+    const updated: StoreLocal = {
+      ...activeLocal,
+      ...patch,
+      id: activeLocal.id || localCode,
+      code: activeLocal.code || localCode,
     };
     setActiveLocal(updated);
     setActiveLocalState(updated);
@@ -724,7 +788,24 @@ export default function App() {
     setTransactions(updated);
     setLastSavedTx(newTx);
 
-    await saveTransactionToFirestore(newTx, localCode);
+    // Optional stock decrement when selling a linked product with stock control enabled
+    if (newTx.tipo === 'ingreso' && newTx.productId) {
+      const qty = Math.max(1, Number(newTx.cantidad) || 1);
+      const targetProd = products.find((p) => p.id === newTx.productId);
+      if (targetProd && targetProd.controlarStock) {
+        await handleAdjustProductStock(targetProd.id, -qty);
+      }
+    }
+
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      enqueueOfflineItem('transaction', { ...newTx } as unknown as Record<string, unknown>, localCode);
+      return;
+    }
+
+    const ok = await saveTransactionToFirestore(newTx, localCode);
+    if (!ok) {
+      enqueueOfflineItem('transaction', { ...newTx } as unknown as Record<string, unknown>, localCode);
+    }
   };
 
   const handleUpdateTransaction = async (tx: Transaction) => {
@@ -732,7 +813,10 @@ export default function App() {
     updateTransaction(tagged, localCode);
     setTransactions(getStoredTransactions(localCode));
 
-    await saveTransactionToFirestore(tagged, localCode);
+    const ok = await saveTransactionToFirestore(tagged, localCode);
+    if (!ok) {
+      enqueueOfflineItem('transaction', { ...tagged } as unknown as Record<string, unknown>, localCode);
+    }
   };
 
   const handleDeleteTransaction = async (id: string) => {
@@ -742,6 +826,205 @@ export default function App() {
 
     if (tx) {
       await deleteTransactionFromFirestore(tx);
+    }
+  };
+
+  // Products & Optional Stock Handlers
+  const handleSaveProduct = async (product: Product) => {
+    const tagged: Product = {
+      ...product,
+      localId: localCode,
+      updatedAt: new Date().toISOString(),
+    };
+    const current = getStoredProducts(localCode);
+    const exists = current.some((p) => p.id === tagged.id);
+    const next = exists
+      ? current.map((p) => (p.id === tagged.id ? tagged : p))
+      : [tagged, ...current];
+    saveStoredProducts(next, localCode);
+    setProducts(next);
+
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      enqueueOfflineItem('product', { ...tagged } as unknown as Record<string, unknown>, localCode);
+      return;
+    }
+
+    const ok = await saveProductToFirestore(tagged, localCode);
+    if (!ok) {
+      enqueueOfflineItem('product', { ...tagged } as unknown as Record<string, unknown>, localCode);
+    }
+  };
+
+  const handleAdjustProductStock = async (productId: string, delta: number) => {
+    const current = getStoredProducts(localCode);
+    const next = current.map((p) =>
+      p.id === productId
+        ? {
+            ...p,
+            stock: Math.max(0, (Number(p.stock) || 0) + delta),
+            updatedAt: new Date().toISOString(),
+          }
+        : p
+    );
+    saveStoredProducts(next, localCode);
+    setProducts(next);
+
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      enqueueOfflineItem('product_stock_delta', { productId, delta }, localCode);
+      return;
+    }
+
+    const ok = await adjustProductStockInFirestore(productId, delta);
+    if (!ok) {
+      enqueueOfflineItem('product_stock_delta', { productId, delta }, localCode);
+    }
+  };
+
+  const handleDeleteProduct = async (productId: string) => {
+    const next = getStoredProducts(localCode).filter((p) => p.id !== productId);
+    saveStoredProducts(next, localCode);
+    setProducts(next);
+    await deleteProductFromFirestore(productId);
+  };
+
+  // Shift Closing + Automatic Daily Local Backup
+  const handleCloseShift = async (summary: {
+    fecha: string;
+    totalIngresos: number;
+    totalEgresos: number;
+    balanceNeto: number;
+    efectivoIngresos: number;
+    efectivoEgresosCaja: number;
+    efectivoEsperado: number;
+    movimientosCount: number;
+    notas?: string;
+  }) => {
+    const nowIso = new Date().toISOString();
+    const newShift: ShiftRecord = {
+      id: `shift_${localCode}_${Date.now()}`,
+      localId: localCode,
+      fecha: summary.fecha,
+      closedAt: nowIso,
+      closedById: currentUser?.id || 'admin',
+      closedByName: currentUser?.name || 'Admin',
+      totalIngresos: summary.totalIngresos,
+      totalEgresos: summary.totalEgresos,
+      balanceNeto: summary.balanceNeto,
+      efectivoIngresos: summary.efectivoIngresos,
+      efectivoEgresosCaja: summary.efectivoEgresosCaja,
+      efectivoEsperado: summary.efectivoEsperado,
+      movimientosCount: summary.movimientosCount,
+      notas: summary.notas,
+      createdAt: nowIso,
+    };
+
+    const nextShifts = [newShift, ...getStoredShifts(localCode)];
+    saveStoredShifts(nextShifts, localCode);
+    setShifts(nextShifts);
+
+    // Save automatic daily local backup (7-day retention)
+    const backupPayload = buildBackupPayload({
+      local: activeLocal,
+      transactions,
+      serviceOrders,
+      products,
+      shifts: nextShifts,
+      users,
+    });
+    saveDailyAutoBackup(backupPayload);
+
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      enqueueOfflineItem('shift', { ...newShift } as unknown as Record<string, unknown>, localCode);
+      return;
+    }
+
+    const ok = await saveShiftToFirestore(newShift, localCode);
+    if (!ok) {
+      enqueueOfflineItem('shift', { ...newShift } as unknown as Record<string, unknown>, localCode);
+    }
+  };
+
+  // Safe Tenant-Scoped Backup Restore (never deletes existing Firestore records)
+  const handleRestoreBackup = async (payload: BackupPayload, mode: 'merge' | 'replace') => {
+    const curTxs = mode === 'merge' ? getStoredTransactions(localCode) : [];
+    const curOrders = mode === 'merge' ? getStoredServiceOrders(localCode) : [];
+    const curProducts = mode === 'merge' ? getStoredProducts(localCode) : [];
+    const curShifts = mode === 'merge' ? getStoredShifts(localCode) : [];
+
+    const incomingTxs = payload.data?.transactions || [];
+    const incomingOrders = payload.data?.serviceOrders || [];
+    const incomingProducts = payload.data?.products || [];
+    const incomingShifts = payload.data?.shifts || [];
+
+    const txMap = new Map<string, Transaction>();
+    for (const tx of curTxs) txMap.set(tx.id || tx.code, tx);
+    for (const tx of incomingTxs) {
+      const tagged = { ...tx, localId: localCode };
+      const key = tagged.id || tagged.code;
+      if (!txMap.has(key) || mode === 'replace') {
+        txMap.set(key, tagged);
+      }
+    }
+    const nextTxs = Array.from(txMap.values()).sort((a, b) =>
+      (b.createdAt || '').localeCompare(a.createdAt || '')
+    );
+
+    const ordMap = new Map<string, ServiceOrder>();
+    for (const ord of curOrders) ordMap.set(ord.id || ord.code, ord);
+    for (const ord of incomingOrders) {
+      const tagged = { ...ord, localId: localCode };
+      const key = tagged.id || tagged.code;
+      if (!ordMap.has(key) || mode === 'replace') {
+        ordMap.set(key, tagged);
+      }
+    }
+    const nextOrders = Array.from(ordMap.values()).sort((a, b) =>
+      (b.createdAt || '').localeCompare(a.createdAt || '')
+    );
+
+    const prodMap = new Map<string, Product>();
+    for (const p of curProducts) prodMap.set(p.id, p);
+    for (const p of incomingProducts) {
+      const tagged = { ...p, localId: localCode };
+      if (!prodMap.has(tagged.id) || mode === 'replace') {
+        prodMap.set(tagged.id, tagged);
+      }
+    }
+    const nextProducts = Array.from(prodMap.values());
+
+    const shiftMap = new Map<string, ShiftRecord>();
+    for (const s of curShifts) shiftMap.set(s.id, s);
+    for (const s of incomingShifts) {
+      const tagged = { ...s, localId: localCode };
+      if (!shiftMap.has(tagged.id) || mode === 'replace') {
+        shiftMap.set(tagged.id, tagged);
+      }
+    }
+    const nextShifts = Array.from(shiftMap.values()).sort((a, b) =>
+      (b.closedAt || '').localeCompare(a.closedAt || '')
+    );
+
+    saveStoredTransactions(nextTxs, localCode);
+    setTransactions(nextTxs);
+    saveStoredServiceOrders(nextOrders, localCode);
+    setServiceOrders(nextOrders);
+    saveStoredProducts(nextProducts, localCode);
+    setProducts(nextProducts);
+    saveStoredShifts(nextShifts, localCode);
+    setShifts(nextShifts);
+
+    // Sync restored items up to Firestore non-destructively (scoped to current localCode)
+    for (const tx of incomingTxs) {
+      await saveTransactionToFirestore({ ...tx, localId: localCode }, localCode);
+    }
+    for (const ord of incomingOrders) {
+      await saveServiceOrderToFirestore({ ...ord, localId: localCode }, localCode);
+    }
+    for (const p of incomingProducts) {
+      await saveProductToFirestore({ ...p, localId: localCode }, localCode);
+    }
+    for (const s of incomingShifts) {
+      await saveShiftToFirestore({ ...s, localId: localCode }, localCode);
     }
   };
 
@@ -791,14 +1074,22 @@ export default function App() {
   };
 
   const handleSyncAll = async (): Promise<string> => {
+    await flushOfflineQueueForLocal(localCode).catch(() => {});
     const localNow = getStoredTransactions(localCode);
     for (const tx of localNow) {
       await saveTransactionToFirestore(tx, localCode);
     }
-    const firestoreTxs = await fetchTransactionsFromFirestore(localCode);
+    const [firestoreTxs, firestoreProds] = await Promise.all([
+      fetchTransactionsFromFirestore(localCode),
+      fetchProductsFromFirestore(localCode),
+    ]);
     setTransactions(firestoreTxs);
     saveStoredTransactions(firestoreTxs, localCode);
-    return `¡Local ${localCode} actualizado! ${firestoreTxs.length} registro(s).`;
+    if (firestoreProds.length > 0) {
+      setProducts(firestoreProds);
+      saveStoredProducts(firestoreProds, localCode);
+    }
+    return `¡Local ${localCode} actualizado! ${firestoreTxs.length} mov. · ${firestoreProds.length} prod.`;
   };
 
   const handleOpenCustomerProfile = (customerName: string) => {
@@ -814,6 +1105,10 @@ export default function App() {
     (effectiveLicenseStatus === 'pendiente' || effectiveLicenseStatus === 'suspendido');
   const isCompufastAdmin =
     Boolean(currentUser) && localCode === 'COMPUFAST' && currentUser?.role === 'admin';
+  const canRegisterExpense =
+    currentUser?.role === 'admin' ||
+    Boolean(currentUser?.puedeRegistrarEgresos) ||
+    Boolean(activeLocal.allowTechMinorExpenses);
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center font-sans antialiased selection:bg-sky-500 selection:text-white">
@@ -866,9 +1161,35 @@ export default function App() {
                 <VoiceRecorder
                   currentUser={currentUser}
                   currency={currency}
+                  products={products}
+                  canRegisterExpense={canRegisterExpense}
+                  isOnline={isOnline}
+                  pendingQuickProduct={pendingQuickProduct}
+                  onClearPendingQuickProduct={() => setPendingQuickProduct(null)}
                   onSaveTransaction={handleSaveTransaction}
-                  onOpenManualModal={() => setIsManualModalOpen(true)}
+                  onOpenManualModal={(defaultType = 'ingreso') => {
+                    setManualModalDefaultType(defaultType);
+                    setIsManualModalOpen(true);
+                  }}
                   onOpenServiceOrderModal={() => setIsServiceOrderModalOpen(true)}
+                />
+              )}
+
+              {adminTab === 'productos' && (
+                <ProductsManager
+                  products={products}
+                  transactions={transactions}
+                  currency={currency}
+                  localCode={localCode}
+                  defaultStockThreshold={activeLocal.stockUmbralDefault ?? 3}
+                  readOnly={false}
+                  onSaveProduct={handleSaveProduct}
+                  onAdjustStock={handleAdjustProductStock}
+                  onDeleteProduct={handleDeleteProduct}
+                  onSellProductQuick={(product) => {
+                    setPendingQuickProduct(product);
+                    setAdminTab('registro');
+                  }}
                 />
               )}
 
@@ -877,6 +1198,9 @@ export default function App() {
                   transactions={transactions}
                   users={users}
                   currency={currency}
+                  storeName={activeLocal.name}
+                  shifts={shifts}
+                  onCloseShift={handleCloseShift}
                   onNavigateToHistory={() => setAdminTab('historial')}
                 />
               )}
@@ -886,6 +1210,7 @@ export default function App() {
                   transactions={transactions}
                   users={users}
                   currency={currency}
+                  storeName={activeLocal.name}
                   readOnly={currentUser.role === 'tecnico'}
                   onUpdateTransaction={handleUpdateTransaction}
                   onDeleteTransaction={handleDeleteTransaction}
@@ -900,6 +1225,7 @@ export default function App() {
                   serviceOrders={serviceOrders}
                   currency={currency}
                   storeName={activeLocal.name}
+                  activeLocal={activeLocal}
                   customOrderText={activeLocal.customOrderText}
                   readOnly={currentUser.role === 'tecnico'}
                   initialCustomer={selectedCustomerForHistory}
@@ -918,11 +1244,17 @@ export default function App() {
                   currentUser={currentUser}
                   activeLocal={activeLocal}
                   appBrandName={appBrandName}
+                  transactions={transactions}
+                  serviceOrders={serviceOrders}
+                  products={products}
+                  shifts={shifts}
                   onSaveUser={handleSaveUser}
                   onDeleteUser={handleDeleteUser}
                   onUpdateLocalName={handleUpdateLocalName}
+                  onUpdateLocalSettings={handleUpdateLocalSettings}
                   onUpdateAppBrandName={handleUpdateAppBrandName}
                   onUpdateCustomOrderText={handleUpdateCustomOrderText}
+                  onRestoreBackup={handleRestoreBackup}
                   onOpenSuperAdmin={
                     isCompufastAdmin ? () => setIsSuperAdminOpen(true) : undefined
                   }
@@ -930,11 +1262,11 @@ export default function App() {
               )}
             </main>
 
-            {/* Bottom Navigation Bar (5 tabs for Admin, 3 tabs for Technician) */}
-            <nav className="bg-slate-900 border-t border-slate-800 px-1.5 py-1.5 shrink-0">
+            {/* Bottom Navigation Bar (6 tabs for Admin, 4 tabs for Caja/Técnico) */}
+            <nav className="bg-slate-900 border-t border-slate-800 px-1 py-1.5 shrink-0">
               <div
-                className={`grid gap-1 ${
-                  currentUser.role === 'admin' ? 'grid-cols-5' : 'grid-cols-3'
+                className={`grid gap-0.5 ${
+                  currentUser.role === 'admin' ? 'grid-cols-6' : 'grid-cols-4'
                 }`}
               >
                 <button
@@ -946,7 +1278,19 @@ export default function App() {
                   }`}
                 >
                   <Mic className="w-4 h-4 mb-0.5" />
-                  <span className="text-[10px] leading-tight">Registrar</span>
+                  <span className="text-[9px] leading-tight">Caja</span>
+                </button>
+
+                <button
+                  onClick={() => setAdminTab('productos')}
+                  className={`flex flex-col items-center justify-center py-1.5 rounded-xl transition-all cursor-pointer ${
+                    adminTab === 'productos'
+                      ? 'text-sky-400 bg-sky-950/60 font-bold'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  <Package className="w-4 h-4 mb-0.5" />
+                  <span className="text-[9px] leading-tight">Productos</span>
                 </button>
 
                 {currentUser.role === 'admin' && (
@@ -959,7 +1303,7 @@ export default function App() {
                     }`}
                   >
                     <BarChart3 className="w-4 h-4 mb-0.5" />
-                    <span className="text-[10px] leading-tight">Cuentas</span>
+                    <span className="text-[9px] leading-tight">Cuentas</span>
                   </button>
                 )}
 
@@ -972,7 +1316,7 @@ export default function App() {
                   }`}
                 >
                   <ListFilter className="w-4 h-4 mb-0.5" />
-                  <span className="text-[10px] leading-tight">Historial</span>
+                  <span className="text-[9px] leading-tight">Historial</span>
                 </button>
 
                 <button
@@ -987,7 +1331,7 @@ export default function App() {
                   }`}
                 >
                   <Users className="w-4 h-4 mb-0.5" />
-                  <span className="text-[10px] leading-tight">Clientes</span>
+                  <span className="text-[9px] leading-tight">Clientes</span>
                 </button>
 
                 {currentUser.role === 'admin' && (
@@ -1000,7 +1344,7 @@ export default function App() {
                     }`}
                   >
                     <ShieldCheck className="w-4 h-4 mb-0.5" />
-                    <span className="text-[10px] leading-tight">Personal</span>
+                    <span className="text-[9px] leading-tight">Mi Tienda</span>
                   </button>
                 )}
               </div>
@@ -1014,6 +1358,8 @@ export default function App() {
             currentUser={currentUser}
             currency={currency}
             isOpen={isManualModalOpen}
+            defaultType={manualModalDefaultType}
+            canRegisterExpense={canRegisterExpense}
             onClose={() => setIsManualModalOpen(false)}
             onSave={handleSaveTransaction}
           />
@@ -1027,6 +1373,7 @@ export default function App() {
             currentUser={currentUser}
             currency={currency}
             storeName={activeLocal.name}
+            activeLocal={activeLocal}
             customOrderText={activeLocal.customOrderText}
             onUpdateCustomOrderText={handleUpdateCustomOrderText}
             allTransactions={transactions}
