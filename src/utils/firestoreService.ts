@@ -96,6 +96,27 @@ export async function fetchLocalByCodeFromFirestore(
       return activeDefault;
     }
 
+    // Also check if any existing local has this commercial display name (e.g. "TECNISUR" -> code "COMPUFAST")
+    const localesSnap = await getDocs(collection(db, LOCALES_COLLECTION));
+    let matchedByName: StoreLocal | null = null;
+    localesSnap.forEach((lSnap) => {
+      if (matchedByName) return;
+      const d = lSnap.data() as StoreLocal;
+      const docCode = normalizeLocalCode(d.code || lSnap.id);
+      const normalizedDisplayName = normalizeLocalCode(d.name || '');
+      if (docCode === code || normalizedDisplayName === code) {
+        matchedByName = {
+          ...d,
+          id: docCode,
+          code: docCode,
+          licenseStatus: d.licenseStatus || 'activo',
+        };
+      }
+    });
+    if (matchedByName) {
+      return matchedByName;
+    }
+
     // Also check if any user exists with this localId
     const usersSnap = await getDocs(collection(db, USERS_COLLECTION));
     let hasUsersInLocal = false;

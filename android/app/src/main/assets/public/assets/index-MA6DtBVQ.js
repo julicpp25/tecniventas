@@ -53596,6 +53596,21 @@ async function fetchLocalByCodeFromFirestore(rawCode) {
 			await saveLocalToFirestore(activeDefault);
 			return activeDefault;
 		}
+		const localesSnap = await getDocs(collection(db, LOCALES_COLLECTION));
+		let matchedByName = null;
+		localesSnap.forEach((lSnap) => {
+			if (matchedByName) return;
+			const d = lSnap.data();
+			const docCode = normalizeLocalCode(d.code || lSnap.id);
+			const normalizedDisplayName = normalizeLocalCode(d.name || "");
+			if (docCode === code || normalizedDisplayName === code) matchedByName = {
+				...d,
+				id: docCode,
+				code: docCode,
+				licenseStatus: d.licenseStatus || "activo"
+			};
+		});
+		if (matchedByName) return matchedByName;
 		const usersSnap = await getDocs(collection(db, USERS_COLLECTION));
 		let hasUsersInLocal = false;
 		usersSnap.forEach((uSnap) => {
@@ -76958,7 +76973,7 @@ function le() {
 	}, t.allowFsRead = void 0, t.loadImageFile = t.loadFile;
 }(E.API), function(e) {
 	function r() {
-		return (i.html2canvas ? Promise.resolve(i.html2canvas) : __vitePreload(() => import("./html2canvas-D0p7o88u.js").then((m) => /* @__PURE__ */ __toESM(m.default)), [])).catch(function(t) {
+		return (i.html2canvas ? Promise.resolve(i.html2canvas) : __vitePreload(() => import("./html2canvas-Bt8mGMSQ.js").then((m) => /* @__PURE__ */ __toESM(m.default)), [])).catch(function(t) {
 			return Promise.reject(/* @__PURE__ */ new Error("Could not load html2canvas: " + t));
 		}).then(function(t) {
 			return t.default ? t.default : t;
@@ -78125,7 +78140,7 @@ function le() {
 		ignoreAnimation: !0,
 		ignoreDimensions: !0
 	}, d = this;
-	return (i.canvg ? Promise.resolve(i.canvg) : __vitePreload(() => import("./index.es-D9nokRmQ.js"), [])).catch(function(t) {
+	return (i.canvg ? Promise.resolve(i.canvg) : __vitePreload(() => import("./index.es-DrNwAOCN.js"), [])).catch(function(t) {
 		return Promise.reject(/* @__PURE__ */ new Error("Could not load canvg: " + t));
 	}).then(function(t) {
 		return t.default ? t.default : t;
@@ -89521,7 +89536,7 @@ function App() {
 			ok: false,
 			message: `La tienda "${code}" no existe.`
 		};
-		const matchedUser = (await fetchUsersFromFirestore(code)).find((u) => u.active !== false && (u.name.trim().toLowerCase() === cleanUser || u.username.trim().toLowerCase() === cleanUser || u.name.trim().toLowerCase().replace(/\s+/g, "_") === cleanUser.replace(/\s+/g, "_")));
+		const matchedUser = (await fetchUsersFromFirestore(normalizeLocalCode(targetLocal.code || code))).find((u) => u.active !== false && (u.name.trim().toLowerCase() === cleanUser || u.username.trim().toLowerCase() === cleanUser || u.name.trim().toLowerCase().replace(/\s+/g, "_") === cleanUser.replace(/\s+/g, "_")));
 		if (!matchedUser) return {
 			ok: false,
 			message: `No se encontró el usuario "${data.username}" en "${code}".`
@@ -89558,7 +89573,8 @@ function App() {
 			ok: false,
 			message: `La tienda "${code}" no existe.`
 		};
-		const matchedUser = (await fetchUsersFromFirestore(code)).find((u) => u.active !== false && (u.name.trim().toLowerCase() === cleanUser || u.username.trim().toLowerCase() === cleanUser || u.name.trim().toLowerCase().replace(/\s+/g, "_") === cleanUser.replace(/\s+/g, "_")));
+		const resolvedCode = normalizeLocalCode(targetLocal.code || code);
+		const matchedUser = (await fetchUsersFromFirestore(resolvedCode)).find((u) => u.active !== false && (u.name.trim().toLowerCase() === cleanUser || u.username.trim().toLowerCase() === cleanUser || u.name.trim().toLowerCase().replace(/\s+/g, "_") === cleanUser.replace(/\s+/g, "_")));
 		if (!matchedUser) return {
 			ok: false,
 			message: `El usuario "${data.username}" no existe en "${code}".`
@@ -89574,10 +89590,10 @@ function App() {
 			email: matchedUser.email || cleanEmail,
 			recoveryCode,
 			recoveryExpiresAt
-		}, code);
+		}, resolvedCode);
 		const res = await sendRecoveryEmail({
 			toEmail: cleanEmail,
-			storeCode: code,
+			storeCode: resolvedCode,
 			username: matchedUser.name,
 			recoveryCode,
 			brandName: appBrandName
@@ -89600,7 +89616,8 @@ function App() {
 			ok: false,
 			message: "La nueva clave debe tener entre 6 y 32 caracteres."
 		};
-		const storeUsers = await fetchUsersFromFirestore(code);
+		const resolvedCode = normalizeLocalCode((await fetchLocalByCodeFromFirestore(code))?.code || code);
+		const storeUsers = await fetchUsersFromFirestore(resolvedCode);
 		const matchedUser = storeUsers.find((u) => u.active !== false && (u.name.trim().toLowerCase() === cleanUser || u.username.trim().toLowerCase() === cleanUser || u.name.trim().toLowerCase().replace(/\s+/g, "_") === cleanUser.replace(/\s+/g, "_")));
 		if (!matchedUser) return {
 			ok: false,
@@ -89620,10 +89637,10 @@ function App() {
 			recoveryCode: "",
 			recoveryExpiresAt: ""
 		};
-		await saveUserToFirestore(updatedUser, code);
+		await saveUserToFirestore(updatedUser, resolvedCode);
 		const nextUsers = storeUsers.map((u) => u.id === updatedUser.id ? updatedUser : u);
-		saveStoredUsers(nextUsers, code);
-		if (code === localCode) setUsers(nextUsers);
+		saveStoredUsers(nextUsers, resolvedCode);
+		if (resolvedCode === localCode) setUsers(nextUsers);
 		return { ok: true };
 	};
 	const handleLoginWithCredentials = async (data) => {
@@ -89632,20 +89649,23 @@ function App() {
 		const cleanPin = data.pin.trim();
 		let targetLocal = await fetchLocalByCodeFromFirestore(code);
 		if (!targetLocal) {
-			if (getStoredUsers(code).length === 0) return {
+			const cachedUsers = getStoredUsers(code);
+			const cachedActive = getActiveLocal();
+			if (cachedUsers.length === 0 && normalizeLocalCode(cachedActive.name || "") !== code) return {
 				ok: false,
 				message: `El Código de Tienda "${code}" no existe. Regístralo en "Registrar Tienda".`
 			};
-			targetLocal = {
+			targetLocal = normalizeLocalCode(cachedActive.name || "") === code ? cachedActive : {
 				id: code,
 				code,
 				name: code === "COMPUFAST" ? "Compufast" : `Tienda ${code}`,
 				createdAt: (/* @__PURE__ */ new Date()).toISOString()
 			};
 		}
-		let storeUsers = await fetchUsersFromFirestore(code);
-		if (storeUsers.length > 0) saveStoredUsers(storeUsers, code);
-		else storeUsers = getStoredUsers(code);
+		const resolvedCode = normalizeLocalCode(targetLocal.code || targetLocal.id || code);
+		let storeUsers = await fetchUsersFromFirestore(resolvedCode);
+		if (storeUsers.length > 0) saveStoredUsers(storeUsers, resolvedCode);
+		else storeUsers = getStoredUsers(resolvedCode);
 		const matchedUser = storeUsers.filter((u) => u.active !== false).find((u) => u.name.trim().toLowerCase() === cleanUser || u.username.trim().toLowerCase() === cleanUser || u.name.trim().toLowerCase().replace(/\s+/g, "_") === cleanUser.replace(/\s+/g, "_"));
 		if (!matchedUser) {
 			setActiveLocal(targetLocal);
@@ -89653,7 +89673,7 @@ function App() {
 			setUsers(storeUsers);
 			return {
 				ok: false,
-				message: `El usuario "${data.username}" no existe en la tienda "${code}".`
+				message: `El usuario "${data.username}" no existe en la tienda "${targetLocal.name || resolvedCode}".`
 			};
 		}
 		if (matchedUser.pin !== cleanPin) {
@@ -89670,18 +89690,18 @@ function App() {
 		setUsers(storeUsers);
 		const userWithLocal = {
 			...matchedUser,
-			localId: code
+			localId: resolvedCode
 		};
 		setCurrentUser(userWithLocal);
 		setCurrentUserLocal(userWithLocal);
 		setAdminTab("registro");
-		fetchTransactionsFromFirestore(code).then((firestoreTxs) => {
+		fetchTransactionsFromFirestore(resolvedCode).then((firestoreTxs) => {
 			setTransactions(firestoreTxs);
-			saveStoredTransactions(firestoreTxs, code);
+			saveStoredTransactions(firestoreTxs, resolvedCode);
 		});
-		fetchServiceOrdersFromFirestore(code).then((firestoreOrders) => {
+		fetchServiceOrdersFromFirestore(resolvedCode).then((firestoreOrders) => {
 			setServiceOrders(firestoreOrders);
-			saveStoredServiceOrders(firestoreOrders, code);
+			saveStoredServiceOrders(firestoreOrders, resolvedCode);
 		});
 		return { ok: true };
 	};
